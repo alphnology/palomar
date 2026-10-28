@@ -1,0 +1,12 @@
+/target/
+/local/
+/ui/node_modules/
+/ui/dist/
+.DS_Store
+.env
+.env.*
+!.env.example
+/ui/test-results/
+/ui/playwright-report/
+
+CLAUDE.md
