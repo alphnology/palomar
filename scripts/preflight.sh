@@ -1,0 +1,18 @@
+#!/bin/sh
+# Keep local validation and CI on the same path; stop at the first failed check.
+set -eu
+cd "$(dirname "$0")/.."
+cargo fmt --all --check
+cargo check --workspace --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+if [ "${PALOMAR_CHECK_UI:-0}" = "1" ]; then
+    npm run format:check --prefix ui
+    npm run build --prefix ui
+    npm test --prefix ui
+    cargo clippy --workspace --all-targets --features embed-ui --locked -- -D warnings
+    cargo test --workspace --features embed-ui --locked
+fi
+if [ "${PALOMAR_CHECK_DEPS:-0}" = "1" ]; then
+    cargo deny check
+fi
