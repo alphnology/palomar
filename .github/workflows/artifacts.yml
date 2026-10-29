@@ -1,0 +1,44 @@
+name: Distribution artifacts
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: artifacts-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            binary: palomar
+          - os: macos-latest
+            binary: palomar
+          - os: windows-latest
+            binary: palomar.exe
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.94"
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci --prefix ui
+      - run: sh scripts/preflight.sh
+        shell: bash
+        env:
+          PALOMAR_CHECK_UI: "1"
+      - run: cargo build --release --features embed-ui --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: palomar-${{ runner.os }}-${{ runner.arch }}
+          path: target/release/${{ matrix.binary }}
+          if-no-files-found: error
