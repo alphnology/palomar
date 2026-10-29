@@ -33,7 +33,46 @@ it("shows versions, subscription state, support limits and accessible actions", 
   );
   expect(html).toContain('aria-label="Version for messages"');
   expect(html).toContain('aria-label="Subscribe to messages" checked=""');
-  expect(html).toContain('aria-label="Test account_alerts" disabled=""');
-  expect(html).toContain("Not implemented");
-  expect(html).toContain("Unsubscribed");
+  expect(html).not.toContain("Test account_alerts");
+  expect(html).toContain("Show 1 unsupported field");
+});
+
+it("lists unsupported fields when filtered or already subscribed", () => {
+  const catalog = [
+    {
+      name: "messages",
+      description: "Message events",
+      live: true,
+      versions: ["v26.0"],
+      scenarios: ["received"],
+    },
+    {
+      name: "account_alerts",
+      description: "Account alerts",
+      live: false,
+      versions: ["v26.0"],
+      scenarios: [],
+    },
+  ];
+  const render = (filter: string, subscribed: string[]) =>
+    renderToStaticMarkup(
+      createElement(WebhookFieldTable, {
+        catalog,
+        filter,
+        value: (field) => ({
+          subscribed: subscribed.includes(field.name),
+          version: "v26.0",
+        }),
+        disabled: false,
+        edit: () => {},
+        test: () => {},
+      }),
+    );
+  const filtered = render("alerts", []);
+  expect(filtered).toContain('aria-label="Test account_alerts" disabled=""');
+  expect(filtered).toContain("Not implemented");
+  expect(filtered).not.toContain("unsupported field");
+  const subscribed = render("", ["account_alerts"]);
+  expect(subscribed).toContain('aria-label="Subscribe to account_alerts"');
+  expect(subscribed).not.toContain("unsupported field");
 });

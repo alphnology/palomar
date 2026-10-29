@@ -1,3 +1,4 @@
+import { Button } from "../../components/ui/Primitives";
 import { useState } from "react";
 import { controlRequest } from "../../lib/api/client";
 
@@ -14,7 +15,7 @@ export function AddBusinessNumber({
   const [issue, setIssue] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   return (
-    <details className="quick-send">
+    <details className="quick-send disclosure">
       <summary>Add business number</summary>
       <p className="muted">
         Create up to 32 local numbers. New numbers start deregistered; register
@@ -65,7 +66,7 @@ export function AddBusinessNumber({
             disabled={busy || !connected}
           />
         </label>
-        <button disabled={busy || !connected}>Create business number</button>
+        <Button disabled={busy || !connected}>Create business number</Button>
       </form>
       {issue && (
         <p role="alert" className="notice error">

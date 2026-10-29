@@ -1,0 +1,124 @@
+/* Portal disclosures and action rows. Loaded last so these shared patterns replace the
+   per-page details and phone-action rules; the simulator keeps its chat styling. */
+.portal-app .disclosure {
+  margin: 16px 0;
+  padding: 0 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fff;
+}
+.portal-app .disclosure[open] {
+  padding-bottom: 16px;
+}
+.portal-app .disclosure > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 -16px;
+  padding: 12px 16px;
+  list-style: none;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--navy);
+  cursor: pointer;
+  border-radius: 10px;
+}
+.portal-app .disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+.portal-app .disclosure > summary::before {
+  content: "";
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  margin: 0 2px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 120ms ease;
+}
+.portal-app .disclosure[open] > summary {
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+  border-radius: 10px 10px 0 0;
+}
+.portal-app .disclosure[open] > summary::before {
+  transform: rotate(45deg);
+}
+.portal-app .disclosure > summary:hover {
+  background: #fafaf9;
+}
+.portal-app .disclosure--card {
+  padding: 0 22px;
+}
+.portal-app .disclosure--card > summary {
+  margin: 0 -22px;
+  padding: 18px 22px;
+  font-size: 17px;
+}
+.portal-app .disclosure--card[open] {
+  padding-bottom: 22px;
+}
+
+.portal-app .phone-settings .phone-actions,
+.portal-app .phone-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0;
+  padding: 0;
+  background: none;
+}
+
+.portal-app .table-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 24px 0 12px;
+}
+.portal-app .table-heading h3 {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* Card headings and descriptions sit directly above fields in several panels. */
+.portal-app .panel > p:not(.notice, .empty, .action-notice, .action-error) {
+  margin-bottom: 16px;
+}
+.portal-app .panel > h2 + :not(p) {
+  margin-top: 16px;
+}
+
+.portal-app .table-footer {
+  margin: 12px 0 0;
+}
+.portal-app .fault-rules {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.portal-app .fault-rules li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid #f0f1f4;
+  font-size: 13px;
+}
+.portal-app .fault-rules li .ui-button {
+  margin-left: auto;
+}
+
+/* Fold-out content mixes descriptions, standalone actions, and fields without wrappers. */
+.portal-app
+  :is(.disclosure, .disclosure > form)
+  > p:not(.notice, .action-notice, .action-error) {
+  margin-bottom: 12px;
+}
+.portal-app :is(.disclosure, .disclosure > form) > .ui-button {
+  margin-bottom: 16px;
+}

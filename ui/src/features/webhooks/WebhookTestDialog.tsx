@@ -1,3 +1,4 @@
+import { PhonePicker } from "../phones/PhonePicker";
 import { useEffect, useState } from "react";
 import { Button, Dialog } from "../../components/ui/Primitives";
 import type { Snapshot } from "../../protocol";
@@ -101,23 +102,13 @@ export function WebhookTestDialog({
           </select>
         </label>
         {field.name === "messages" && (
-          <label>
-            Test business number
-            <select
-              value={phone?.id ?? ""}
-              disabled={busy || !connected}
-              onChange={(event) => setPhoneId(event.target.value)}
-            >
-              <option value="" disabled>
-                Choose an owned phone
-              </option>
-              {Object.values(state.data.phone_numbers).map((phone) => (
-                <option key={phone.id} value={phone.id}>
-                  {phone.display_phone_number} · {phone.id}
-                </option>
-              ))}
-            </select>
-          </label>
+          <PhonePicker
+            label="Test business number"
+            phones={Object.values(state.data.phone_numbers)}
+            value={phone?.id}
+            onChange={setPhoneId}
+            disabled={busy || !connected}
+          />
         )}
       </div>
       {preview && (

@@ -1,3 +1,4 @@
+import { Field } from "../../components/ui/Primitives";
 import { useCredential } from "../../state/credentials";
 import { request as fetch } from "../../lib/api/client";
 export { templatePreview } from "./preview";
@@ -67,8 +68,11 @@ export function TemplatePanel({
         Create, review, and send approved text templates locally. Media,
         buttons, and authentication templates are not yet supported.
       </p>
-      <label>
-        Template access token
+      <Field
+        label="Template access token"
+        className="credential-field"
+        hint="Sent as the bearer token when creating, editing, and sending templates."
+      >
         <input
           type="password"
           autoComplete="off"
@@ -76,8 +80,8 @@ export function TemplatePanel({
           onChange={(event) => setToken(event.target.value)}
           disabled={disabled}
         />
-      </label>
-      <details>
+      </Field>
+      <details className="disclosure">
         <summary>Create a template</summary>
         <TemplateEditor
           wabaId={state?.data.waba_id ?? ""}

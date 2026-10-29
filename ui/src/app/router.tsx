@@ -45,6 +45,8 @@ export function routeFor(input: string): Route {
     (parts[1] === "accounts" || parts[1] === "settings")
   )
     return { ...base, page: parts[1] };
+  // An account URL without a page opens that account's overview.
+  if (parts.length === 3 && parts[1] === "wabas") parts.push("overview");
   if (
     parts.length !== 4 ||
     parts[1] !== "wabas" ||

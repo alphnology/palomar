@@ -1,3 +1,5 @@
+import { PhonePicker, resolvePhone } from "../phones/PhonePicker";
+import { Button, Choices, formatBytes } from "../../components/ui/Primitives";
 import { useState } from "react";
 import type { FormEvent } from "react";
 import type { MediaKind, Snapshot } from "../../protocol";
@@ -44,15 +46,17 @@ export function MediaSender({
   send: (phone: string, body: unknown) => Promise<void>;
 }) {
   const [selected, setSelected] = useState("");
-  const [phoneId, setPhoneId] = useState("");
+  const [phoneId, setPhoneId] = useState<string | null>(null);
   const [recipient, setRecipient] = useState("15551230001");
   const [caption, setCaption] = useState("");
   const [filename, setFilename] = useState("");
   const media = selected ? state?.data.media[selected] : undefined;
   const kind = media ? mediaKind(media.mime_type) : null;
-  const phone =
-    state?.data.phone_numbers[phoneId] ??
-    (media ? state?.data.phone_numbers[media.phone_number_id] : undefined);
+  const phone = resolvePhone(
+    state?.data.phone_numbers ?? {},
+    phoneId,
+    media?.phone_number_id,
+  );
   const eligible =
     media &&
     phone &&
@@ -67,7 +71,7 @@ export function MediaSender({
       );
   }
   return (
-    <details className="quick-send">
+    <details className="quick-send disclosure">
       <summary>Send uploaded media</summary>
       <p className="muted">
         Choose an uploaded file owned by the sending number. Media messages use
@@ -75,31 +79,26 @@ export function MediaSender({
       </p>
       <form onSubmit={(event) => void submit(event)}>
         <div className="send-fields">
-          <label>
-            Uploaded media
-            <select
-              value={selected}
-              onChange={(event) => {
-                setSelected(event.target.value);
-                setCaption("");
-                setFilename("");
-              }}
-              disabled={disabled}
-            >
-              {!media && (
-                <option value={selected}>
-                  {selected
-                    ? "Selected file is unavailable"
-                    : "Choose an uploaded file"}
-                </option>
-              )}
-              {Object.values(state?.data.media ?? {}).map((file) => (
-                <option value={file.id} key={file.id}>
-                  {file.filename} · {file.mime_type}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Choices
+            label="Uploaded media"
+            value={selected}
+            onChange={(value) => {
+              setSelected(value);
+              setCaption("");
+              setFilename("");
+            }}
+            disabled={disabled}
+            empty="No uploads yet. Upload a file above to send it."
+            missing="The selected file is no longer available."
+            choices={Object.values(state?.data.media ?? {}).map((file) => ({
+              value: file.id,
+              title: file.filename,
+              detail: `${file.mime_type} · ${formatBytes(file.file_size)}`,
+              meta:
+                state?.data.phone_numbers[file.phone_number_id]
+                  ?.display_phone_number ?? "Unknown number",
+            }))}
+          />
           <label>
             Media recipient
             <input
@@ -111,20 +110,13 @@ export function MediaSender({
               disabled={disabled}
             />
           </label>
-          <label>
-            Media sending number
-            <select
-              value={phone?.id ?? ""}
-              onChange={(event) => setPhoneId(event.target.value)}
-              disabled={disabled}
-            >
-              {Object.values(state?.data.phone_numbers ?? {}).map((phone) => (
-                <option key={phone.id} value={phone.id}>
-                  {phone.verified_name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <PhonePicker
+            label="Media sending number"
+            phones={Object.values(state?.data.phone_numbers ?? {})}
+            value={phoneId ?? phone?.id}
+            onChange={setPhoneId}
+            disabled={disabled}
+          />
           {kind && ["image", "video", "document"].includes(kind) && (
             <label>
               Media caption
@@ -155,9 +147,9 @@ export function MediaSender({
             Register the file's owning business number and select it to send.
           </p>
         )}
-        <button className="primary" disabled={disabled || !eligible || !kind}>
+        <Button variant="primary" disabled={disabled || !eligible || !kind}>
           Send media message
-        </button>
+        </Button>
       </form>
     </details>
   );

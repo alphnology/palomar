@@ -1,3 +1,4 @@
+import { Button } from "../../components/ui/Primitives";
 import { useRef, useState } from "react";
 import { mediaKind, mediaSendPayload } from "../media/MediaSender";
 import type { Snapshot } from "../../protocol";
@@ -87,9 +88,9 @@ export function InboundMedia({
             />
           </label>
         )}
-        <button disabled={disabled || !eligible || !kind}>
+        <Button disabled={disabled || !eligible || !kind}>
           Send attachment
-        </button>
+        </Button>
       </form>
     </details>
   );

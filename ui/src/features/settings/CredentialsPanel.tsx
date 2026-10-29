@@ -140,9 +140,16 @@ export function CredentialsPanel({
             </select>
           </label>
         </div>
-        <Button disabled={busy || !connected || !owner}>
-          Issue scoped token
-        </Button>
+        <div className="form-actions">
+          <Button variant="primary" disabled={busy || !connected || !owner}>
+            Issue scoped token
+          </Button>
+          {!owner && connected && (
+            <small className="field-hint">
+              Choose a WABA to issue a token.
+            </small>
+          )}
+        </div>
       </form>
       {issue && (
         <p className="notice error" role="alert">
@@ -165,38 +172,42 @@ export function CredentialsPanel({
               autoComplete="off"
             />
           </label>
-          <Button
-            onClick={() =>
-              void navigator.clipboard.writeText(secret.token).then(
-                () => setNotice("Token copied."),
-                () =>
-                  setNotice(
-                    "Clipboard unavailable. Select and copy the token field.",
-                  ),
-              )
-            }
-          >
-            Copy scoped token
-          </Button>
-          <Button
-            onClick={() => {
-              setSecret(null);
-              setNotice("");
-            }}
-          >
-            Dismiss token
-          </Button>
+          <div className="form-actions">
+            <Button
+              onClick={() =>
+                void navigator.clipboard.writeText(secret.token).then(
+                  () => setNotice("Token copied."),
+                  () =>
+                    setNotice(
+                      "Clipboard unavailable. Select and copy the token field.",
+                    ),
+                )
+              }
+            >
+              Copy scoped token
+            </Button>
+            <Button
+              onClick={() => {
+                setSecret(null);
+                setNotice("");
+              }}
+            >
+              Dismiss token
+            </Button>
+          </div>
         </div>
       )}
-      <Button
-        disabled={busy || !connected}
-        onClick={() => void action(() => refresh())}
-      >
-        Refresh credentials
-      </Button>
+      <div className="table-heading">
+        <h3 id="scoped-credentials">Active scoped credentials</h3>
+        <Button
+          disabled={busy || !connected}
+          onClick={() => void action(() => refresh())}
+        >
+          Refresh credentials
+        </Button>
+      </div>
       <div className="table-scroll">
-        <table>
-          <caption>Active scoped credentials</caption>
+        <table aria-labelledby="scoped-credentials">
           <thead>
             <tr>
               <th>Name</th>

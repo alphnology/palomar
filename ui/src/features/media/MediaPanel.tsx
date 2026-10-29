@@ -1,4 +1,11 @@
-import { Button } from "../../components/ui/Primitives";
+import { PhonePicker, resolvePhone } from "../phones/PhonePicker";
+import {
+  Button,
+  Field,
+  FileDropzone,
+  FormActions,
+  FormGrid,
+} from "../../components/ui/Primitives";
 import { useCredential } from "../../state/credentials";
 import { request as fetch } from "../../lib/api/client";
 import { fetchMediaBlob } from "../../lib/api/media";
@@ -21,10 +28,8 @@ export function MediaPanel({
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [phoneId, setPhoneId] = useState("");
-  const phone =
-    state?.data.phone_numbers[phoneId] ??
-    Object.values(state?.data.phone_numbers ?? {})[0];
+  const [phoneId, setPhoneId] = useState<string | null>(null);
+  const phone = resolvePhone(state?.data.phone_numbers ?? {}, phoneId);
   async function action(work: () => Promise<string>) {
     setPending(true);
     setError(null);
@@ -60,6 +65,8 @@ export function MediaPanel({
       body.set("file", file);
       if (mime.trim()) body.set("type", mime.trim());
       await request(`/v26.0/${phone.id}/media`, { method: "POST", body });
+      setFile(null);
+      setMime("");
       return "Media uploaded. Files are retained until deletion or reset.";
     });
   }
@@ -86,47 +93,16 @@ export function MediaPanel({
         Upload, download, delete, and send local files by media ID. Reset
         removes all files.
       </p>
-      <label>
-        Upload business number
-        <select
-          value={phone?.id ?? ""}
-          onChange={(event) => setPhoneId(event.target.value)}
-          disabled={disabled}
-        >
-          {Object.values(state?.data.phone_numbers ?? {}).map((phone) => (
-            <option key={phone.id} value={phone.id}>
-              {phone.verified_name}
-            </option>
-          ))}
-        </select>
-      </label>
-      <form onSubmit={upload}>
-        <div className="send-fields">
-          <label>
-            File
-            <input
-              type="file"
-              required
-              disabled={disabled}
-              onChange={(event) => {
-                const selected = event.target.files?.[0] ?? null;
-                setFile(selected);
-                setMime(selected?.type ?? "");
-              }}
-            />
-          </label>
-          <label>
-            MIME type
-            <input
-              placeholder="text/plain"
-              value={mime}
-              onChange={(event) => setMime(event.target.value)}
-              disabled={disabled}
-              required
-            />
-          </label>
-          <label>
-            Media access token
+      <form className="media-upload" onSubmit={upload}>
+        <FormGrid>
+          <PhonePicker
+            label="Upload business number"
+            phones={Object.values(state?.data.phone_numbers ?? {})}
+            value={phoneId ?? phone?.id}
+            onChange={setPhoneId}
+            disabled={disabled}
+          />
+          <Field label="Media access token">
             <input
               type="password"
               autoComplete="off"
@@ -135,11 +111,39 @@ export function MediaPanel({
               disabled={disabled}
               required
             />
-          </label>
-        </div>
-        <Button variant="primary" disabled={disabled || !file || !phone}>
-          {pending ? "Working…" : "Upload media"}
-        </Button>
+          </Field>
+          <FileDropzone
+            label="File"
+            file={file}
+            disabled={disabled}
+            hint="One file per upload. Images, audio, video, stickers, and documents."
+            onFile={(selected) => {
+              setFile(selected);
+              setMime(selected?.type ?? "");
+              setNotice(null);
+            }}
+          />
+          <Field
+            label="MIME type"
+            hint="Detected from the file. Edit it to store a different type."
+          >
+            <input
+              placeholder="text/plain"
+              value={mime}
+              onChange={(event) => setMime(event.target.value)}
+              disabled={disabled}
+              required
+            />
+          </Field>
+        </FormGrid>
+        <FormActions>
+          <Button variant="primary" disabled={disabled || !file || !phone}>
+            {pending ? "Working…" : "Upload media"}
+          </Button>
+          {!file && !disabled && (
+            <small className="field-hint">Choose a file to upload.</small>
+          )}
+        </FormActions>
       </form>
       <MediaSender
         state={state}

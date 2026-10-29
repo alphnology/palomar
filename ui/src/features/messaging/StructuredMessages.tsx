@@ -1,3 +1,5 @@
+import { PhonePicker, resolvePhone } from "../phones/PhonePicker";
+import { Button } from "../../components/ui/Primitives";
 import { useCredential } from "../../state/credentials";
 import { InteractiveComposer } from "./InteractiveMessage";
 import { useState } from "react";
@@ -54,7 +56,7 @@ export function StructuredComposer({
   const [address, setAddress] = useState("");
   const [number, setNumber] = useState("");
   return (
-    <details className="quick-send">
+    <details className="quick-send disclosure">
       <summary>Send a location or contact</summary>
       <form
         onSubmit={(event) => {
@@ -157,9 +159,9 @@ export function StructuredComposer({
             />
           </label>
         )}
-        <button disabled={disabled}>
+        <Button disabled={disabled}>
           Send {kind === "location" ? "location" : "contact card"}
-        </button>
+        </Button>
       </form>
     </details>
   );
@@ -172,15 +174,13 @@ export function StructuredPanel({
   state: Snapshot | null;
   connected: boolean;
 }) {
-  const [phoneId, setPhoneId] = useState("");
+  const [phoneId, setPhoneId] = useState<string | null>(null);
   const [to, setTo] = useState("15551230001");
   const [token, setToken] = useCredential(state?.data.waba_id);
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const phone =
-    state?.data.phone_numbers[phoneId] ??
-    Object.values(state?.data.phone_numbers ?? {})[0];
+  const phone = resolvePhone(state?.data.phone_numbers ?? {}, phoneId);
   async function send(body: object) {
     if (!phone) return;
     setBusy(true);
@@ -205,39 +205,34 @@ export function StructuredPanel({
   return (
     <section className="panel quick-send">
       <h2>Locations and contacts</h2>
-      <label>
-        Structured sending number
-        <select
-          value={phone?.id ?? ""}
-          onChange={(event) => setPhoneId(event.target.value)}
-          disabled={busy || !connected}
-        >
-          {Object.values(state?.data.phone_numbers ?? {}).map((phone) => (
-            <option key={phone.id} value={phone.id}>
-              {phone.verified_name}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Structured recipient
-        <input
-          required
-          value={to}
-          onChange={(event) => setTo(event.target.value)}
+      <div className="form-grid">
+        <PhonePicker
+          label="Structured sending number"
+          phones={Object.values(state?.data.phone_numbers ?? {})}
+          value={phoneId ?? phone?.id}
+          onChange={setPhoneId}
           disabled={busy || !connected}
         />
-      </label>
-      <label>
-        Structured access token
-        <input
-          type="password"
-          autoComplete="off"
-          value={token}
-          onChange={(event) => setToken(event.target.value)}
-          disabled={busy || !connected}
-        />
-      </label>
+        <label>
+          Structured recipient
+          <input
+            required
+            value={to}
+            onChange={(event) => setTo(event.target.value)}
+            disabled={busy || !connected}
+          />
+        </label>
+        <label>
+          Structured access token
+          <input
+            type="password"
+            autoComplete="off"
+            value={token}
+            onChange={(event) => setToken(event.target.value)}
+            disabled={busy || !connected}
+          />
+        </label>
+      </div>
       <InteractiveComposer
         disabled={busy || !connected || !phone}
         send={send}

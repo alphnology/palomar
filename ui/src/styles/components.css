@@ -230,7 +230,8 @@
   border: 0;
 }
 
-.quick-send label,
+/* Simulator tools keep their compact controls; portal forms use styles/forms.css. */
+.simulator-app .quick-send label,
 .conversation-choice {
   display: flex;
   flex-direction: column;
@@ -239,9 +240,9 @@
   color: var(--muted);
 }
 
-.quick-send input,
-.quick-send textarea,
-.quick-send select,
+.simulator-app .quick-send input,
+.simulator-app .quick-send textarea,
+.simulator-app .quick-send select,
 .conversation-choice select {
   font: inherit;
   border: 1px solid var(--border);
@@ -253,11 +254,11 @@
   width: 100%;
 }
 
-.quick-send textarea {
+.simulator-app .quick-send textarea {
   resize: vertical;
 }
 
-.send-fields {
+.simulator-app .send-fields {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 20px;
@@ -303,17 +304,6 @@
 
 .status-failed {
   color: #a53628;
-}
-
-.callback-settings select {
-  font: inherit;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 10px;
-  color: var(--navy);
-  background: #fff;
-  min-width: 0;
-  width: 100%;
 }
 
 .callback-summary {
@@ -406,34 +396,15 @@
   flex: 0 0 16px;
   margin: 0;
 }
-.workspace-app .inline-form label,
-.workspace-app .account-business label,
-.workspace-app .account-card label {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 12px;
-}
 .workspace-app .inline-form label {
   flex: 1 1 180px;
 }
-.workspace-app .inline-form input,
-.workspace-app .inline-form select,
-.workspace-app .account-business input,
-.workspace-app .account-card input {
-  width: 100%;
-  min-width: 0;
-  padding: 9px 10px;
-  border: 1px solid var(--border);
-  background: #fff;
-}
-.workspace-app .send-fields > label {
+.simulator-app .send-fields > label {
   min-width: 0;
 }
-.workspace-app .quick-send input,
-.workspace-app .quick-send select,
-.workspace-app .quick-send textarea {
+.simulator-app .quick-send input,
+.simulator-app .quick-send select,
+.simulator-app .quick-send textarea {
   min-width: 0;
   max-width: 100%;
 }
@@ -460,17 +431,7 @@
 .webhook-fields .table-scroll {
   margin: 16px 0;
 }
-.webhook-fields select,
-.webhook-fields > label input {
-  padding: 9px;
-  max-width: 100%;
-  border: 1px solid var(--border);
-  background: #fff;
-}
 .webhook-fields > label {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
   max-width: 360px;
 }
 .webhook-test-body {

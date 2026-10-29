@@ -1,3 +1,4 @@
+import { PhonePicker, resolvePhone } from "../phones/PhonePicker";
 import { Button } from "../../components/ui/Primitives";
 import { request as fetch } from "../../lib/api/client";
 import { useState } from "react";
@@ -26,10 +27,8 @@ export function CallbackSettings({
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [phoneId, setPhoneId] = useState("");
-  const phone =
-    state?.data.phone_numbers[phoneId] ??
-    Object.values(state?.data.phone_numbers ?? {})[0];
+  const [phoneId, setPhoneId] = useState<string | null>(null);
+  const phone = resolvePhone(state?.data.phone_numbers ?? {}, phoneId);
   async function save(event: FormEvent) {
     event.preventDefault();
     setPending(true);
@@ -82,20 +81,13 @@ export function CallbackSettings({
             : "Waiting for a phone"}
         </dd>
       </dl>
-      <label>
-        Callback phone number
-        <select
-          value={phone?.id ?? ""}
-          onChange={(event) => setPhoneId(event.target.value)}
-          disabled={pending || !connected}
-        >
-          {Object.values(state?.data.phone_numbers ?? {}).map((phone) => (
-            <option key={phone.id} value={phone.id}>
-              {phone.verified_name}
-            </option>
-          ))}
-        </select>
-      </label>
+      <PhonePicker
+        label="Callback phone number"
+        phones={Object.values(state?.data.phone_numbers ?? {})}
+        value={phoneId ?? phone?.id}
+        onChange={setPhoneId}
+        disabled={pending || !connected}
+      />
       <form onSubmit={(event) => void save(event)}>
         <div className="send-fields">
           <label>

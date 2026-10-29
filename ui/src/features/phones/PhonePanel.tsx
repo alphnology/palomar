@@ -1,3 +1,4 @@
+import { Button } from "../../components/ui/Primitives";
 import { useCredential } from "../../state/credentials";
 import { request as fetch } from "../../lib/api/client";
 import { AddBusinessNumber } from "./AddBusinessNumber";
@@ -192,19 +193,19 @@ function PhoneCard({
         </label>
       </div>
       <div className="phone-actions">
-        <button
+        <Button
           disabled={disabled || !/^[0-9]{6}$/.test(pin)}
           onClick={() => void withPin("register")}
         >
           Register number
-        </button>
-        <button
+        </Button>
+        <Button
           disabled={disabled || !/^[0-9]{6}$/.test(pin)}
           onClick={() => void withPin("")}
         >
           Set two-step PIN
-        </button>
-        <button
+        </Button>
+        <Button
           disabled={disabled || settings.registration === "deregistered"}
           onClick={() =>
             void run(
@@ -215,15 +216,20 @@ function PhoneCard({
           }
         >
           Deregister number
-        </button>
+        </Button>
+        {!/^[0-9]{6}$/.test(pin) && !disabled && (
+          <small className="field-hint">
+            Enter a six-digit PIN to register or set two-step verification.
+          </small>
+        )}
       </div>
-      <details>
+      <details className="disclosure">
         <summary>Simulate phone verification</summary>
         <p className="muted">
           No SMS or voice call is sent. Request a code, then verify with 123456
           within ten minutes.
         </p>
-        <button
+        <Button
           disabled={disabled}
           onClick={() =>
             void run(
@@ -234,7 +240,7 @@ function PhoneCard({
           }
         >
           Request verification code
-        </button>
+        </Button>
         <label>
           Verification code
           <input
@@ -246,7 +252,7 @@ function PhoneCard({
             disabled={disabled}
           />
         </label>
-        <button
+        <Button
           disabled={
             disabled ||
             settings.verification.status !== "code_requested" ||
@@ -255,7 +261,7 @@ function PhoneCard({
           onClick={() => void run("verify_code", { code }, "Number verified.")}
         >
           Verify code
-        </button>
+        </Button>
       </details>
       <ProfileEditor
         profile={settings.profile}
@@ -321,7 +327,7 @@ function ProfileEditor({
   }
   const dirty = Object.keys(changes).length > 0;
   return (
-    <details>
+    <details className="disclosure">
       <summary>Edit business profile</summary>
       <form onSubmit={(event) => void submit(event)}>
         <div className="send-fields">
@@ -388,16 +394,16 @@ function ProfileEditor({
           Only edited fields are saved. Profile pictures are not yet supported.
         </p>
         <div className="phone-actions">
-          <button className="primary" disabled={disabled || !dirty}>
+          <Button variant="primary" disabled={disabled || !dirty}>
             Save profile
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
             disabled={disabled || !dirty}
             onClick={() => setChanges({})}
           >
             Discard edits
-          </button>
+          </Button>
         </div>
       </form>
     </details>

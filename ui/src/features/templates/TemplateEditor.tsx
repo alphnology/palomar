@@ -130,12 +130,21 @@ export function TemplateEditor({
         Variable components require examples. Editing replaces all text
         components and submits them for review.
       </p>
-      <p className="template-preview" aria-label="Template body preview">
-        {templatePreview(
-          value.body,
-          value.bodyExamples ? value.bodyExamples.split("\n") : [],
-        )}
-      </p>
+      <div className="template-preview-field">
+        <span className="field-label">Preview</span>
+        <p className="template-preview" aria-label="Template body preview">
+          {value.body.trim() ? (
+            templatePreview(
+              value.body,
+              value.bodyExamples ? value.bodyExamples.split("\n") : [],
+            )
+          ) : (
+            <span className="muted">
+              The body preview appears here as you type.
+            </span>
+          )}
+        </p>
+      </div>
       <div className="template-actions">
         <Button variant="primary" disabled={disabled || (!!initial && !draft)}>
           {initial ? "Submit edit for review" : "Create template"}

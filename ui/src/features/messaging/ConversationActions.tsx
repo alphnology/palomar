@@ -1,3 +1,4 @@
+import { Button, Choices } from "../../components/ui/Primitives";
 import { useCredential } from "../../state/credentials";
 import { useState } from "react";
 import type { Message, Snapshot } from "../../protocol";
@@ -190,48 +191,54 @@ export function ReactionPanel({
             .finally(() => setBusy(false));
         }}
       >
-        <label>
-          Reaction target
-          <select
+        <div className="form-grid">
+          <Choices
+            label="Reaction target"
             value={target?.id ?? ""}
-            onChange={(event) => setSelected(event.target.value)}
+            onChange={setSelected}
             disabled={busy || !connected}
-          >
-            <option value="">Choose a message</option>
-            {eligible.map((message) => (
-              <option key={message.id} value={message.id}>
-                {message.wa_id} · {messagePreview(message).slice(0, 60)} ·{" "}
-                {message.id}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Business reaction
-          <select
-            value={emoji}
-            onChange={(event) => setEmoji(event.target.value)}
-            disabled={busy || !connected}
-          >
-            <option value="">Remove reaction</option>
-            {reactionChoices.map((emoji) => (
-              <option key={emoji}>{emoji}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Reaction access token
-          <input
-            type="password"
-            autoComplete="off"
-            value={token}
-            onChange={(event) => setToken(event.target.value)}
-            disabled={busy || !connected}
+            empty="No delivered messages from the last 30 days to react to."
+            choices={eligible.map((message) => ({
+              value: message.id,
+              title: messagePreview(message).slice(0, 80) || "(no text)",
+              detail: `${message.direction === "inbound" ? "From" : "To"} ${message.wa_id}`,
+              meta: new Date(Number(message.timestamp) * 1000).toLocaleString(),
+            }))}
           />
-        </label>
-        <button disabled={busy || !connected || !target}>
-          Send business reaction
-        </button>
+          <label>
+            Business reaction
+            <select
+              value={emoji}
+              onChange={(event) => setEmoji(event.target.value)}
+              disabled={busy || !connected}
+            >
+              <option value="">Remove reaction</option>
+              {reactionChoices.map((emoji) => (
+                <option key={emoji}>{emoji}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Reaction access token
+            <input
+              type="password"
+              autoComplete="off"
+              value={token}
+              onChange={(event) => setToken(event.target.value)}
+              disabled={busy || !connected}
+            />
+          </label>
+        </div>
+        <div className="form-actions">
+          <Button variant="primary" disabled={busy || !connected || !target}>
+            Send business reaction
+          </Button>
+          {!target && connected && (
+            <small className="field-hint">
+              Choose a delivered message to react to.
+            </small>
+          )}
+        </div>
       </form>
       {issue && (
         <p role="alert" className="notice error">

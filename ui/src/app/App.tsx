@@ -14,7 +14,12 @@ function Workspace() {
     <Layout route={route}>
       {route.invalid ? (
         <EmptyState title="Page unavailable">
-          <Link href="/portal/accounts">Open accounts</Link>
+          <Link
+            className="ui-button ui-button--primary"
+            href="/portal/accounts"
+          >
+            Open accounts
+          </Link>
         </EmptyState>
       ) : route.surface === "simulator" ? (
         <Simulator

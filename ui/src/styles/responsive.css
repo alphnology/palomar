@@ -93,7 +93,7 @@
 }
 
 @media (max-width: 740px) {
-  .send-fields {
+  .simulator-app .send-fields {
     grid-template-columns: 1fr;
     gap: 12px;
   }

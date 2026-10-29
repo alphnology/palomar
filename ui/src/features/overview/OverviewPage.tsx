@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { LiveModel } from "../../state/model";
-import { Card, PageTitle } from "../../components/ui/Primitives";
+import { Card, PageTitle, Button } from "../../components/ui/Primitives";
 import { Link, portalHref } from "../../app/router";
 function Resource({ label, value }: { label: string; value: string }) {
   const [notice, setNotice] = useState("");
@@ -10,7 +10,7 @@ function Resource({ label, value }: { label: string; value: string }) {
         <span className="label">{label}</span>
         <code>{value}</code>
       </div>
-      <button
+      <Button
         onClick={() =>
           void navigator.clipboard.writeText(value).then(
             () => setNotice("Copied"),
@@ -20,7 +20,7 @@ function Resource({ label, value }: { label: string; value: string }) {
         aria-label={`Copy ${label}`}
       >
         Copy
-      </button>
+      </Button>
       {notice && <small role="status">{notice}</small>}
     </div>
   );

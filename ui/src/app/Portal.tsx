@@ -43,7 +43,7 @@ export function Portal({
         <SettingsPanel state={model.snapshot} connected={connected} />
         <DefaultCredential />
         <CredentialsPanel state={model.snapshot} connected={connected} />
-        <details className="panel">
+        <details className="panel disclosure disclosure--card">
           <summary>Instance diagnostics</summary>
           <FaultPanel
             state={model.snapshot}

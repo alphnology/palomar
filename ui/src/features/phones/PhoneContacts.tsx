@@ -1,3 +1,4 @@
+import { Button } from "../../components/ui/Primitives";
 import { useState } from "react";
 import type { FormEvent } from "react";
 import type { QrCode } from "../../protocol";
@@ -43,7 +44,7 @@ export function PhoneContacts({
   }
   return (
     <>
-      <details>
+      <details className="disclosure">
         <summary>Blocked users ({users.length})</summary>
         <p className="muted">
           Blocked users cannot receive new business sends. Their messages remain
@@ -61,13 +62,13 @@ export function PhoneContacts({
               disabled={disabled}
             />
           </label>
-          <button disabled={disabled}>Block user</button>
+          <Button disabled={disabled}>Block user</Button>
         </form>
         <ul>
           {users.map((id) => (
             <li key={id}>
               +{id}{" "}
-              <button
+              <Button
                 disabled={disabled}
                 aria-label={`Unblock ${id}`}
                 onClick={() =>
@@ -83,13 +84,13 @@ export function PhoneContacts({
                 }
               >
                 Unblock
-              </button>
+              </Button>
             </li>
           ))}
         </ul>
         {users.length === 0 && <p className="muted">No users blocked.</p>}
       </details>
-      <details>
+      <details className="disclosure">
         <summary>QR preview links ({codes.length})</summary>
         <p className="muted">
           Manage prefilled messages and preview them locally. PNG/SVG QR images
@@ -105,9 +106,9 @@ export function PhoneContacts({
               disabled={disabled}
             />
           </label>
-          <button disabled={disabled || codes.length >= 64}>
+          <Button disabled={disabled || codes.length >= 64}>
             Create preview link
-          </button>
+          </Button>
         </form>
         {codes.map((code) => (
           <QrEditor key={code.code} code={code} disabled={disabled} run={run} />
@@ -151,8 +152,8 @@ function QrEditor({
         />
       </label>
       <div className="phone-actions">
-        <button disabled={disabled || draft === null}>Update message</button>
-        <button
+        <Button disabled={disabled || draft === null}>Update message</Button>
+        <Button
           type="button"
           disabled={disabled}
           onClick={() =>
@@ -165,7 +166,7 @@ function QrEditor({
           }
         >
           Delete link
-        </button>
+        </Button>
         <a
           className="secondary"
           href={`/simulator?qr=${encodeURIComponent(code.code)}`}

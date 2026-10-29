@@ -1,3 +1,5 @@
+import { PhonePicker, resolvePhone } from "../phones/PhonePicker";
+import { Button, Choices } from "../../components/ui/Primitives";
 import { templatePreview } from "./preview";
 import { useState } from "react";
 import type { FormEvent } from "react";
@@ -63,32 +65,25 @@ export function TemplateSender({
     ? approved.find((template) => template.id === selected)
     : approved[0];
   return (
-    <details>
+    <details className="disclosure">
       <summary>Send an approved template</summary>
       <p className="muted">
         Approved templates can start a conversation outside the 24-hour window.
         They do not open a window for free-form replies.
       </p>
-      <label>
-        Approved template
-        <select
-          value={selected || template?.id || ""}
-          onChange={(event) => setSelected(event.target.value)}
-          disabled={disabled || approved.length === 0}
-        >
-          {approved.length === 0 && (
-            <option value="">No approved templates</option>
-          )}
-          {selected && !template && (
-            <option value={selected}>Selected template is unavailable</option>
-          )}
-          {approved.map((template) => (
-            <option key={template.id} value={template.id}>
-              {template.name} · {template.language}
-            </option>
-          ))}
-        </select>
-      </label>
+      <Choices
+        label="Approved template"
+        value={selected || template?.id || ""}
+        onChange={setSelected}
+        disabled={disabled}
+        empty="No approved templates yet. Create one above; review runs automatically unless disabled in settings."
+        missing="The selected template is no longer approved."
+        choices={approved.map((template) => ({
+          value: template.id,
+          title: template.name,
+          detail: `${template.language} · ${template.category.toLowerCase()}`,
+        }))}
+      />
       {template && state ? (
         <SendForm
           key={template.id}
@@ -97,9 +92,7 @@ export function TemplateSender({
           disabled={disabled}
           run={run}
         />
-      ) : (
-        <p className="empty">Approve a template before sending.</p>
-      )}
+      ) : null}
     </details>
   );
 }
@@ -116,7 +109,7 @@ function SendForm({
   run: Run;
 }) {
   const [recipient, setRecipient] = useState("15551230001");
-  const [phoneId, setPhoneId] = useState("");
+  const [phoneId, setPhoneId] = useState<string | null>(null);
   const [headerValues, setHeaderValues] = useState<string[]>([]);
   const [bodyValues, setBodyValues] = useState<string[]>([]);
   const header = template.components.find(
@@ -130,9 +123,7 @@ function SendForm({
   );
   const headerCount = variableCount(header?.text ?? "");
   const bodyCount = variableCount(body?.text ?? "");
-  const phone =
-    state.data.phone_numbers[phoneId] ??
-    Object.values(state.data.phone_numbers)[0];
+  const phone = resolvePhone(state.data.phone_numbers, phoneId);
   const headerParams = Array.from(
     { length: headerCount },
     (_, index) => headerValues[index] ?? "",
@@ -167,20 +158,13 @@ function SendForm({
             disabled={unavailable}
           />
         </label>
-        <label>
-          Sending business number
-          <select
-            value={phone?.id ?? ""}
-            onChange={(event) => setPhoneId(event.target.value)}
-            disabled={disabled}
-          >
-            {Object.values(state.data.phone_numbers).map((phone) => (
-              <option key={phone.id} value={phone.id}>
-                {phone.verified_name}
-              </option>
-            ))}
-          </select>
-        </label>
+        <PhonePicker
+          label="Sending business number"
+          phones={Object.values(state.data.phone_numbers)}
+          value={phoneId ?? phone?.id}
+          onChange={setPhoneId}
+          disabled={disabled}
+        />
         {headerParams.map((value, index) => (
           <label key={`h${index}`}>
             Header variable {index + 1}
@@ -228,15 +212,15 @@ function SendForm({
       {!registered && (
         <p className="muted">Register a business number before sending.</p>
       )}
-      <button
-        className="primary"
+      <Button
+        variant="primary"
         disabled={
           unavailable ||
           [...headerParams, ...bodyParams].some((value) => !value.trim())
         }
       >
         Send template message
-      </button>
+      </Button>
     </form>
   );
 }

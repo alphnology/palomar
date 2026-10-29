@@ -1,3 +1,4 @@
+import { Button } from "../../components/ui/Primitives";
 import { useState } from "react";
 import type { Message } from "../../protocol";
 import type { Choice } from "../../lib/protocol/interactive";
@@ -82,7 +83,7 @@ export function InteractiveComposer({
       (title) => Array.from(title).length <= (kind === "button" ? 20 : 24),
     );
   return (
-    <details className="quick-send">
+    <details className="quick-send disclosure">
       <summary>Send reply buttons or a list</summary>
       <p className="muted">
         One choice per line. IDs are option_1, option_2, and so on; the bot
@@ -154,7 +155,7 @@ export function InteractiveComposer({
             up to 24 characters for lists.
           </p>
         )}
-        <button disabled={disabled || !valid}>Send interactive message</button>
+        <Button disabled={disabled || !valid}>Send interactive message</Button>
       </form>
     </details>
   );

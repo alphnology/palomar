@@ -76,7 +76,7 @@ function ManageBusiness({
 }) {
   const [name, setName] = useState(business.name);
   return (
-    <details>
+    <details className="disclosure">
       <summary>Manage {business.name}</summary>
       <form
         onSubmit={(event) => {

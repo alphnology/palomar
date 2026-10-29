@@ -1,4 +1,5 @@
 import { Button } from "../../components/ui/Primitives";
+import { useState } from "react";
 import type { WebhookField } from "./api";
 interface Selection {
   subscribed: boolean;
@@ -19,11 +20,25 @@ export function WebhookFieldTable({
   edit: (name: string, selection: Selection) => void;
   test: (name: string) => void;
 }) {
-  const visible = catalog.filter((field) =>
+  const [expanded, setExpanded] = useState(false);
+  const matches = catalog.filter((field) =>
     `${field.name} ${field.description}`
       .toLowerCase()
       .includes(filter.toLowerCase()),
   );
+  const supported = (field: WebhookField) =>
+    field.live || field.scenarios.length > 0;
+  // Unsupported fields stay reachable through the filter, and subscribed ones never hide.
+  const hidden = matches.filter(
+    (field) => !supported(field) && !value(field).subscribed,
+  );
+  const collapsed = !expanded && !filter.trim() && hidden.length > 0;
+  const visible = [
+    ...matches.filter(supported),
+    ...matches.filter(
+      (field) => !supported(field) && !(collapsed && hidden.includes(field)),
+    ),
+  ];
   return (
     <div className="table-scroll">
       <table>
@@ -109,6 +124,22 @@ export function WebhookFieldTable({
       </table>
       {!visible.length && (
         <p className="empty">No webhook fields match this filter.</p>
+      )}
+      {!filter.trim() && hidden.length > 0 && (
+        <div className="form-actions table-footer">
+          <Button
+            aria-expanded={expanded}
+            onClick={() => setExpanded((value) => !value)}
+          >
+            {expanded
+              ? "Hide unsupported fields"
+              : `Show ${hidden.length} unsupported ${hidden.length === 1 ? "field" : "fields"}`}
+          </Button>
+          <small className="field-hint">
+            These fields can be subscribed, but Palomar does not emit their
+            events yet.
+          </small>
+        </div>
       )}
     </div>
   );

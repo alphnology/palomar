@@ -119,7 +119,7 @@ it("offers approved templates only and disables sending while disconnected", () 
     }),
   );
   expect(empty).toContain("No approved templates");
-  expect(empty).toContain("Approve a template before sending");
+  expect(empty).not.toContain('type="radio"');
 });
 
 it("validates and retains template snapshots through message status updates", () => {

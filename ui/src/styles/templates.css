@@ -31,3 +31,10 @@
 .template-card h3 {
   overflow-wrap: anywhere;
 }
+
+.template-preview-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 16px 0;
+}

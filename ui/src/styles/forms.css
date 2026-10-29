@@ -1,0 +1,361 @@
+/* Portal form baseline. Zero-specificity selectors let feature layouts adjust sizing
+   without restating control styles. The simulator keeps its own compact controls. */
+:where(.portal-app)
+  :where(
+    input:not([type="checkbox"], [type="radio"], [type="file"]),
+    select,
+    textarea
+  ) {
+  font: inherit;
+  font-size: 13px;
+  color: var(--navy);
+  background: #fff;
+  border: 1px solid #dededb;
+  border-radius: 8px;
+  padding: 9px 10px;
+  min-width: 0;
+  max-width: 100%;
+}
+:where(.portal-app) :where(textarea) {
+  resize: vertical;
+}
+:where(.portal-app)
+  :where(label:not(:has(input[type="checkbox"], input[type="radio"]))) {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+:where(.portal-app)
+  :where(
+    label > input:not([type="checkbox"], [type="radio"]),
+    label > select,
+    label > textarea
+  ) {
+  width: 100%;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.field > label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.field-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: #3f3f46;
+}
+.field-hint,
+.field-error {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.field-error {
+  color: #a53628;
+}
+
+/* send-fields is the original portal grid name and shares the form grid layout. */
+.form-grid,
+.portal-app .send-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 20px;
+  margin: 16px 0;
+}
+.form-grid > .dropzone-field,
+.form-grid > .form-grid-wide {
+  grid-column: 1 / -1;
+}
+.form-actions {
+  display: flex;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.dropzone {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 96px;
+  padding: 12px 16px;
+  border: 1.5px dashed #c9c9c4;
+  border-radius: 12px;
+  background: #fafaf9;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease;
+}
+.dropzone:hover:not(.is-disabled),
+.dropzone.is-over {
+  border-color: #027eb5;
+  background: #f0f7fb;
+}
+.dropzone.has-file {
+  border-style: solid;
+  background: #fff;
+}
+.dropzone.is-disabled {
+  opacity: 0.6;
+}
+.dropzone:has(input:focus-visible) {
+  outline: 2px solid #027eb5;
+  outline-offset: 3px;
+}
+.dropzone-target {
+  flex: 1;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  align-self: stretch;
+  min-width: 0;
+  cursor: pointer;
+  text-align: center;
+}
+.dropzone.has-file .dropzone-target {
+  justify-content: flex-start;
+  text-align: left;
+}
+.dropzone.is-disabled .dropzone-target {
+  cursor: not-allowed;
+}
+.dropzone-empty,
+.dropzone-file {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.dropzone-empty strong,
+.dropzone-file strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--navy);
+  overflow-wrap: anywhere;
+}
+.dropzone-empty small,
+.dropzone-file small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.dropzone-browse {
+  color: #027eb5;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+@media (max-width: 720px) {
+  .form-grid,
+  .portal-app .send-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Full-width fields stacked directly in a form or section need the same rhythm as grids. */
+:where(.portal-app)
+  :where(form, details, section)
+  > :where(label:not(:has(input[type="checkbox"], input[type="radio"]))) {
+  margin-bottom: 16px;
+}
+
+/* Credential fields hold short tokens; a full-width row overstates them. */
+.credential-field {
+  max-width: 420px;
+  margin-bottom: 16px;
+}
+
+/* Choice cards and rows replace selects whose options need more than one line of text. */
+.choices {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.form-grid > .choices,
+.portal-app .send-fields > .choices {
+  grid-column: 1 / -1;
+}
+.choices > legend {
+  float: left;
+  width: 100%;
+  margin-bottom: 6px;
+  padding: 0;
+}
+.choices > legend + * {
+  clear: both;
+}
+.choice-options {
+  display: grid;
+  gap: 8px;
+}
+.choices--cards .choice-options {
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+}
+.choices--rows .choice-options {
+  gap: 0;
+  max-height: 280px;
+  overflow-y: auto;
+  border: 1px solid #dededb;
+  border-radius: 10px;
+  background: #fff;
+}
+.portal-app .choice {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 10px 12px;
+  color: var(--navy);
+  font-size: 13px;
+  cursor: pointer;
+}
+.choices--cards .choice {
+  border: 1px solid #dededb;
+  border-radius: 10px;
+  background: #fff;
+}
+.choices--rows .choice + .choice {
+  border-top: 1px solid #f0f1f4;
+}
+.choice:hover {
+  background: #fafaf9;
+}
+.choice:has(input:checked) {
+  background: #f0f7fb;
+}
+.choices--cards .choice:has(input:checked) {
+  border-color: #027eb5;
+  box-shadow: 0 0 0 1px #027eb5;
+}
+.choice:has(input:focus-visible) {
+  outline: 2px solid #027eb5;
+  outline-offset: -2px;
+}
+.choices:disabled .choice {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.choice input {
+  flex: 0 0 auto;
+  margin: 0;
+  accent-color: #027eb5;
+}
+.choice-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.choice-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.choice-detail,
+.choice-meta {
+  font-size: 12px;
+  color: var(--muted);
+}
+.choice-meta {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.choice-empty,
+.static-choice {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px dashed #dededb;
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.static-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  border-style: solid;
+  background: #fafaf9;
+}
+.static-choice strong {
+  font-weight: 600;
+  color: var(--navy);
+}
+
+@media (max-width: 720px) {
+  .choice-meta {
+    display: none;
+  }
+}
+
+/* Chromium's customizable select themes the open menu; other browsers keep the native one. */
+@supports (appearance: base-select) {
+  .portal-app select,
+  .portal-app ::picker(select) {
+    appearance: base-select;
+  }
+  .portal-app select {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+  }
+  .portal-app select::picker-icon {
+    content: "";
+    width: 6px;
+    height: 6px;
+    margin: 0 4px 3px auto;
+    border-right: 1.5px solid var(--muted);
+    border-bottom: 1.5px solid var(--muted);
+    rotate: 45deg;
+    transition: rotate 120ms ease;
+  }
+  .portal-app select:open::picker-icon {
+    rotate: 225deg;
+    margin-bottom: -3px;
+  }
+  .portal-app .webhook-fields td select {
+    width: max-content;
+  }
+  .portal-app ::picker(select) {
+    margin-top: 4px;
+    padding: 4px;
+    border: 1px solid #dededb;
+    border-radius: 10px;
+    background: #fff;
+    box-shadow: 0 8px 24px rgb(24 24 27 / 12%);
+  }
+  .portal-app select option {
+    padding: 8px 10px;
+    border-radius: 6px;
+    font-size: 13px;
+    color: var(--navy);
+  }
+  .portal-app select option:hover,
+  .portal-app select option:focus-visible {
+    background: #f4f4f3;
+  }
+  .portal-app select option:checked {
+    background: #f0f7fb;
+    font-weight: 600;
+  }
+  .portal-app select option::checkmark {
+    color: #027eb5;
+  }
+  .portal-app select option:disabled {
+    color: var(--muted);
+  }
+}

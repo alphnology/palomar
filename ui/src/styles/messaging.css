@@ -254,8 +254,8 @@
   font-size: 10px;
 }
 
-.quick-send input:focus-visible,
-.quick-send textarea:focus-visible,
+.simulator-app .quick-send input:focus-visible,
+.simulator-app .quick-send textarea:focus-visible,
 .composer textarea:focus-visible,
 .conversation-choice select:focus-visible {
   outline: 2px solid var(--coral);

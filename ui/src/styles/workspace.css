@@ -155,11 +155,6 @@
   border-radius: 8px;
   background: #f4f4f3;
 }
-.account-business summary {
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 600;
-}
 .account-business small {
   color: var(--muted);
   font-size: 10px;
@@ -191,6 +186,7 @@
 }
 .inline-form label {
   flex: 1;
+  margin-bottom: 0;
 }
 .activity-list {
   list-style: none;

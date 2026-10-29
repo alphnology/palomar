@@ -1,3 +1,4 @@
+import { Button } from "../../components/ui/Primitives";
 import type { Template, TemplateStatus } from "../../lib/protocol";
 import { TemplateEditor } from "./TemplateEditor";
 import { templatePreview } from "./preview";
@@ -44,7 +45,7 @@ export function TemplateCard({
       {template.rejected_reason && (
         <p className="notice error">{template.rejected_reason}</p>
       )}
-      <details>
+      <details className="disclosure">
         <summary>Edit text components</summary>
         <TemplateEditor
           wabaId={waba}
@@ -59,31 +60,31 @@ export function TemplateCard({
         />
       </details>
       <div className="template-actions">
-        <button
+        <Button
           disabled={disabled || template.status === "APPROVED"}
           onClick={() => void review("APPROVED")}
         >
           Approve
-        </button>
-        <button
+        </Button>
+        <Button
           disabled={disabled || template.status === "REJECTED"}
           onClick={() => void review("REJECTED")}
         >
           Reject
-        </button>
-        <button
+        </Button>
+        <Button
           disabled={disabled || template.status === "PAUSED"}
           onClick={() => void review("PAUSED")}
         >
           Pause
-        </button>
-        <button
+        </Button>
+        <Button
           disabled={disabled || template.status === "DISABLED"}
           onClick={() => void review("DISABLED")}
         >
           Disable
-        </button>
-        <button
+        </Button>
+        <Button
           disabled={disabled}
           aria-label={`Delete ${template.name} ${template.language}`}
           onClick={() =>
@@ -91,7 +92,7 @@ export function TemplateCard({
           }
         >
           Delete this language
-        </button>
+        </Button>
       </div>
     </article>
   );

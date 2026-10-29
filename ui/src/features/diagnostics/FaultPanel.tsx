@@ -129,15 +129,25 @@ export function FaultPanel({
             />
           </label>
         </div>
-        <Button disabled={disabled}>Add fault rule</Button>
+        <div className="form-actions">
+          <Button variant="primary" disabled={disabled}>
+            Add fault rule
+          </Button>
+        </div>
       </form>
-      <p className="muted">
-        {wabaId ? "Rules for this WABA" : "Instance-wide rules"}
-      </p>
+      <div className="table-heading">
+        <h3>{owner ? "Rules for this WABA" : "Instance-wide rules"}</h3>
+        <Button
+          disabled={disabled || !state?.data.faults.length}
+          onClick={() => void action(`/_emulator/faults${query}`, "DELETE")}
+        >
+          Clear fault rules
+        </Button>
+      </div>
       {!state?.data.faults.length && (
         <p className="empty">No fault rules configured for this scope.</p>
       )}
-      <ul>
+      <ul className="fault-rules">
         {state?.data.faults.map((rule) => (
           <li key={rule.id}>
             <code>
@@ -146,6 +156,7 @@ export function FaultPanel({
             · {rule.recipient ?? "all users"} · {rule.remaining} remaining{" "}
             <Button
               disabled={disabled}
+              aria-label={`Remove rule ${rule.id}`}
               onClick={() =>
                 void action(
                   `/_emulator/faults/${encodeURIComponent(rule.id)}${query}`,
@@ -153,17 +164,11 @@ export function FaultPanel({
                 )
               }
             >
-              Remove {rule.id}
+              Remove
             </Button>
           </li>
         ))}
       </ul>
-      <Button
-        disabled={disabled || !state?.data.faults.length}
-        onClick={() => void action(`/_emulator/faults${query}`, "DELETE")}
-      >
-        Clear fault rules
-      </Button>
       {issue && (
         <p role="alert" className="notice error">
           {issue}

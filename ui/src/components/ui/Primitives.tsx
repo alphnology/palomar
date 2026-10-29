@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import type { ButtonHTMLAttributes, DragEvent, ReactNode } from "react";
 export function Card({
   title,
   children,
@@ -147,5 +147,282 @@ export function DeleteButton({
         </Dialog>
       )}
     </>
+  );
+}
+
+// Wrapping labels keep existing accessible names; the hint stays outside the label text.
+export function Field({
+  label,
+  hint,
+  className = "",
+  children,
+}: {
+  label: string;
+  hint?: ReactNode;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className={`field ${className}`}>
+      <label>
+        <span className="field-label">{label}</span>
+        {children}
+      </label>
+      {hint && <small className="field-hint">{hint}</small>}
+    </div>
+  );
+}
+
+export function FormGrid({ children }: { children: ReactNode }) {
+  return <div className="form-grid">{children}</div>;
+}
+
+export function FormActions({ children }: { children: ReactNode }) {
+  return <div className="form-actions">{children}</div>;
+}
+
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ["KB", "MB", "GB"];
+  let value = bytes / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value.toFixed(value < 10 ? 1 : 0)} ${units[unit]}`;
+}
+
+export function singleFile(
+  files: ArrayLike<File> | null,
+): { file: File } | { error: string } | null {
+  if (!files || files.length === 0) return null;
+  if (files.length > 1) return { error: "Drop one file at a time." };
+  return { file: files[0]! };
+}
+
+function carriesFiles(event: globalThis.DragEvent) {
+  return event.dataTransfer?.types.includes("Files") ?? false;
+}
+
+// The native input stays in the label so click, keyboard, and automation still open it.
+export function FileDropzone({
+  label,
+  file,
+  disabled,
+  hint,
+  onFile,
+}: {
+  label: string;
+  file: File | null;
+  disabled: boolean;
+  hint?: string;
+  onFile: (file: File | null) => void;
+}) {
+  const [over, setOver] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    // A drop that misses the zone must not navigate away from the portal.
+    const block = (event: globalThis.DragEvent) => {
+      if (carriesFiles(event)) event.preventDefault();
+    };
+    window.addEventListener("dragover", block);
+    window.addEventListener("drop", block);
+    return () => {
+      window.removeEventListener("dragover", block);
+      window.removeEventListener("drop", block);
+    };
+  }, []);
+  function choose(files: ArrayLike<File> | null) {
+    const result = singleFile(files);
+    if (!result) return;
+    if ("error" in result) {
+      setError(result.error);
+      return;
+    }
+    setError(null);
+    onFile(result.file);
+  }
+  function hover(event: DragEvent<HTMLDivElement>) {
+    if (!carriesFiles(event.nativeEvent)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = disabled ? "none" : "copy";
+    if (!disabled) setOver(true);
+  }
+  const state = [
+    "dropzone",
+    over && "is-over",
+    file && "has-file",
+    disabled && "is-disabled",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return (
+    <div className="field dropzone-field">
+      <span className="field-label" aria-hidden="true">
+        {label}
+      </span>
+      <div
+        className={state}
+        onDragEnter={hover}
+        onDragOver={hover}
+        onDragLeave={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+            setOver(false);
+        }}
+        onDrop={(event) => {
+          event.preventDefault();
+          setOver(false);
+          if (!disabled) choose(event.dataTransfer.files);
+        }}
+      >
+        <label className="dropzone-target">
+          <input
+            type="file"
+            className="sr-only"
+            aria-label={label}
+            disabled={disabled}
+            onChange={(event) => {
+              choose(event.target.files);
+              // Clearing lets the same file be chosen again after removal.
+              event.target.value = "";
+            }}
+          />
+          {file ? (
+            <span className="dropzone-file">
+              <strong>{file.name}</strong>
+              <small>
+                {formatBytes(file.size)} · {file.type || "unknown type"} ·
+                choose another file or drop to replace
+              </small>
+            </span>
+          ) : (
+            <span className="dropzone-empty">
+              <strong>
+                {over ? "Release to add the file" : "Drop a file here"}
+              </strong>
+              <small>
+                or <span className="dropzone-browse">browse your files</span>
+              </small>
+            </span>
+          )}
+        </label>
+        {file && (
+          <Button
+            type="button"
+            disabled={disabled}
+            aria-label={`Remove ${file.name}`}
+            onClick={() => {
+              setError(null);
+              onFile(null);
+            }}
+          >
+            Remove
+          </Button>
+        )}
+      </div>
+      {error ? (
+        <small className="field-error" role="alert">
+          {error}
+        </small>
+      ) : (
+        hint && <small className="field-hint">{hint}</small>
+      )}
+    </div>
+  );
+}
+
+export interface Choice {
+  value: string;
+  title: ReactNode;
+  detail?: ReactNode;
+  meta?: ReactNode;
+}
+
+// Radio choices show what each option is; native selects only show one line of text.
+export function Choices({
+  label,
+  choices,
+  value,
+  onChange,
+  disabled = false,
+  layout = "rows",
+  empty,
+  missing,
+}: {
+  label: string;
+  choices: Choice[];
+  value: string;
+  onChange: (value: string) => void;
+  disabled?: boolean;
+  layout?: "rows" | "cards";
+  empty?: ReactNode;
+  missing?: string;
+}) {
+  const name = useId();
+  if (!choices.length)
+    return (
+      <div className="field">
+        <span className="field-label">{label}</span>
+        <p className="choice-empty">{empty}</p>
+      </div>
+    );
+  return (
+    <fieldset
+      className={`field choices choices--${layout}`}
+      disabled={disabled}
+    >
+      <legend className="field-label">{label}</legend>
+      {value &&
+        missing &&
+        !choices.some((choice) => choice.value === value) && (
+          <small className="field-error" role="alert">
+            {missing}
+          </small>
+        )}
+      <div className="choice-options">
+        {choices.map((choice) => (
+          <label className="choice" key={choice.value}>
+            <input
+              type="radio"
+              name={name}
+              value={choice.value}
+              checked={choice.value === value}
+              onChange={() => onChange(choice.value)}
+            />
+            <span className="choice-body">
+              <span className="choice-title">{choice.title}</span>
+              {choice.detail && (
+                <small className="choice-detail">{choice.detail}</small>
+              )}
+            </span>
+            {choice.meta && (
+              <small className="choice-meta">{choice.meta}</small>
+            )}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+// A single possible value is shown as text instead of a control with nothing to choose.
+export function StaticChoice({
+  label,
+  title,
+  detail,
+}: {
+  label: string;
+  title: ReactNode;
+  detail?: ReactNode;
+}) {
+  return (
+    <div className="field" role="group" aria-label={label}>
+      <span className="field-label">{label}</span>
+      <p className="static-choice">
+        <strong>{title}</strong>
+        {detail && <span>{detail}</span>}
+      </p>
+    </div>
   );
 }

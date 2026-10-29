@@ -1,3 +1,5 @@
+import { PhonePicker, resolvePhone } from "../phones/PhonePicker";
+import { Button } from "../../components/ui/Primitives";
 import { useCredential } from "../../state/credentials";
 import { useState } from "react";
 import type { FormEvent } from "react";
@@ -18,8 +20,7 @@ export function QuickSend({
   const [error, setError] = useState<string | null>(null);
   const [phoneId, setPhoneId] = useState<string | null>(null);
   const phones = Object.values(state?.data.phone_numbers ?? {});
-  const phone =
-    phoneId === null ? phones[0] : state?.data.phone_numbers[phoneId];
+  const phone = resolvePhone(state?.data.phone_numbers ?? {}, phoneId);
   async function submit(event: FormEvent) {
     event.preventDefault();
     setPending(true);
@@ -51,24 +52,13 @@ export function QuickSend({
       </div>
       <form onSubmit={(event) => void submit(event)}>
         <div className="send-fields">
-          <label>
-            Business number
-            <select
-              aria-label="Text sending business number"
-              value={phone?.id ?? ""}
-              onChange={(event) => setPhoneId(event.target.value)}
-              disabled={pending || !connected}
-            >
-              <option value="" disabled>
-                Choose a business number
-              </option>
-              {phones.map((phone) => (
-                <option key={phone.id} value={phone.id}>
-                  {phone.verified_name} · {phone.display_phone_number}
-                </option>
-              ))}
-            </select>
-          </label>
+          <PhonePicker
+            label="Business number"
+            phones={phones}
+            value={phoneId ?? phone?.id}
+            onChange={setPhoneId}
+            disabled={pending || !connected}
+          />
           <label>
             Recipient
             <input
@@ -106,14 +96,14 @@ export function QuickSend({
               ? "24-hour window enforced. Send an inbound message first."
               : "24-hour window enforcement is off."}
           </p>
-          <button
-            className="primary"
+          <Button
+            variant="primary"
             disabled={
               !connected || pending || !phone || !body.trim() || !token.trim()
             }
           >
             {pending ? "Sending…" : "Send as business"}
-          </button>
+          </Button>
         </div>
       </form>
       {notice && (

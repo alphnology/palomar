@@ -30,3 +30,17 @@ it("rejects malformed paths and IDs rather than selecting a different account", 
     expect(routeFor(path).invalid).toBe(true);
   expect(routeFor("/portal/wabas/123/templates").waba).toBe("123");
 });
+it("opens an account overview when the account URL has no page", () => {
+  for (const path of [
+    "/portal/wabas/2000000000000001",
+    "/portal/wabas/2000000000000001/",
+  ])
+    expect(routeFor(path)).toEqual({
+      surface: "portal",
+      page: "overview",
+      waba: "2000000000000001",
+      invalid: false,
+    });
+  expect(routeFor("/portal/wabas/abc").invalid).toBe(true);
+  expect(routeFor("/portal/wabas").invalid).toBe(true);
+});

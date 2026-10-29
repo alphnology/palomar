@@ -162,9 +162,11 @@ function Account({
         </Link>
         <code>{id}</code>
         <span className="muted">{business}</span>
-        <span className="tag">{phones} phone numbers</span>
+        <span className="tag">
+          {phones} {phones === 1 ? "phone number" : "phone numbers"}
+        </span>
       </div>
-      <details>
+      <details className="disclosure">
         <summary>Manage account</summary>
         <form
           onSubmit={(event) => {

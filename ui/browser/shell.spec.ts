@@ -299,8 +299,9 @@ test("portal sends uploaded media IDs with captions and document filenames", asy
   await page.goto("/portal/wabas/1000000000000101/media");
   await page.getByText("Send uploaded media", { exact: true }).click();
   await page
-    .getByRole("combobox", { name: "Uploaded media", exact: true })
-    .selectOption(uploaded.id);
+    .getByRole("group", { name: "Uploaded media", exact: true })
+    .getByRole("radio", { name: /sample\.txt/ })
+    .check();
   await page.getByLabel("Media caption", { exact: true }).fill("<caption>");
   await page
     .getByLabel("Document filename (optional)", { exact: true })
@@ -315,6 +316,79 @@ test("portal sends uploaded media IDs with captions and document filenames", asy
     ),
   ).toBeVisible();
   expect(submitted).toBe(true);
+});
+
+test("portal media upload accepts a dropped file and prefills its type", async ({
+  page,
+}) => {
+  await useSnapshot(page, snapshot);
+  let uploaded = false;
+  await page.route("**/v26.0/1000000000000201/media", async (route) => {
+    const body = route.request().postDataBuffer()?.toString() ?? "";
+    expect(body).toContain('filename="dropped.json"');
+    expect(body).toContain('{"hello":"palomar"}');
+    expect(body).toContain("application/json");
+    uploaded = true;
+    await route.fulfill({ status: 200, json: { id: "media.palomar.9" } });
+  });
+  await page.goto("/portal/wabas/1000000000000101/media");
+  const upload = page.getByRole("button", { name: "Upload media" });
+  await expect(upload).toBeDisabled();
+  const zone = page.locator(".dropzone");
+  const files = await page.evaluateHandle(() => {
+    const transfer = new DataTransfer();
+    transfer.items.add(
+      new File(['{"hello":"palomar"}'], "dropped.json", {
+        type: "application/json",
+      }),
+    );
+    transfer.items.add(new File(["x"], "extra.txt", { type: "text/plain" }));
+    return transfer;
+  });
+  await zone.dispatchEvent("drop", { dataTransfer: files });
+  await expect(page.getByRole("alert")).toHaveText("Drop one file at a time.");
+  const single = await page.evaluateHandle(() => {
+    const transfer = new DataTransfer();
+    transfer.items.add(
+      new File(['{"hello":"palomar"}'], "dropped.json", {
+        type: "application/json",
+      }),
+    );
+    return transfer;
+  });
+  await zone.dispatchEvent("dragenter", { dataTransfer: single });
+  await expect(zone).toHaveClass(/is-over/);
+  await zone.dispatchEvent("drop", { dataTransfer: single });
+  await expect(zone).toContainText("dropped.json");
+  await expect(zone).toContainText("19 B · application/json");
+  await expect(page.getByLabel("MIME type", { exact: true })).toHaveValue(
+    "application/json",
+  );
+  await upload.click();
+  await expect(
+    page.getByText(
+      "Media uploaded. Files are retained until deletion or reset.",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  expect(uploaded).toBe(true);
+  await expect(zone).toContainText("Drop a file here");
+});
+
+test("portal media upload still opens the native file picker", async ({
+  page,
+}) => {
+  await useSnapshot(page, snapshot);
+  await page.goto("/portal/wabas/1000000000000101/media");
+  await page.getByLabel("File", { exact: true }).setInputFiles({
+    name: "picked.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("picked"),
+  });
+  await expect(page.locator(".dropzone")).toContainText("picked.txt");
+  await page.getByRole("button", { name: "Remove picked.txt" }).click();
+  await expect(page.locator(".dropzone")).toContainText("Drop a file here");
+  await expect(page.getByLabel("MIME type", { exact: true })).toHaveValue("");
 });
 
 test("simulator loads one attachment on demand and closes its preview", async ({
@@ -1202,8 +1276,9 @@ test("text sender uses the chosen owned number and retains its credential on nav
     "local-custom-token",
   );
   await panel
-    .getByLabel("Text sending business number")
-    .selectOption(second.id);
+    .getByRole("group", { name: "Business number", exact: true })
+    .getByRole("radio", { name: /\+15550100999/ })
+    .check();
   await panel.getByLabel("Message", { exact: true }).fill("Selected sender");
   await panel
     .getByRole("button", { name: "Send as business", exact: true })
@@ -1408,6 +1483,12 @@ test("webhook fields save subscriptions and versions independently of callback v
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Test account_alerts", exact: true }),
+  ).toHaveCount(0);
+  await page
+    .getByRole("button", { name: /^Show \d+ unsupported fields$/ })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Test account_alerts", exact: true }),
   ).toBeDisabled();
   await page.setViewportSize({ width: 390, height: 844 });
   expect(
@@ -1533,3 +1614,83 @@ test("webhook tests require a verified callback and leave subscriptions unchange
   await dialog.getByRole("button", { name: "Close test", exact: true }).click();
   expect(await subscribe.isChecked()).toBe(original);
 });
+
+for (const replacement of ["state_reset", "snapshot"] as const) {
+  test(`text sender requires reselection after ${replacement} removes its chosen phone`, async ({
+    page,
+  }) => {
+    const second = {
+      ...snapshot.data.phone_numbers["1000000000000201"]!,
+      id: "2000000000000999",
+      display_phone_number: "+15550100999",
+    };
+    await useSnapshot(page, {
+      ...snapshot,
+      data: {
+        ...snapshot.data,
+        phone_numbers: { ...snapshot.data.phone_numbers, [second.id]: second },
+      },
+    });
+    const sent: string[] = [];
+    await page.route("**/v26.0/*/messages", async (route) => {
+      sent.push(new URL(route.request().url()).pathname);
+      expect(route.request().postDataJSON().text.body).toBe("Keep this draft");
+      await route.fulfill({
+        status: 200,
+        json: { messages: [{ id: "wamid.reselected" }] },
+      });
+    });
+    await page.goto("/portal/wabas/1000000000000101/messages");
+    const panel = page.locator("section").filter({
+      has: page.getByRole("heading", {
+        name: "Send a text message",
+        exact: true,
+      }),
+    });
+    const picker = panel.getByRole("group", {
+      name: "Business number",
+      exact: true,
+    });
+    // The textarea's text joins its label's content after typing; use the accessible name.
+    const message = panel.getByRole("textbox", {
+      name: "Message",
+      exact: true,
+    });
+    await picker.getByRole("radio", { name: /15550100999/ }).check();
+    await message.fill("Keep this draft");
+    const send = panel.getByRole("button", {
+      name: "Send as business",
+      exact: true,
+    });
+    await expect(send).toBeEnabled();
+    await page.evaluate(
+      ({ replacement, state }) =>
+        window.dispatchEvent(
+          new CustomEvent("palomar:fixture-event", {
+            detail: JSON.stringify({
+              id: 2,
+              type: replacement,
+              data:
+                replacement === "snapshot"
+                  ? { state, missed_events: 1 }
+                  : state,
+            }),
+          }),
+        ),
+      { replacement, state: snapshot },
+    );
+    await expect(picker.getByRole("radio")).toHaveCount(1);
+    await expect(picker.getByRole("radio")).not.toBeChecked();
+    await expect(picker.getByRole("alert")).toContainText(
+      "selected business number is unavailable",
+    );
+    await expect(send).toBeDisabled();
+    await expect(message).toHaveValue("Keep this draft");
+    expect(sent).toEqual([]);
+    await picker.getByRole("radio").check();
+    await expect(picker.getByRole("radio")).toBeFocused();
+    await expect(send).toBeEnabled();
+    await send.click();
+    await expect.poll(() => sent).toEqual(["/v26.0/1000000000000201/messages"]);
+  });
+}
