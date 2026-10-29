@@ -423,35 +423,40 @@ async fn business_read_marks_only_earlier_inbound_messages_in_that_conversation(
 }
 
 #[tokio::test(start_paused = true)]
-async fn message_history_is_bounded_and_webhook_capture_evicts_only_old_journal_entries() {
+async fn full_history_drops_the_oldest_settled_message_instead_of_rejecting_sends() {
     let (app, _, _) = application(&[]);
-    for _ in 0..1024 {
-        assert_eq!(
-            call(
-                &app,
-                Method::POST,
-                INBOUND,
-                Some(json!({"text":{"body":"History"}}))
-            )
-            .await
-            .0,
-            StatusCode::OK
-        );
-    }
-    assert_eq!(
-        call(
+    // A message to an offline user stays pending and must survive eviction.
+    call(
+        &app,
+        Method::PATCH,
+        "/_emulator/sessions/15551230002",
+        Some(json!({"online":false})),
+    )
+    .await;
+    let (status, pending) = call(&app, Method::POST, SEND, Some(json!({"messaging_product":"whatsapp","to":"15551230002","type":"text","text":{"body":"Held"}}))).await;
+    assert_eq!(status, StatusCode::OK);
+    let pending = pending["messages"][0]["id"].clone();
+    let mut first = Value::Null;
+    for index in 0..1024 {
+        let (status, body) = call(
             &app,
             Method::POST,
             INBOUND,
-            Some(json!({"text":{"body":"Full"}}))
+            Some(json!({"text":{"body":"History"}})),
         )
-        .await
-        .0,
-        StatusCode::TOO_MANY_REQUESTS
-    );
+        .await;
+        assert_eq!(status, StatusCode::OK, "inbound {index}");
+        if index == 0 {
+            first = body["data"]["id"].clone();
+        }
+    }
     let history = messages(&app).await;
+    let history = history.as_array().unwrap();
+    assert_eq!(history.len(), 1024);
+    assert_eq!(history[0]["id"], pending);
+    assert!(["accepted", "sent"].contains(&history[0]["status"].as_str().unwrap()));
+    assert!(history.iter().all(|message| message["id"] != first));
     let journal = webhooks(&app).await;
-    assert_eq!(history.as_array().unwrap().len(), 1024);
     assert_eq!(journal.as_array().unwrap().len(), 256);
     assert_eq!(
         webhook_value(&journal[0])["messages"][0]["id"],

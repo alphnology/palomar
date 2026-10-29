@@ -251,7 +251,8 @@ async fn corrupt_unsupported_and_inconsistent_checkpoints_do_not_mutate_live_sta
     std::fs::write(workspace.0.join("state.json.media").join(hash), b"corrupt").unwrap();
     let (_, empty) = application(&[]);
     assert!(empty.restore_checkpoint(&workspace.file()).is_err());
-    // Corrupt media cannot be silently reused by a later save.
+    // Corrupt media cannot be silently reused by a later save of changed state.
+    upload(&app, "text/plain", b"later change").await;
     assert!(state.save_checkpoint(&workspace.file()).is_err());
 }
 
@@ -292,6 +293,62 @@ async fn final_checkpoint_runs_after_stop_without_waiting_for_periodic_tick() {
     stop.cancel();
     lease.run(state, stop).await.unwrap();
     assert!(workspace.file().is_file());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn unchanged_state_is_not_rewritten_but_any_change_is() {
+    use std::os::unix::fs::MetadataExt;
+    let workspace = Workspace::new();
+    let (app, state) = application(&[]);
+    let inode = || std::fs::metadata(workspace.file()).unwrap().ino();
+    state.save_checkpoint(&workspace.file()).unwrap();
+    let first = inode();
+    state.save_checkpoint(&workspace.file()).unwrap();
+    assert_eq!(
+        inode(),
+        first,
+        "an identical manifest must not be rewritten"
+    );
+    upload(&app, "text/plain", b"changed").await;
+    state.save_checkpoint(&workspace.file()).unwrap();
+    assert_ne!(inode(), first);
+    std::fs::write(workspace.file(), b"{}").unwrap();
+    state.save_checkpoint(&workspace.file()).unwrap();
+    assert_ne!(
+        std::fs::read(workspace.file()).unwrap(),
+        b"{}",
+        "an externally replaced manifest is written again"
+    );
+    std::fs::remove_file(workspace.file()).unwrap();
+    state.save_checkpoint(&workspace.file()).unwrap();
+    assert!(
+        workspace.file().is_file(),
+        "a missing manifest is written again"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn idle_worker_writes_nothing_and_a_change_is_saved_after_a_short_pause() {
+    let workspace = Workspace::new();
+    let lease = palomar::persistence::Persistence::open(workspace.file()).unwrap();
+    let (app, state) = application(&[]);
+    let stop = tokio_util::sync::CancellationToken::new();
+    let worker = tokio::spawn(lease.run(state, stop.clone()));
+    tokio::time::sleep(palomar::persistence::MAX_DELAY * 4).await;
+    assert!(
+        !workspace.file().exists(),
+        "an idle emulator must not write"
+    );
+    upload(&app, "text/plain", b"saved soon").await;
+    let started = tokio::time::Instant::now();
+    while !workspace.file().is_file() {
+        assert!(started.elapsed() < palomar::persistence::MAX_DELAY);
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(started.elapsed() >= palomar::persistence::QUIET);
+    stop.cancel();
+    worker.await.unwrap().unwrap();
 }
 
 #[derive(Debug, Default)]

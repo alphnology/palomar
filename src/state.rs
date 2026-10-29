@@ -46,7 +46,10 @@ pub(crate) struct Inner {
     pub transport: Arc<dyn crate::transport::WebhookTransport>,
     pub delivery: crate::delivery::Runtime,
     pub(crate) resource_sequence: AtomicU64,
-    pub(crate) checkpoint: Mutex<()>,
+    /// The last manifest written; serializes checkpoint writers.
+    pub(crate) checkpoint: Mutex<Option<crate::persistence::Written>>,
+    /// Signals the checkpoint worker that persisted state may have changed.
+    pub(crate) changed: tokio::sync::Notify,
 }
 
 #[derive(Clone, Debug)]
@@ -111,7 +114,8 @@ impl AppState {
                 transport,
                 delivery: crate::delivery::Runtime::new(),
                 resource_sequence: AtomicU64::new(1),
-                checkpoint: Mutex::new(()),
+                checkpoint: Mutex::new(None),
+                changed: tokio::sync::Notify::new(),
             }),
         }
     }
@@ -180,6 +184,7 @@ impl AppState {
 
     pub(crate) fn numeric_id(&self) -> Result<String, crate::engine::EngineError> {
         let sequence = self.inner.resource_sequence.fetch_add(1, Ordering::Relaxed);
+        self.inner.changed.notify_one();
         sequence
             .checked_add(2_000_000_000_000_000)
             .filter(|id| *id <= 9_999_999_999_999_999)
@@ -190,13 +195,19 @@ impl AppState {
     }
 
     pub(crate) fn resource_id(&self, prefix: &str) -> String {
-        format!(
-            "{prefix}.{:016x}",
-            self.inner.resource_sequence.fetch_add(1, Ordering::Relaxed)
-        )
+        let sequence = self.inner.resource_sequence.fetch_add(1, Ordering::Relaxed);
+        self.inner.changed.notify_one();
+        format!("{prefix}.{sequence:016x}")
     }
 
     pub(crate) fn mutate<T>(&self, operation: impl FnOnce(&mut Db, &mut EventBus) -> T) -> T {
+        let result = self.locked(operation);
+        self.inner.changed.notify_one();
+        result
+    }
+
+    /// Takes the mutation locks without signalling a change; for consistent reads only.
+    pub(crate) fn locked<T>(&self, operation: impl FnOnce(&mut Db, &mut EventBus) -> T) -> T {
         let mut events = self.inner.events.lock();
         let mut db = self.inner.db.write();
         operation(&mut db, &mut events)
@@ -234,6 +245,7 @@ impl AppState {
             self.inner.credentials.lock().clear();
         }
         events.publish(EventKind::StateReset(self.snapshot()));
+        self.inner.changed.notify_one();
     }
 
     pub(crate) fn subscribe(

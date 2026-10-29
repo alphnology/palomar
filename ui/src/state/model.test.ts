@@ -1,0 +1,28 @@
+import { expect, it } from "vitest";
+import { MESSAGE_CAPACITY, appendMessage } from "./model";
+import type { Message } from "../lib/protocol/types";
+
+const message = (id: number, status: Message["status"]): Message => ({
+  id: `wamid.${id}`,
+  phone_number_id: "1000000000000201",
+  wa_id: "15551230001",
+  direction: "inbound",
+  body: `Message ${id}`,
+  status,
+  timestamp: "1700000000",
+  callback_data: null,
+  reply_to: null,
+  error: null,
+});
+
+it("drops the oldest settled message when history is full, like the server", () => {
+  const full = Array.from({ length: MESSAGE_CAPACITY }, (_, index) =>
+    message(index, index === 0 ? "sent" : "delivered"),
+  );
+  const next = appendMessage(full, message(MESSAGE_CAPACITY, "delivered"));
+  expect(next).toHaveLength(MESSAGE_CAPACITY);
+  expect(next[0]!.id).toBe("wamid.0");
+  expect(next.some((retained) => retained.id === "wamid.1")).toBe(false);
+  expect(next.at(-1)!.id).toBe(`wamid.${MESSAGE_CAPACITY}`);
+  expect(appendMessage([], message(1, "accepted"))).toHaveLength(1);
+});

@@ -25,7 +25,7 @@ pub struct Config {
     /// HTTP port; use 0 to let the operating system choose an available port.
     #[arg(long, env = "PALOMAR_PORT", default_value_t = 4590)]
     pub port: u16,
-    /// Restore/checkpoint local state every five seconds and during graceful shutdown.
+    /// Restore local state, checkpoint shortly after changes, and save during graceful shutdown.
     #[arg(long, env = "PALOMAR_PERSIST")]
     pub persist: Option<std::path::PathBuf>,
     /// Accept any nonreserved token, or require the admin token / active scoped credentials.

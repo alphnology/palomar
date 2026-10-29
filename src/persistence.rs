@@ -134,7 +134,8 @@ fn write_atomic(path: &Path, bytes: &[u8], state: &AppState) -> io::Result<()> {
 
 impl Checkpoint {
     fn capture(state: &AppState) -> (Self, BTreeMap<String, Bytes>) {
-        state.mutate(|db, _events| {
+        // A capture must not signal a change, or the worker would wake itself forever.
+        state.locked(|db, _events| {
             let pins = db
                 .phone_settings
                 .iter()
@@ -534,12 +535,21 @@ impl AppState {
     /// # Errors
     /// Returns an I/O error without replacing the previous manifest if staging fails.
     pub fn save_checkpoint(&self, path: &Path) -> io::Result<()> {
-        let _guard = self.inner.checkpoint.lock();
+        let mut saved = self.inner.checkpoint.lock();
         let (checkpoint, blobs) = Checkpoint::capture(self);
         let bytes =
             serde_json::to_vec(&checkpoint).map_err(|_| invalid("Could not encode checkpoint."))?;
         if bytes.len() as u64 > MAX_MANIFEST {
             return Err(invalid("Checkpoint manifest exceeds 64 MiB."));
+        }
+        // The manifest names every media file by hash, so equal bytes mean nothing changed.
+        // Media is verified again on the next changed save and on restore.
+        let fingerprint = digest(&bytes);
+        if saved
+            .as_ref()
+            .is_some_and(|written| written.digest == fingerprint && written.matches(path))
+        {
+            return Ok(());
         }
         let root = media_dir(path);
         directory(&root)?;
@@ -563,6 +573,7 @@ impl AppState {
         }
         sync_directory(&root)?;
         write_atomic(path, &bytes, self)?;
+        *saved = Written::new(fingerprint, path);
         for entry in fs::read_dir(&root)? {
             let entry = entry?;
             let name = entry.file_name();
@@ -648,6 +659,50 @@ impl AppState {
     }
 }
 
+/// Identifies the manifest this process last wrote, so external edits force a rewrite.
+#[derive(Debug)]
+pub(crate) struct Written {
+    digest: String,
+    len: u64,
+    modified: std::time::SystemTime,
+}
+impl Written {
+    fn new(digest: String, path: &Path) -> Option<Self> {
+        let metadata = fs::metadata(path).ok()?;
+        Some(Self {
+            digest,
+            len: metadata.len(),
+            modified: metadata.modified().ok()?,
+        })
+    }
+    fn matches(&self, path: &Path) -> bool {
+        fs::metadata(path).is_ok_and(|metadata| {
+            metadata.is_file()
+                && metadata.len() == self.len
+                && metadata.modified().ok() == Some(self.modified)
+        })
+    }
+}
+
+/// Idle time after the last change before a checkpoint is written.
+pub const QUIET: std::time::Duration = std::time::Duration::from_millis(500);
+/// Longest delay between a first unsaved change and its checkpoint under steady activity.
+pub const MAX_DELAY: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Waits until changes pause for [`QUIET`] or [`MAX_DELAY`] passes; true when stopping.
+async fn settle(state: &AppState, stop: &tokio_util::sync::CancellationToken) -> bool {
+    let deadline = tokio::time::Instant::now() + MAX_DELAY;
+    loop {
+        let quiet = (tokio::time::Instant::now() + QUIET).min(deadline);
+        tokio::select! {
+            biased;
+            () = stop.cancelled() => return true,
+            () = tokio::time::sleep_until(quiet) => return false,
+            () = state.inner.changed.notified() => {}
+        }
+    }
+}
+
 /// An advisory file lease prevents two Palomar processes from checkpointing the same path.
 #[derive(Debug)]
 pub struct Persistence {
@@ -692,7 +747,8 @@ impl Persistence {
         state.restore_checkpoint(&self.path)
     }
 
-    /// Checkpoint every five seconds, then once after cancellation, without blocking Tokio workers.
+    /// Checkpoint after changes settle for [`QUIET`], at most [`MAX_DELAY`] after the first
+    /// unsaved change, then once after cancellation, without blocking Tokio workers.
     ///
     /// # Errors
     /// Returns the final checkpoint failure or a worker join error.
@@ -702,13 +758,12 @@ impl Persistence {
         stop: tokio_util::sync::CancellationToken,
     ) -> io::Result<()> {
         let file = std::sync::Arc::new(self);
-        let mut interval = tokio::time::interval_at(
-            tokio::time::Instant::now() + std::time::Duration::from_secs(5),
-            std::time::Duration::from_secs(5),
-        );
-        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
-            let final_save = tokio::select! { biased; () = stop.cancelled() => true, _ = interval.tick() => false };
+            let final_save = tokio::select! {
+                biased;
+                () = stop.cancelled() => true,
+                () = state.inner.changed.notified() => settle(&state, &stop).await,
+            };
             let file = file.clone();
             let state = state.clone();
             let result = tokio::task::spawn_blocking(move || state.save_checkpoint(&file.path))

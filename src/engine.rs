@@ -40,6 +40,9 @@ pub(crate) enum EngineError {
     Blocked,
     #[error("{0}")]
     Capacity(&'static str),
+    /// Meta's per-number message throughput error (code 130429).
+    #[error("{0}")]
+    Throughput(&'static str),
     #[error("The emulator is shutting down.")]
     ShuttingDown,
     #[error("Webhook signing failed.")]
@@ -129,11 +132,13 @@ impl AppState {
             .clone()
             .try_acquire_owned()
             .map_err(|_| {
-                EngineError::Capacity("Too many pending messages; retry after delivery progresses.")
+                EngineError::Throughput(
+                    "Too many pending messages; retry after delivery progresses.",
+                )
             })?;
         let (message, epoch) = self.mutate(|db, events| {
             self.ensure_running()?;
-            validate_capacity(db)?;
+            ensure_room(db)?;
             validate_phone(db, phone)?;
             validate_reply(db, input.context.reply_to.as_deref(), phone, recipient)?;
             if crate::contacts::is_blocked(db, phone, recipient) {
@@ -173,6 +178,7 @@ impl AppState {
                 Direction::Outbound,
                 content,
             );
+            make_room(db);
             db.messages.push_back(message.clone());
             events.publish(EventKind::MessageChanged(message.clone()));
             Ok((message, self.inner.engine.epoch.lock().clone()))
@@ -310,7 +316,7 @@ impl AppState {
     ) -> Result<Message, EngineError> {
         self.mutate(|db, events| {
             self.ensure_running()?;
-            validate_capacity(db)?;
+            ensure_room(db)?;
             validate_phone(db, phone)?;
             if !db
                 .sessions
@@ -335,6 +341,7 @@ impl AppState {
             let message =
                 self.new_message(db.phone_waba(phone)?, phone, recipient, input.context, Direction::Inbound, content);
             if crate::contacts::is_blocked(db, phone, recipient) {
+                make_room(db);
                 db.messages.push_back(message.clone());
                 events.publish(EventKind::MessageChanged(message.clone()));
                 return Ok(message);
@@ -346,6 +353,7 @@ impl AppState {
             )?;
             db.windows
                 .insert((phone.into(), recipient.into()), self.now());
+            make_room(db);
             db.messages.push_back(message.clone());
             events.publish(EventKind::MessageChanged(message.clone()));
             self.record_webhook(db, events, webhook);
@@ -561,13 +569,36 @@ fn deliver_if_ready(
     Ok(())
 }
 
-fn validate_capacity(db: &Db) -> Result<(), EngineError> {
-    if db.messages.len() == MESSAGE_CAPACITY {
-        Err(EngineError::Capacity(
-            "Message history is full; reset the emulator before sending more.",
-        ))
-    } else {
+/// Meta keeps no history limit, so full local history drops its oldest settled message
+/// instead of rejecting a send. Pending messages stay until their delivery finishes; the UI
+/// reducer applies the same rule, and restore accepts references to dropped messages.
+fn evictable(db: &Db) -> Option<usize> {
+    if db.messages.len() < MESSAGE_CAPACITY {
+        return None;
+    }
+    db.messages.iter().position(|message| {
+        matches!(
+            message.status,
+            MessageStatus::Delivered | MessageStatus::Read | MessageStatus::Failed
+        )
+    })
+}
+
+/// Checked before any side effect, so a rejected send changes nothing.
+fn ensure_room(db: &Db) -> Result<(), EngineError> {
+    if db.messages.len() < MESSAGE_CAPACITY || evictable(db).is_some() {
         Ok(())
+    } else {
+        Err(EngineError::Throughput(
+            "Every retained message is still pending; retry after delivery progresses.",
+        ))
+    }
+}
+
+/// Call only after [`ensure_room`] succeeded within the same mutation.
+fn make_room(db: &mut Db) {
+    if let Some(index) = evictable(db) {
+        db.messages.remove(index);
     }
 }
 

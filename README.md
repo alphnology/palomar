@@ -190,8 +190,13 @@ Optional reply `context.message_id` must refer to the same conversation. Callbac
 data is echoed in outbound status events.
 
 Text is limited to 4096 Unicode characters, callback data to 512, simulated users to
-128, retained messages to 1024, and pending lifecycle tasks to 256. Capacity errors
-return HTTP 429; reset clears message history. The webhook journal retains the latest
+128, retained messages to 1024, and pending lifecycle tasks to 256. Like Meta, sends
+never fail because history is full: the oldest delivered, read, or failed message is
+dropped instead, and pending messages stay until their delivery finishes. Replies and
+reactions can then no longer target a dropped message. More than 256 pending messages
+returns Meta's throughput error, code `130429` "Rate limit hit", with HTTP 429 (Meta
+does not document the status). Other emulator capacity errors return code `4` with
+HTTP 429. Reset clears message history. The webhook journal retains the latest
 256 captures, evicting its oldest entries without deleting conversation messages.
 Timers are bounded to 0–60000 ms; lifecycle tasks are tracked and cancelled on reset
 or shutdown.
@@ -847,15 +852,19 @@ mkdir -p local
 cargo run -- --persist local/state.json
 ```
 
-The parent directory must exist. Checkpoints run every five seconds and once during
-graceful shutdown, on a blocking worker with no overlapping writes. An OS-managed
+The parent directory must exist. A checkpoint is written once changes pause for half a
+second, at most five seconds after the first unsaved change under steady activity, and
+once during graceful shutdown, on a blocking worker with no overlapping writes. An idle
+emulator writes nothing: a manifest identical to the one last written is skipped unless
+the file was removed or replaced. Media is verified on the next changed save and on
+restore. An OS-managed
 `state.json.lock` lease prevents concurrent Palomar processes using the same path;
 the file remains after exit but its lock releases automatically, including after a
 crash. The version-2 JSON manifest is bounded to 64 MiB. Media lives in the adjacent
 `state.json.media/` directory, named by SHA-256 and checked against the configured
 media budget. Keep the manifest and this directory together when copying checkpoints.
 
-A crash can lose changes since the last successful checkpoint, including allocations
+A crash can lose changes since the last successful checkpoint (usually under a second), including allocations
 after that checkpoint; IDs issued only in that lost interval may be reused after a
 process restart. Do not treat checkpoints as a durable production message ledger.
 Files are staged, flushed, and renamed before the manifest commits. Obsolete media

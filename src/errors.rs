@@ -111,6 +111,13 @@ impl GraphError {
                 "Application request limit reached",
                 details,
             ),
+            // Meta documents the code and title, not the HTTP status; keep the existing 429.
+            EngineError::Throughput(details) => (
+                StatusCode::TOO_MANY_REQUESTS,
+                130_429,
+                "Rate limit hit",
+                details,
+            ),
             EngineError::ShuttingDown => (
                 StatusCode::SERVICE_UNAVAILABLE,
                 135_000,
@@ -184,5 +191,21 @@ impl GraphError {
 impl IntoResponse for GraphError {
     fn into_response(self) -> Response {
         (self.status, Json(self.body)).into_response()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pending_message_backpressure_uses_meta_throughput_error() {
+        let error = GraphError::engine(
+            &RequestId("trace".into()),
+            crate::engine::EngineError::Throughput("Too many pending messages."),
+        );
+        assert_eq!(error.body.error.code, 130_429);
+        assert_eq!(error.body.error.message, "(#130429) Rate limit hit");
+        assert_eq!(error.body.error.r#type, "OAuthException");
     }
 }

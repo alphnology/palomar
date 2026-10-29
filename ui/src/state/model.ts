@@ -1,4 +1,9 @@
-import type { RequestLog, Snapshot, LiveEvent } from "../lib/protocol/types";
+import type {
+  Message,
+  RequestLog,
+  Snapshot,
+  LiveEvent,
+} from "../lib/protocol/types";
 export interface LiveModel {
   snapshot: Snapshot | null;
   requests: RequestLog[];
@@ -7,6 +12,19 @@ export interface LiveModel {
   resetVersion: number;
   recoveryVersion: number;
   snapshotVersion: number;
+}
+export const MESSAGE_CAPACITY = 1024;
+// Mirrors the server: full history drops its oldest delivered, read, or failed message.
+export function appendMessage(
+  messages: Message[],
+  message: Message,
+): Message[] {
+  if (messages.length < MESSAGE_CAPACITY) return [...messages, message];
+  const settled = messages.findIndex((retained) =>
+    ["delivered", "read", "failed"].includes(retained.status),
+  );
+  const index = settled === -1 ? 0 : settled;
+  return [...messages.slice(0, index), ...messages.slice(index + 1), message];
 }
 export const initialModel: LiveModel = {
   snapshot: null,
@@ -140,7 +158,7 @@ export function applyEvent(model: LiveModel, event: LiveEvent): LiveModel {
             ? data.messages.map((message) =>
                 message.id === event.data.id ? event.data : message,
               )
-            : [...data.messages, event.data].slice(-1024),
+            : appendMessage(data.messages, event.data),
         },
       },
     };
