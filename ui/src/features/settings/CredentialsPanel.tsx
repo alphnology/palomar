@@ -1,0 +1,244 @@
+import { Button } from "../../components/ui/Primitives";
+import { useEffect, useRef, useState } from "react";
+import type { Snapshot } from "../../lib/protocol";
+import {
+  credentialList,
+  issuedCredential,
+  requestCredentials,
+} from "./credentials";
+import type { Credential } from "./credentials";
+export function CredentialsPanel({
+  state,
+  connected,
+}: {
+  state: Snapshot | null;
+  connected: boolean;
+}) {
+  const revision = useRef(0);
+  const [entries, setEntries] = useState<Credential[]>([]);
+  const [name, setName] = useState("");
+  const [waba, setWaba] = useState("");
+  const [access, setAccess] = useState("read_only");
+  const [secret, setSecret] = useState<{ id: string; token: string } | null>(
+    null,
+  );
+  const [busy, setBusy] = useState(false);
+  const [issue, setIssue] = useState<string | null>(null);
+  const [notice, setNotice] = useState("");
+  async function refresh(signal?: AbortSignal) {
+    const ticket = ++revision.current;
+    const values = credentialList(
+      await requestCredentials("GET", undefined, undefined, signal),
+    );
+    if (ticket !== revision.current) return;
+    setEntries(values);
+    setSecret((current) =>
+      current && values.some((entry) => entry.id === current.id)
+        ? current
+        : null,
+    );
+  }
+  useEffect(() => {
+    if (!connected) return;
+    const controller = new AbortController();
+    void refresh(controller.signal).catch(() => {
+      if (!controller.signal.aborted)
+        setIssue("Could not load credential metadata.");
+    });
+    return () => controller.abort();
+  }, [connected, state?.data.wabas]);
+  async function action(work: () => Promise<void>) {
+    revision.current += 1;
+    setBusy(true);
+    setIssue(null);
+    setNotice("");
+    try {
+      await work();
+    } catch {
+      setIssue("Credential request failed. Refresh metadata and retry.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  const owner = state?.data.wabas[waba] ? waba : "";
+  return (
+    <section className="panel quick-send">
+      <h2>Scoped credentials</h2>
+      <p className="muted">
+        Issue a token for one WABA's Graph resources. Local admin controls and
+        the live stream remain instance-wide. Tokens expire on restart or
+        instance reset.
+      </p>
+      {state?.settings.auth_mode === "lenient" && (
+        <p className="notice">
+          Lenient mode still accepts arbitrary nonreserved tokens with admin
+          access. Enable strict authentication in runtime settings to require
+          configured or issued credentials.
+        </p>
+      )}
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          void action(async () => {
+            const issued = issuedCredential(
+              await requestCredentials("POST", {
+                name,
+                waba_id: owner,
+                access,
+              }),
+            );
+            // Retain the secret immediately; a failed metadata refresh must not lose the only copy.
+            revision.current += 1;
+            setSecret({ id: issued.data.id, token: issued.access_token });
+            setEntries((entries) => [...entries, issued.data]);
+            setName("");
+            setNotice(
+              "Credential issued. Copy the token now; it cannot be retrieved again.",
+            );
+          });
+        }}
+      >
+        <div className="send-fields">
+          <label>
+            Credential name
+            <input
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              required
+              maxLength={100}
+              disabled={busy || !connected}
+            />
+          </label>
+          <label>
+            Credential WABA
+            <select
+              value={owner}
+              required
+              onChange={(event) => setWaba(event.target.value)}
+              disabled={busy || !connected}
+            >
+              <option value="" disabled>
+                Choose a WABA
+              </option>
+              {Object.values(state?.data.wabas ?? {}).map((waba) => (
+                <option key={waba.id} value={waba.id}>
+                  {state?.data.businesses[waba.business_id]?.name} / {waba.name}{" "}
+                  · {waba.id}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Credential access
+            <select
+              value={access}
+              onChange={(event) => setAccess(event.target.value)}
+              disabled={busy || !connected}
+            >
+              <option value="read_only">Read only</option>
+              <option value="read_write">Read and write</option>
+            </select>
+          </label>
+        </div>
+        <Button disabled={busy || !connected || !owner}>
+          Issue scoped token
+        </Button>
+      </form>
+      {issue && (
+        <p className="notice error" role="alert">
+          {issue}
+        </p>
+      )}
+      {notice && (
+        <p className="notice" role="status">
+          {notice}
+        </p>
+      )}
+      {secret && (
+        <div className="panel">
+          <label>
+            New scoped token
+            <input
+              type="password"
+              readOnly
+              value={secret.token}
+              autoComplete="off"
+            />
+          </label>
+          <Button
+            onClick={() =>
+              void navigator.clipboard.writeText(secret.token).then(
+                () => setNotice("Token copied."),
+                () =>
+                  setNotice(
+                    "Clipboard unavailable. Select and copy the token field.",
+                  ),
+              )
+            }
+          >
+            Copy scoped token
+          </Button>
+          <Button
+            onClick={() => {
+              setSecret(null);
+              setNotice("");
+            }}
+          >
+            Dismiss token
+          </Button>
+        </div>
+      )}
+      <Button
+        disabled={busy || !connected}
+        onClick={() => void action(() => refresh())}
+      >
+        Refresh credentials
+      </Button>
+      <div className="table-scroll">
+        <table>
+          <caption>Active scoped credentials</caption>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>WABA</th>
+              <th>Access</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {entries.map((entry) => (
+              <tr key={entry.id}>
+                <td>{entry.name}</td>
+                <td>
+                  {state?.data.wabas[entry.waba_id]?.name ??
+                    "Account unavailable"}
+                  <br />
+                  <code>{entry.waba_id}</code>
+                </td>
+                <td>{entry.access}</td>
+                <td>
+                  <Button
+                    disabled={busy || !connected}
+                    aria-label={`Revoke ${entry.name}`}
+                    onClick={() =>
+                      void action(async () => {
+                        await requestCredentials("DELETE", undefined, entry.id);
+                        await refresh();
+                        setNotice("Credential revoked.");
+                      })
+                    }
+                  >
+                    Revoke
+                  </Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {entries.length === 0 && (
+        <p className="empty">No active scoped credentials.</p>
+      )}
+    </section>
+  );
+}

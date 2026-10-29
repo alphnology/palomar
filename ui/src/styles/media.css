@@ -1,0 +1,29 @@
+.media-attachment {
+  display: grid;
+  gap: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.media-attachment img,
+.media-attachment video {
+  max-width: 100%;
+  max-height: 340px;
+  object-fit: contain;
+}
+
+.media-attachment audio {
+  width: 100%;
+  max-width: 100%;
+}
+
+.media-attachment small {
+  color: var(--muted);
+}
+
+.media-attachment a {
+  text-decoration: underline;
+}
+
+.media-preview-settings {
+  margin-bottom: 1.5rem;
+}

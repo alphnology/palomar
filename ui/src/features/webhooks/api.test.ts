@@ -1,0 +1,41 @@
+import { readFileSync } from "node:fs";
+import { expect, it } from "vitest";
+import { fieldCatalog, testPreview } from "./api";
+it("accepts the Rust catalog and distinguishes available tests from unimplemented fields", () => {
+  const value: unknown = JSON.parse(
+    readFileSync(
+      new URL(
+        "../../../../tests/fixtures/webhook-fields.json",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  const fields = fieldCatalog(value);
+  expect(fields.find((field) => field.name === "messages")?.scenarios).toEqual([
+    "received",
+    "sent",
+    "delivered",
+    "read",
+    "failed",
+  ]);
+  expect(
+    fields.find((field) => field.name === "account_alerts")?.scenarios,
+  ).toEqual([]);
+  expect(fields.every((field) => field.versions.includes("v26.0"))).toBe(true);
+  expect(() =>
+    fieldCatalog({ data: [{ name: "messages", versions: [] }] }),
+  ).toThrow("Invalid webhook field catalog");
+});
+it("validates preview responses before offering delivery", () => {
+  expect(
+    testPreview({ body: "{}", endpoint: null, subscribed: false }).endpoint,
+  ).toBeNull();
+  expect(() =>
+    testPreview({
+      body: {},
+      endpoint: "http://receiver.test",
+      subscribed: true,
+    }),
+  ).toThrow("Invalid webhook preview");
+});

@@ -1,0 +1,98 @@
+import type { Template, TemplateStatus } from "../../lib/protocol";
+import { TemplateEditor } from "./TemplateEditor";
+import { templatePreview } from "./preview";
+export type Run = (
+  path: string,
+  method: string,
+  body?: unknown,
+) => Promise<boolean>;
+export function TemplateCard({
+  template,
+  waba,
+  disabled,
+  run,
+}: {
+  template: Template;
+  waba: string;
+  disabled: boolean;
+  run: Run;
+}) {
+  const body = template.components.find(
+    (component) => component.type === "BODY",
+  );
+  const examples = body?.example?.body_text[0] ?? [];
+  function review(status: TemplateStatus) {
+    return run(`/_emulator/templates/${template.id}/review`, "POST", {
+      status,
+    });
+  }
+  const deletion = new URLSearchParams({
+    name: template.name,
+    hsm_id: template.id,
+  });
+  return (
+    <article className="template-card">
+      <h3>
+        {template.name} <span className="tag">{template.status}</span>
+      </h3>
+      <p className="muted">
+        {template.language} · {template.category} · <code>{template.id}</code>
+      </p>
+      <p className="template-preview">
+        {templatePreview(body?.text ?? "", examples)}
+      </p>
+      {template.rejected_reason && (
+        <p className="notice error">{template.rejected_reason}</p>
+      )}
+      <details>
+        <summary>Edit text components</summary>
+        <TemplateEditor
+          wabaId={waba}
+          initial={template}
+          disabled={disabled}
+          save={(value) =>
+            run(`/v26.0/${template.id}`, "POST", {
+              category: value.category,
+              components: value.components,
+            })
+          }
+        />
+      </details>
+      <div className="template-actions">
+        <button
+          disabled={disabled || template.status === "APPROVED"}
+          onClick={() => void review("APPROVED")}
+        >
+          Approve
+        </button>
+        <button
+          disabled={disabled || template.status === "REJECTED"}
+          onClick={() => void review("REJECTED")}
+        >
+          Reject
+        </button>
+        <button
+          disabled={disabled || template.status === "PAUSED"}
+          onClick={() => void review("PAUSED")}
+        >
+          Pause
+        </button>
+        <button
+          disabled={disabled || template.status === "DISABLED"}
+          onClick={() => void review("DISABLED")}
+        >
+          Disable
+        </button>
+        <button
+          disabled={disabled}
+          aria-label={`Delete ${template.name} ${template.language}`}
+          onClick={() =>
+            void run(`/v26.0/${waba}/message_templates?${deletion}`, "DELETE")
+          }
+        >
+          Delete this language
+        </button>
+      </div>
+    </article>
+  );
+}

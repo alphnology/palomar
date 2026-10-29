@@ -1,0 +1,369 @@
+.simulator-layout {
+  display: grid;
+  grid-template-columns: 250px 1fr;
+  gap: 36px;
+  align-items: start;
+}
+
+.session-rail {
+  padding: 22px 16px;
+}
+
+.session-rail h2,
+.session-rail > p {
+  padding: 0 6px;
+}
+
+.session-rail > .muted {
+  margin: 10px 0 22px;
+  font-size: 11px;
+}
+
+.session-choice {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  padding: 12px 10px;
+  margin: 7px 0;
+  font-size: 12px;
+}
+
+.session-choice.selected {
+  background: #fff3ef;
+  border-color: #f2d8d0;
+}
+
+.session-choice > span:last-child {
+  margin-left: auto;
+}
+
+.session-choice small {
+  font-size: 9px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.avatar {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #f7d7cc;
+  color: #974a3d;
+  font-weight: 650;
+  flex-shrink: 0;
+}
+
+.rail-note {
+  font-size: 10px;
+  line-height: 1.8;
+  color: var(--muted);
+  border-top: 1px solid var(--border);
+  padding-top: 18px !important;
+  margin-top: 20px !important;
+}
+
+.phones {
+  display: flex;
+  justify-content: center;
+  gap: 28px;
+  flex-wrap: wrap;
+  padding: 8px 0;
+}
+
+.phone {
+  width: 290px;
+  min-height: 530px;
+  border: 6px solid #243047;
+  border-radius: 34px;
+  overflow: hidden;
+  box-shadow: 0 12px 32px #16223a0e;
+  display: flex;
+  flex-direction: column;
+  background: #efece5;
+}
+
+.phone-top {
+  padding: 12px 18px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #fff;
+  font-size: 7px;
+  letter-spacing: 1.5px;
+  color: var(--muted);
+}
+
+.chat-header {
+  padding: 15px;
+  background: #fff;
+  border-bottom: 1px solid #e3e0d8;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.chat-header h2 {
+  font-size: 13px;
+}
+
+.chat-header p {
+  font-size: 9px;
+  color: var(--muted);
+}
+
+.chat-body {
+  flex: 1;
+  padding: 18px 22px;
+  background-image: radial-gradient(#c5beb138 0.8px, transparent 0.8px);
+  background-size: 15px 15px;
+}
+
+.chat-date {
+  text-align: center;
+  font-size: 7px;
+  letter-spacing: 0.8px;
+  color: #817a6f;
+  padding: 7px;
+  background: #f8f6ef;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+
+.chat-welcome {
+  text-align: center;
+  margin: 54px 0 30px;
+}
+
+.chat-welcome h3 {
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.chat-welcome p {
+  font-size: 10px;
+  color: #776f63;
+  line-height: 1.9;
+  margin-top: 10px;
+}
+
+.composer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px;
+  background: #f8f7f4;
+  font-size: 9px;
+  color: #88837b;
+}
+
+.composer button {
+  width: 29px;
+  height: 29px;
+  border-radius: 50%;
+  background: #d8d6cf;
+  color: #615d54;
+  font-size: 17px;
+}
+
+.phone {
+  height: 610px;
+  min-height: 530px;
+}
+
+.phone-settings .phone-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  background: #fff;
+  padding: 8px 12px;
+}
+
+.phone-actions button {
+  background: #f1f3f6;
+  color: var(--navy);
+  border-radius: 5px;
+  font-size: 10px;
+  padding: 6px 10px;
+}
+
+.chat-body {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.message-bubble {
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-top: 14px;
+  max-width: 95%;
+  font-size: 11px;
+  box-shadow: 0 1px 2px #16223a0a;
+}
+
+.message-bubble p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.message-status {
+  display: block;
+  text-align: right;
+  font-size: 8px;
+  color: var(--muted);
+  margin-top: 6px;
+}
+
+.composer {
+  gap: 8px;
+}
+
+.composer textarea {
+  font: inherit;
+  font-size: 11px;
+  border: 1px solid var(--border);
+  background: #fff;
+  border-radius: 8px;
+  resize: none;
+  padding: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.composer button {
+  flex-shrink: 0;
+  background: #ff6a5a;
+  color: #16223a;
+  opacity: 1;
+}
+
+.composer button:disabled {
+  opacity: 0.4;
+}
+
+.phone-error {
+  padding: 8px 12px;
+  background: #fff0ed;
+  color: #a53628;
+  font-size: 10px;
+}
+
+.quick-send input:focus-visible,
+.quick-send textarea:focus-visible,
+.composer textarea:focus-visible,
+.conversation-choice select:focus-visible {
+  outline: 2px solid var(--coral);
+  outline-offset: 2px;
+}
+
+.phone-settings + .phone-settings {
+  border-top: 1px solid var(--border);
+  margin-top: 1.5rem;
+  padding-top: 1.5rem;
+}
+
+.phone-settings .phone-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  margin: 1rem 0;
+}
+
+.phone-settings details {
+  margin: 1.25rem 0;
+}
+
+.phone-settings summary {
+  cursor: pointer;
+  font-weight: 600;
+  margin-bottom: 1rem;
+}
+
+.template-message-label,
+.template-message-footer,
+.template-message-header {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.template-message-label {
+  font-size: 10px;
+  color: var(--muted);
+  margin-bottom: 0.4rem;
+}
+
+.template-message-footer {
+  color: var(--muted);
+  margin-top: 0.4rem;
+}
+
+.phone > details.quick-send {
+  max-height: 240px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 8px 12px;
+}
+
+.reply-quote,
+.reply-selection {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--accent, #3e6b55);
+  background: #edf4ed;
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+
+.reply-quote p,
+.reply-selection p {
+  margin: 4px 0;
+  max-height: 64px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+}
+
+.reply-selection {
+  margin: 4px 10px;
+}
+
+.message-actions {
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+.message-actions label {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.message-actions button,
+.message-actions select {
+  margin: 6px 8px 0 0;
+  padding: 5px 8px;
+}
+
+.reaction-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.reaction-badges span {
+  background: #fff;
+  border: 1px solid #d9e2da;
+  border-radius: 16px;
+  padding: 3px 8px;
+}
+
+.reaction-badges small {
+  margin-left: 5px;
+  color: #526153;
+}

@@ -1,0 +1,4 @@
+*.tsbuildinfo
+/public/
+/playwright-report/
+/test-results/

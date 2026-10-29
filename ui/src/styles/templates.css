@@ -1,0 +1,33 @@
+.template-panel details {
+  margin: 1rem 0;
+}
+
+.template-panel summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.template-card {
+  border-top: 1px solid var(--border);
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+}
+
+.template-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  margin: 1rem 0;
+}
+
+.template-preview {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 1rem;
+  background: #faf8f4;
+  border-radius: 6px;
+}
+
+.template-card h3 {
+  overflow-wrap: anywhere;
+}

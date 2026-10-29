@@ -1,0 +1,287 @@
+import type { Interactive, InteractiveReply } from "./interactive";
+// Runtime validation keeps protocol failures from silently corrupting the visible state.
+export interface Business {
+  id: string;
+  name: string;
+}
+export interface Waba {
+  id: string;
+  business_id: string;
+  name: string;
+  catalog_id: string | null;
+}
+export interface Catalog {
+  id: string;
+  business_id: string;
+  name: string;
+}
+export interface PhoneNumber {
+  waba_id: string;
+  id: string;
+  display_phone_number: string;
+  verified_name: string;
+}
+export type TemplateStatus =
+  "PENDING" | "APPROVED" | "REJECTED" | "PAUSED" | "DISABLED";
+export type TemplateComponent =
+  | {
+      type: "HEADER";
+      format: "TEXT";
+      text: string;
+      example?: { header_text: string[] };
+    }
+  | { type: "BODY"; text: string; example?: { body_text: string[][] } }
+  | { type: "FOOTER"; text: string };
+export interface Template {
+  waba_id: string;
+  id: string;
+  name: string;
+  language: string;
+  category: "MARKETING" | "UTILITY";
+  status: TemplateStatus;
+  components: TemplateComponent[];
+  rejected_reason: string | null;
+}
+export interface QrCode {
+  code: string;
+  phone_number_id: string;
+  prefilled_message: string;
+  deep_link_url: string;
+}
+export interface BusinessProfile {
+  messaging_product: "whatsapp";
+  about: string;
+  address: string;
+  description: string;
+  email: string;
+  websites: string[];
+  vertical: string;
+  profile_picture_url: string;
+}
+export interface PhoneSettings {
+  registration: "registered" | "deregistered";
+  verification:
+    { status: "verified" } | { status: "code_requested"; expires_at: number };
+  two_step_enabled: boolean;
+  profile: BusinessProfile;
+}
+export interface PhoneChange extends PhoneSettings {
+  phone_number_id: string;
+}
+export interface Media {
+  id: string;
+  phone_number_id: string;
+  filename: string;
+  mime_type: string;
+  sha256: string;
+  file_size: number;
+  created_at: string;
+}
+export interface Session {
+  wa_id: string;
+  name: string;
+  online: boolean;
+}
+export interface RequestLog {
+  timestamp?: string;
+  edge?: string;
+  waba_id?: string | null;
+  id: string;
+  method: string;
+  route: string;
+  status: number;
+}
+export type MessageStatus =
+  "accepted" | "sent" | "delivered" | "read" | "failed";
+export interface RenderedTemplate {
+  id: string;
+  name: string;
+  language: string;
+  category: "MARKETING" | "UTILITY";
+  header: string | null;
+  footer: string | null;
+}
+export type MediaKind = "image" | "document" | "audio" | "video" | "sticker";
+export interface SentMedia {
+  id: string;
+  kind: MediaKind;
+  filename: string;
+  mime_type: string;
+  sha256: string;
+  file_size: number;
+}
+export interface Location {
+  latitude: number;
+  longitude: number;
+  name?: string;
+  address?: string;
+}
+export interface Contact {
+  name: { formatted_name: string; [key: string]: string };
+  phones?: Record<string, string>[];
+  emails?: Record<string, string>[];
+  addresses?: Record<string, string>[];
+  urls?: Record<string, string>[];
+  org?: Record<string, string>;
+  birthday?: string;
+}
+export interface Reaction {
+  message_id: string;
+  emoji: string;
+}
+export type RichContent =
+  | { type: "reaction"; data: Reaction }
+  | { type: "interactive"; data: Interactive }
+  | { type: "reply"; data: InteractiveReply }
+  | { type: "location"; data: Location }
+  | { type: "contacts"; data: Contact[] };
+export interface Message {
+  waba_id?: string;
+  id: string;
+  phone_number_id: string;
+  wa_id: string;
+  direction: "inbound" | "outbound";
+  body: string;
+  status: MessageStatus;
+  timestamp: string;
+  error: {
+    code: number;
+    title: string;
+    message: string;
+    error_data: { details: string };
+  } | null;
+  callback_data: string | null;
+  reply_to: string | null;
+  template?: RenderedTemplate;
+  media?: SentMedia;
+  rich?: RichContent;
+}
+export interface Binding {
+  app_id: string;
+  waba_id: string;
+  callback: string | null;
+  subscribed: boolean;
+}
+export interface SubscriptionView {
+  bindings: Binding[];
+  app_callback: string | null;
+  fields: string[];
+  versions?: Record<string, string>;
+  subscribed: boolean;
+  waba_callback: string | null;
+  phone_callbacks: Record<string, string>;
+}
+export interface Fault {
+  waba_id?: string | null;
+  id: string;
+  recipient: string | null;
+  message_type:
+    | "text"
+    | "template"
+    | MediaKind
+    | "location"
+    | "contacts"
+    | "interactive"
+    | "reaction";
+  remaining: number;
+  code: number;
+  mode: "sync" | "async";
+}
+export interface Attempt {
+  number: number;
+  timestamp: string;
+  duration_ms: number;
+  endpoint: string;
+  status_code: number | null;
+  error: "network" | "timeout" | "response_too_large" | "client" | null;
+}
+export interface Webhook {
+  test?: { field: string; version: string; scenario: string };
+  waba_id?: string;
+  id: string;
+  timestamp: string;
+  status:
+    | "no_endpoint"
+    | "not_subscribed"
+    | "pending"
+    | "sending"
+    | "retrying"
+    | "delivered"
+    | "failed"
+    | "queue_full";
+  endpoint: string | null;
+  attempts: Attempt[];
+  total_attempts: number;
+  headers: Record<string, string>;
+  body: string;
+}
+export interface Snapshot {
+  data: {
+    businesses: Record<string, Business>;
+    wabas: Record<string, Waba>;
+    catalogs: Record<string, Catalog>;
+    app_id: string;
+    waba_id: string;
+    catalog_id: string;
+    phone_numbers: Record<string, PhoneNumber>;
+    phone_settings: Record<string, PhoneSettings>;
+    blocked_users: Record<string, string[]>;
+    qr_codes: Record<string, QrCode>;
+    templates: Record<string, Template>;
+    sessions: Record<string, Session>;
+    media: Record<string, Media>;
+    messages: Message[];
+    webhooks: Webhook[];
+    subscriptions: SubscriptionView;
+    faults: Fault[];
+  };
+  settings: {
+    auth_mode: "lenient" | "strict";
+    sent_delay_ms: number;
+    delivered_delay_ms: number;
+    enforce_window: boolean;
+    auto_create_sessions: boolean;
+    auto_review_templates: boolean;
+    template_review_delay_ms: number;
+    webhook_timeout_ms: number;
+    webhook_max_attempts: number;
+    webhook_retry_delay_ms: number;
+  };
+  requests: RequestLog[];
+}
+export type LiveEvent =
+  | { id: number; type: "business_changed"; data: Business }
+  | { id: number; type: "business_deleted"; data: string }
+  | { id: number; type: "waba_changed"; data: Waba }
+  | { id: number; type: "waba_deleted"; data: string }
+  | { id: number; type: "template_changed"; data: Template }
+  | { id: number; type: "template_deleted"; data: string }
+  | {
+      id: number;
+      type: "blocklist_changed";
+      data: { phone_number_id: string; users: string[] };
+    }
+  | { id: number; type: "qr_changed"; data: QrCode }
+  | { id: number; type: "qr_deleted"; data: string }
+  | {
+      id: number;
+      type: "snapshot";
+      data: { state: Snapshot; missed_events: number };
+    }
+  | { id: number; type: "state_reset"; data: Snapshot }
+  | { id: number; type: "settings_changed"; data: Snapshot["settings"] }
+  | { id: number; type: "request_recorded"; data: RequestLog }
+  | { id: number; type: "phone_changed"; data: PhoneChange }
+  | {
+      id: number;
+      type: "phone_created";
+      data: { phone: PhoneNumber; settings: PhoneChange };
+    }
+  | { id: number; type: "media_stored"; data: Media }
+  | { id: number; type: "media_deleted"; data: string }
+  | { id: number; type: "message_changed"; data: Message }
+  | { id: number; type: "session_changed"; data: Session }
+  | { id: number; type: "session_deleted"; data: string }
+  | { id: number; type: "webhook_recorded" | "webhook_updated"; data: Webhook }
+  | { id: number; type: "subscriptions_changed"; data: SubscriptionView }
+  | { id: number; type: "faults_changed"; data: Fault[] };

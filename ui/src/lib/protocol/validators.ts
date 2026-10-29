@@ -1,0 +1,566 @@
+import { isInteractive, isInteractiveReply } from "./interactive";
+import type {
+  Business,
+  Waba,
+  PhoneNumber,
+  TemplateComponent,
+  Template,
+  QrCode,
+  PhoneSettings,
+  Media,
+  Session,
+  RequestLog,
+  RenderedTemplate,
+  SentMedia,
+  RichContent,
+  Message,
+  SubscriptionView,
+  Fault,
+  Attempt,
+  Webhook,
+  Snapshot,
+  LiveEvent,
+} from "./types";
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function integer(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+function request(value: unknown): value is RequestLog {
+  return (
+    record(value) &&
+    (value.timestamp === undefined || typeof value.timestamp === "string") &&
+    (value.edge === undefined || typeof value.edge === "string") &&
+    typeof value.id === "string" &&
+    typeof value.method === "string" &&
+    typeof value.route === "string" &&
+    integer(value.status) &&
+    value.status >= 100 &&
+    value.status <= 599
+  );
+}
+function templateComponent(value: unknown): value is TemplateComponent {
+  if (!record(value) || typeof value.text !== "string") return false;
+  if (value.type === "FOOTER") return true;
+  if (value.type === "HEADER")
+    return (
+      value.format === "TEXT" &&
+      (value.example === undefined ||
+        (record(value.example) &&
+          Array.isArray(value.example.header_text) &&
+          value.example.header_text.every((text) => typeof text === "string")))
+    );
+  return (
+    value.type === "BODY" &&
+    (value.example === undefined ||
+      (record(value.example) &&
+        Array.isArray(value.example.body_text) &&
+        value.example.body_text.every(
+          (row) =>
+            Array.isArray(row) && row.every((text) => typeof text === "string"),
+        )))
+  );
+}
+function template(value: unknown): value is Template {
+  return (
+    record(value) &&
+    typeof value.id === "string" &&
+    typeof value.waba_id === "string" &&
+    typeof value.name === "string" &&
+    typeof value.language === "string" &&
+    ["MARKETING", "UTILITY"].includes(String(value.category)) &&
+    ["PENDING", "APPROVED", "REJECTED", "PAUSED", "DISABLED"].includes(
+      String(value.status),
+    ) &&
+    Array.isArray(value.components) &&
+    value.components.every(templateComponent) &&
+    (value.rejected_reason === null ||
+      typeof value.rejected_reason === "string")
+  );
+}
+function qr(value: unknown): value is QrCode {
+  return (
+    record(value) &&
+    typeof value.code === "string" &&
+    typeof value.phone_number_id === "string" &&
+    typeof value.prefilled_message === "string" &&
+    typeof value.deep_link_url === "string"
+  );
+}
+function phoneSettings(value: unknown): value is PhoneSettings {
+  if (!record(value) || !record(value.verification) || !record(value.profile))
+    return false;
+  const profile = value.profile;
+  const verification = value.verification;
+  return (
+    ["registered", "deregistered"].includes(String(value.registration)) &&
+    typeof value.two_step_enabled === "boolean" &&
+    (verification.status === "verified" ||
+      (verification.status === "code_requested" &&
+        integer(verification.expires_at))) &&
+    profile.messaging_product === "whatsapp" &&
+    [
+      "about",
+      "address",
+      "description",
+      "email",
+      "vertical",
+      "profile_picture_url",
+    ].every((key) => typeof profile[key] === "string") &&
+    Array.isArray(profile.websites) &&
+    profile.websites.every((url) => typeof url === "string")
+  );
+}
+function media(value: unknown): value is Media {
+  return (
+    record(value) &&
+    typeof value.id === "string" &&
+    typeof value.phone_number_id === "string" &&
+    typeof value.filename === "string" &&
+    typeof value.mime_type === "string" &&
+    typeof value.sha256 === "string" &&
+    /^[a-f0-9]{64}$/.test(value.sha256) &&
+    integer(value.file_size) &&
+    typeof value.created_at === "string"
+  );
+}
+function session(value: unknown): value is Session {
+  return (
+    record(value) &&
+    typeof value.wa_id === "string" &&
+    typeof value.name === "string" &&
+    typeof value.online === "boolean"
+  );
+}
+function renderedTemplate(value: unknown): value is RenderedTemplate {
+  return (
+    record(value) &&
+    typeof value.id === "string" &&
+    typeof value.name === "string" &&
+    typeof value.language === "string" &&
+    ["MARKETING", "UTILITY"].includes(String(value.category)) &&
+    (value.header === null || typeof value.header === "string") &&
+    (value.footer === null || typeof value.footer === "string")
+  );
+}
+function sentMedia(value: unknown): value is SentMedia {
+  return (
+    record(value) &&
+    typeof value.id === "string" &&
+    ["image", "document", "audio", "video", "sticker"].includes(
+      String(value.kind),
+    ) &&
+    typeof value.filename === "string" &&
+    typeof value.mime_type === "string" &&
+    typeof value.sha256 === "string" &&
+    /^[a-f0-9]{64}$/.test(value.sha256) &&
+    integer(value.file_size)
+  );
+}
+function rich(value: unknown): value is RichContent {
+  if (!record(value)) return false;
+  if (value.type === "reaction")
+    return (
+      record(value.data) &&
+      typeof value.data.message_id === "string" &&
+      typeof value.data.emoji === "string"
+    );
+  if (value.type === "interactive") return isInteractive(value.data);
+  if (value.type === "reply") return isInteractiveReply(value.data);
+  if (value.type === "location")
+    return (
+      record(value.data) &&
+      typeof value.data.latitude === "number" &&
+      Number.isFinite(value.data.latitude) &&
+      Math.abs(value.data.latitude) <= 90 &&
+      typeof value.data.longitude === "number" &&
+      Number.isFinite(value.data.longitude) &&
+      Math.abs(value.data.longitude) <= 180 &&
+      ["name", "address"].every(
+        (key) =>
+          value.data !== null &&
+          record(value.data) &&
+          (value.data[key] === undefined ||
+            typeof value.data[key] === "string"),
+      )
+    );
+  const stringMap = (value: unknown) =>
+    record(value) &&
+    Object.values(value).every((field) => typeof field === "string");
+  return (
+    value.type === "contacts" &&
+    Array.isArray(value.data) &&
+    value.data.length >= 1 &&
+    value.data.length <= 10 &&
+    value.data.every(
+      (contact) =>
+        record(contact) &&
+        stringMap(contact.name) &&
+        record(contact.name) &&
+        typeof contact.name.formatted_name === "string" &&
+        ["phones", "emails", "addresses", "urls"].every(
+          (key) =>
+            contact[key] === undefined ||
+            (Array.isArray(contact[key]) &&
+              contact[key].length <= 10 &&
+              contact[key].every(stringMap)),
+        ) &&
+        (contact.org === undefined || stringMap(contact.org)) &&
+        (contact.birthday === undefined ||
+          typeof contact.birthday === "string"),
+    )
+  );
+}
+function message(value: unknown): value is Message {
+  if (!record(value)) return false;
+  const error = value.error;
+  return (
+    typeof value.id === "string" &&
+    typeof value.phone_number_id === "string" &&
+    typeof value.wa_id === "string" &&
+    (value.direction === "inbound" || value.direction === "outbound") &&
+    typeof value.body === "string" &&
+    (value.template === undefined || renderedTemplate(value.template)) &&
+    (value.media === undefined || sentMedia(value.media)) &&
+    (value.rich === undefined || rich(value.rich)) &&
+    [value.template, value.media, value.rich].filter(
+      (item) => item !== undefined,
+    ).length <= 1 &&
+    ["accepted", "sent", "delivered", "read", "failed"].includes(
+      String(value.status),
+    ) &&
+    typeof value.timestamp === "string" &&
+    (value.callback_data === null || typeof value.callback_data === "string") &&
+    (value.reply_to === null || typeof value.reply_to === "string") &&
+    (error === null ||
+      (record(error) &&
+        integer(error.code) &&
+        typeof error.title === "string" &&
+        typeof error.message === "string" &&
+        record(error.error_data) &&
+        typeof error.error_data.details === "string"))
+  );
+}
+function webhook(value: unknown): value is Webhook {
+  return (
+    record(value) &&
+    typeof value.id === "string" &&
+    typeof value.timestamp === "string" &&
+    [
+      "no_endpoint",
+      "not_subscribed",
+      "pending",
+      "sending",
+      "retrying",
+      "delivered",
+      "failed",
+      "queue_full",
+    ].includes(String(value.status)) &&
+    typeof value.body === "string" &&
+    (value.test === undefined ||
+      (record(value.test) &&
+        typeof value.test.field === "string" &&
+        typeof value.test.version === "string" &&
+        typeof value.test.scenario === "string")) &&
+    (value.endpoint === null || typeof value.endpoint === "string") &&
+    Array.isArray(value.attempts) &&
+    value.attempts.every(attempt) &&
+    integer(value.total_attempts) &&
+    record(value.headers) &&
+    Object.values(value.headers).every((header) => typeof header === "string")
+  );
+}
+function business(value: unknown): value is Business {
+  return (
+    record(value) &&
+    typeof value.id === "string" &&
+    typeof value.name === "string"
+  );
+}
+function waba(value: unknown): value is Waba {
+  return (
+    record(value) &&
+    typeof value.id === "string" &&
+    typeof value.business_id === "string" &&
+    typeof value.name === "string" &&
+    (value.catalog_id === null || typeof value.catalog_id === "string")
+  );
+}
+function subscription(value: unknown): value is SubscriptionView {
+  return (
+    record(value) &&
+    (value.app_callback === null || typeof value.app_callback === "string") &&
+    (value.waba_callback === null || typeof value.waba_callback === "string") &&
+    Array.isArray(value.bindings) &&
+    value.bindings.every(
+      (binding) =>
+        record(binding) &&
+        typeof binding.app_id === "string" &&
+        typeof binding.waba_id === "string" &&
+        typeof binding.subscribed === "boolean" &&
+        (binding.callback === null || typeof binding.callback === "string"),
+    ) &&
+    typeof value.subscribed === "boolean" &&
+    Array.isArray(value.fields) &&
+    value.fields.every((field) => typeof field === "string") &&
+    (value.versions === undefined ||
+      (record(value.versions) &&
+        Object.entries(value.versions).every(
+          ([field, version]) =>
+            (value.fields as unknown[]).includes(field) &&
+            typeof version === "string",
+        ))) &&
+    record(value.phone_callbacks) &&
+    Object.values(value.phone_callbacks).every((url) => typeof url === "string")
+  );
+}
+function fault(value: unknown): value is Fault {
+  return (
+    record(value) &&
+    typeof value.id === "string" &&
+    (value.recipient === null || typeof value.recipient === "string") &&
+    [
+      "text",
+      "template",
+      "image",
+      "document",
+      "audio",
+      "video",
+      "sticker",
+      "location",
+      "contacts",
+      "interactive",
+      "reaction",
+    ].includes(String(value.message_type)) &&
+    integer(value.remaining) &&
+    integer(value.code) &&
+    (value.mode === "sync" || value.mode === "async")
+  );
+}
+function attempt(value: unknown): value is Attempt {
+  return (
+    record(value) &&
+    integer(value.number) &&
+    typeof value.timestamp === "string" &&
+    integer(value.duration_ms) &&
+    typeof value.endpoint === "string" &&
+    (value.status_code === null ||
+      (integer(value.status_code) &&
+        value.status_code >= 100 &&
+        value.status_code <= 599)) &&
+    (value.error === null ||
+      ["network", "timeout", "response_too_large", "client"].includes(
+        String(value.error),
+      ))
+  );
+}
+function snapshot(value: unknown): value is Snapshot {
+  if (
+    !record(value) ||
+    !record(value.data) ||
+    !record(value.settings) ||
+    !Array.isArray(value.requests)
+  )
+    return false;
+  const data = value.data;
+  return (
+    typeof data.app_id === "string" &&
+    typeof data.waba_id === "string" &&
+    typeof data.catalog_id === "string" &&
+    record(data.businesses) &&
+    Object.values(data.businesses).every(business) &&
+    record(data.wabas) &&
+    Object.values(data.wabas).every(waba) &&
+    record(data.catalogs) &&
+    Object.values(data.catalogs).every(
+      (item) =>
+        record(item) &&
+        typeof item.id === "string" &&
+        typeof item.business_id === "string" &&
+        typeof item.name === "string",
+    ) &&
+    record(data.phone_numbers) &&
+    Object.values(data.phone_numbers).every(phoneNumber) &&
+    record(data.blocked_users) &&
+    Object.values(data.blocked_users).every(
+      (users) =>
+        Array.isArray(users) && users.every((user) => typeof user === "string"),
+    ) &&
+    record(data.templates) &&
+    Object.values(data.templates).every(template) &&
+    record(data.qr_codes) &&
+    Object.values(data.qr_codes).every(qr) &&
+    record(data.phone_settings) &&
+    Object.values(data.phone_settings).every(phoneSettings) &&
+    record(data.media) &&
+    Object.values(data.media).every(media) &&
+    record(data.sessions) &&
+    Object.values(data.sessions).every(
+      (session) =>
+        record(session) &&
+        typeof session.wa_id === "string" &&
+        typeof session.name === "string" &&
+        typeof session.online === "boolean",
+    ) &&
+    ["lenient", "strict"].includes(String(value.settings.auth_mode)) &&
+    value.requests.every(request) &&
+    Array.isArray(data.messages) &&
+    data.messages.every(message) &&
+    Array.isArray(data.webhooks) &&
+    data.webhooks.every(webhook) &&
+    subscription(data.subscriptions) &&
+    Array.isArray(data.faults) &&
+    data.faults.every(fault) &&
+    integer(value.settings.sent_delay_ms) &&
+    integer(value.settings.delivered_delay_ms) &&
+    typeof value.settings.enforce_window === "boolean" &&
+    settings(value.settings)
+  );
+}
+
+function settings(value: unknown): value is Snapshot["settings"] {
+  return (
+    record(value) &&
+    ["lenient", "strict"].includes(String(value.auth_mode)) &&
+    ["sent_delay_ms", "delivered_delay_ms", "template_review_delay_ms"].every(
+      (key) => integer(value[key]) && (value[key] as number) <= 60000,
+    ) &&
+    ["webhook_timeout_ms", "webhook_retry_delay_ms"].every(
+      (key) =>
+        integer(value[key]) &&
+        (value[key] as number) >= 1 &&
+        (value[key] as number) <= 10000,
+    ) &&
+    integer(value.webhook_max_attempts) &&
+    value.webhook_max_attempts >= 1 &&
+    value.webhook_max_attempts <= 5 &&
+    ["enforce_window", "auto_create_sessions", "auto_review_templates"].every(
+      (key) => typeof value[key] === "boolean",
+    )
+  );
+}
+
+function phoneNumber(value: unknown): value is PhoneNumber {
+  return (
+    record(value) &&
+    typeof value.id === "string" &&
+    typeof value.waba_id === "string" &&
+    typeof value.display_phone_number === "string" &&
+    typeof value.verified_name === "string"
+  );
+}
+
+export function parseEvent(text: string): LiveEvent {
+  const value: unknown = JSON.parse(text);
+  if (record(value) && integer(value.id)) {
+    if (value.type === "business_changed" && business(value.data))
+      return { id: value.id, type: "business_changed", data: value.data };
+    if (value.type === "business_deleted" && typeof value.data === "string")
+      return { id: value.id, type: "business_deleted", data: value.data };
+    if (value.type === "waba_changed" && waba(value.data))
+      return { id: value.id, type: "waba_changed", data: value.data };
+    if (value.type === "waba_deleted" && typeof value.data === "string")
+      return { id: value.id, type: "waba_deleted", data: value.data };
+    if (
+      value.type === "snapshot" &&
+      record(value.data) &&
+      snapshot(value.data.state) &&
+      integer(value.data.missed_events)
+    ) {
+      return {
+        id: value.id,
+        type: "snapshot",
+        data: {
+          state: value.data.state,
+          missed_events: value.data.missed_events,
+        },
+      };
+    }
+    if (
+      value.type === "phone_created" &&
+      record(value.data) &&
+      phoneNumber(value.data.phone) &&
+      phoneSettings(value.data.settings) &&
+      record(value.data.settings) &&
+      value.data.settings.phone_number_id === value.data.phone.id
+    )
+      return {
+        id: value.id,
+        type: "phone_created",
+        data: {
+          phone: value.data.phone,
+          settings: {
+            ...value.data.settings,
+            phone_number_id: value.data.phone.id,
+          },
+        },
+      };
+    if (value.type === "state_reset" && snapshot(value.data))
+      return { id: value.id, type: "state_reset", data: value.data };
+    if (value.type === "template_changed" && template(value.data))
+      return { id: value.id, type: "template_changed", data: value.data };
+    if (value.type === "template_deleted" && typeof value.data === "string")
+      return { id: value.id, type: "template_deleted", data: value.data };
+    if (value.type === "qr_changed" && qr(value.data))
+      return { id: value.id, type: "qr_changed", data: value.data };
+    if (value.type === "qr_deleted" && typeof value.data === "string")
+      return { id: value.id, type: "qr_deleted", data: value.data };
+    if (
+      value.type === "blocklist_changed" &&
+      record(value.data) &&
+      typeof value.data.phone_number_id === "string" &&
+      Array.isArray(value.data.users) &&
+      value.data.users.every((user): user is string => typeof user === "string")
+    )
+      return {
+        id: value.id,
+        type: "blocklist_changed",
+        data: {
+          phone_number_id: value.data.phone_number_id,
+          users: value.data.users,
+        },
+      };
+    if (
+      value.type === "phone_changed" &&
+      phoneSettings(value.data) &&
+      record(value.data) &&
+      typeof value.data.phone_number_id === "string"
+    )
+      return {
+        id: value.id,
+        type: "phone_changed",
+        data: { ...value.data, phone_number_id: value.data.phone_number_id },
+      };
+    if (value.type === "media_stored" && media(value.data))
+      return { id: value.id, type: "media_stored", data: value.data };
+    if (value.type === "media_deleted" && typeof value.data === "string")
+      return { id: value.id, type: "media_deleted", data: value.data };
+    if (value.type === "message_changed" && message(value.data))
+      return { id: value.id, type: "message_changed", data: value.data };
+    if (value.type === "settings_changed" && settings(value.data))
+      return { id: value.id, type: "settings_changed", data: value.data };
+    if (value.type === "session_deleted" && typeof value.data === "string")
+      return { id: value.id, type: "session_deleted", data: value.data };
+    if (value.type === "session_changed" && session(value.data))
+      return { id: value.id, type: "session_changed", data: value.data };
+    if (
+      (value.type === "webhook_recorded" || value.type === "webhook_updated") &&
+      webhook(value.data)
+    )
+      return { id: value.id, type: value.type, data: value.data };
+    if (value.type === "subscriptions_changed" && subscription(value.data))
+      return { id: value.id, type: "subscriptions_changed", data: value.data };
+    if (
+      value.type === "faults_changed" &&
+      Array.isArray(value.data) &&
+      value.data.every(fault)
+    )
+      return { id: value.id, type: "faults_changed", data: value.data };
+    if (value.type === "request_recorded" && request(value.data))
+      return { id: value.id, type: "request_recorded", data: value.data };
+  }
+  throw new Error(
+    "The live stream sent an unsupported event. Reconnecting to restore state.",
+  );
+}

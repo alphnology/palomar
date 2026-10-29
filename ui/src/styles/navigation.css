@@ -1,0 +1,177 @@
+/* The portal uses a persistent rail; mobile navigation expands in document flow. */
+.workspace-body {
+  flex: 1;
+  min-width: 0;
+}
+.portal-app .workspace-body {
+  display: grid;
+  grid-template-columns: 224px minmax(0, 1fr);
+}
+.workspace-content {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.workspace-app .account-context > span:first-child {
+  min-width: 0;
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workspace-app .account-context select {
+  flex: 1;
+  width: 0;
+}
+.portal-sidebar {
+  background: #fafaf9;
+  border-right: 1px solid var(--border);
+  padding: 24px 12px;
+}
+.portal-navigation {
+  position: sticky;
+  top: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+}
+.navigation-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.navigation-label {
+  margin: 0 12px 6px;
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.portal-navigation a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 10px 12px;
+  color: #626366;
+  font-size: 13px;
+  line-height: 20px;
+}
+.portal-navigation a svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+.portal-navigation a:hover {
+  background: #eeefed;
+  color: var(--navy);
+}
+.portal-navigation a[aria-current="page"] {
+  background: #e9ece8;
+  border-color: #dce1da;
+  color: #243329;
+  font-weight: 650;
+}
+.workspace-app .portal-menu-toggle {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  background: #fff;
+  border: 1px solid var(--border);
+  padding: 8px 10px;
+  font-size: 12px;
+}
+.portal-menu-toggle svg {
+  width: 16px;
+  height: 16px;
+}
+.skip-navigation {
+  position: fixed;
+  z-index: 10;
+  top: 8px;
+  left: 8px;
+  transform: translateY(-150%);
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: var(--navy);
+  color: #fff;
+}
+.skip-navigation:focus {
+  transform: translateY(0);
+}
+.workspace-app main:focus {
+  outline: none;
+}
+@media (max-width: 900px) {
+  .portal-app .workspace-body {
+    display: flex;
+    flex-direction: column;
+  }
+  .workspace-app .portal-menu-toggle {
+    display: inline-flex;
+  }
+  .portal-sidebar {
+    display: none;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    padding: 16px;
+  }
+  .portal-sidebar.is-open {
+    display: block;
+  }
+  .portal-navigation {
+    position: static;
+    max-height: none;
+    overflow: visible;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .portal-navigation a {
+    gap: 8px;
+    padding: 10px 8px;
+  }
+  .navigation-label {
+    margin-left: 8px;
+  }
+}
+@media (max-width: 540px) {
+  .portal-navigation {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+  .navigation-group {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .navigation-label {
+    grid-column: 1 / -1;
+  }
+  .workspace-app .topbar {
+    gap: 10px;
+  }
+  .workspace-app .brand img {
+    width: 112px;
+  }
+  .portal-app .connection {
+    order: 4;
+  }
+  .portal-app .surface-link {
+    margin-left: auto;
+  }
+  .portal-app .account-context > span:first-child {
+    max-width: 32%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .portal-app .account-context select {
+    flex: 1;
+    width: 0;
+    max-width: none;
+  }
+}

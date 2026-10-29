@@ -1,0 +1,229 @@
+import { Button } from "../../components/ui/Primitives";
+import { useCredential } from "../../state/credentials";
+import { request as fetch } from "../../lib/api/client";
+import { fetchMediaBlob } from "../../lib/api/media";
+export { mediaDownloadPath } from "../../lib/api/media";
+import { MediaSender } from "./MediaSender";
+import { useState } from "react";
+import type { FormEvent } from "react";
+import type { Media, Snapshot } from "../../protocol";
+
+export function MediaPanel({
+  state,
+  connected,
+}: {
+  state: Snapshot | null;
+  connected: boolean;
+}) {
+  const [token, setToken] = useCredential(state?.data.waba_id);
+  const [file, setFile] = useState<File | null>(null);
+  const [mime, setMime] = useState("");
+  const [pending, setPending] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [phoneId, setPhoneId] = useState("");
+  const phone =
+    state?.data.phone_numbers[phoneId] ??
+    Object.values(state?.data.phone_numbers ?? {})[0];
+  async function action(work: () => Promise<string>) {
+    setPending(true);
+    setError(null);
+    setNotice(null);
+    try {
+      setNotice(await work());
+    } catch (error) {
+      setError(
+        error instanceof Error
+          ? error.message
+          : "Could not reach the emulator.",
+      );
+    } finally {
+      setPending(false);
+    }
+  }
+  function request(path: string, init?: RequestInit) {
+    const headers = new Headers(init?.headers);
+    headers.set("Authorization", `Bearer ${token}`);
+    return fetch(path, {
+      ...init,
+      headers,
+      signal: AbortSignal.timeout(30000),
+    });
+  }
+  function upload(event: FormEvent) {
+    event.preventDefault();
+    void action(async () => {
+      if (!phone || !file)
+        throw new Error("Choose a file and wait for a business number.");
+      const body = new FormData();
+      body.set("messaging_product", "whatsapp");
+      body.set("file", file);
+      if (mime.trim()) body.set("type", mime.trim());
+      await request(`/v26.0/${phone.id}/media`, { method: "POST", body });
+      return "Media uploaded. Files are retained until deletion or reset.";
+    });
+  }
+  async function download(media: Media) {
+    const url = URL.createObjectURL(await fetchMediaBlob(media.id, token));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = media.filename;
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+    // Give the browser time to consume the object URL before releasing the blob.
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return `Downloaded ${media.filename}.`;
+  }
+  const disabled = !connected || pending;
+  return (
+    <section className="panel request-panel">
+      <div className="panel-heading">
+        <h2>Media library</h2>
+        <span className="tag">GRAPH API</span>
+      </div>
+      <p className="muted">
+        Upload, download, delete, and send local files by media ID. Reset
+        removes all files.
+      </p>
+      <label>
+        Upload business number
+        <select
+          value={phone?.id ?? ""}
+          onChange={(event) => setPhoneId(event.target.value)}
+          disabled={disabled}
+        >
+          {Object.values(state?.data.phone_numbers ?? {}).map((phone) => (
+            <option key={phone.id} value={phone.id}>
+              {phone.verified_name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <form onSubmit={upload}>
+        <div className="send-fields">
+          <label>
+            File
+            <input
+              type="file"
+              required
+              disabled={disabled}
+              onChange={(event) => {
+                const selected = event.target.files?.[0] ?? null;
+                setFile(selected);
+                setMime(selected?.type ?? "");
+              }}
+            />
+          </label>
+          <label>
+            MIME type
+            <input
+              placeholder="text/plain"
+              value={mime}
+              onChange={(event) => setMime(event.target.value)}
+              disabled={disabled}
+              required
+            />
+          </label>
+          <label>
+            Media access token
+            <input
+              type="password"
+              autoComplete="off"
+              value={token}
+              onChange={(event) => setToken(event.target.value)}
+              disabled={disabled}
+              required
+            />
+          </label>
+        </div>
+        <Button variant="primary" disabled={disabled || !file || !phone}>
+          {pending ? "Working…" : "Upload media"}
+        </Button>
+      </form>
+      <MediaSender
+        state={state}
+        disabled={disabled}
+        send={(phone, body) =>
+          action(async () => {
+            await request(`/v26.0/${phone}/messages`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(body),
+            });
+            return "Media message accepted. Watch delivery in the simulator and webhook journal.";
+          })
+        }
+      />
+      {error && (
+        <p className="notice error" role="alert">
+          {error}
+        </p>
+      )}
+      {notice && (
+        <p className="notice" role="status">
+          {notice}
+        </p>
+      )}
+      <div className="table-scroll">
+        <table>
+          <caption className="sr-only">Uploaded media files</caption>
+          <thead>
+            <tr>
+              <th>File</th>
+              <th>Type / bytes</th>
+              <th>Media ID / SHA-256</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {Object.values(state?.data.media ?? {}).map((media) => (
+              <tr key={media.id}>
+                <td>{media.filename}</td>
+                <td>
+                  {media.mime_type}
+                  <br />
+                  {media.file_size.toLocaleString()} bytes
+                </td>
+                <td>
+                  <code>{media.id}</code>
+                  <br />
+                  <code>{media.sha256}</code>
+                </td>
+                <td>
+                  <Button
+                    disabled={disabled}
+                    aria-label={`Download ${media.filename}`}
+                    onClick={() => void action(() => download(media))}
+                  >
+                    Download
+                  </Button>{" "}
+                  <Button
+                    disabled={disabled}
+                    aria-label={`Delete ${media.filename}`}
+                    onClick={() =>
+                      void action(async () => {
+                        await request(`/v26.0/${media.id}`, {
+                          method: "DELETE",
+                        });
+                        return `Deleted ${media.filename}.`;
+                      })
+                    }
+                  >
+                    Delete
+                  </Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {Object.keys(state?.data.media ?? {}).length === 0 && (
+        <p className="empty">
+          No uploaded files yet. Try a text document, image, audio clip, or
+          video.
+        </p>
+      )}
+    </section>
+  );
+}

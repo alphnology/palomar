@@ -1,0 +1,169 @@
+.app {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.topbar {
+  min-height: 88px;
+  background: #fff;
+  border-bottom: 1px solid var(--border);
+  padding: 20px 5%;
+  display: flex;
+  align-items: center;
+  gap: 48px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.brand img {
+  width: 158px;
+  height: 42px;
+}
+
+.brand > span {
+  font-size: 9px;
+  letter-spacing: 1.4px;
+  color: var(--muted);
+  border-left: 1px solid #d8dce3;
+  padding-left: 18px;
+  max-width: 82px;
+}
+
+.topbar nav {
+  display: flex;
+  gap: 28px;
+  align-self: stretch;
+  align-items: center;
+  font-size: 13px;
+}
+
+.topbar nav a {
+  color: var(--muted);
+  position: relative;
+  white-space: nowrap;
+}
+
+.topbar nav a[aria-current] {
+  color: var(--navy);
+  font-weight: 650;
+}
+
+.topbar nav a[aria-current]:after {
+  content: "";
+  position: absolute;
+  bottom: -26px;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: var(--coral);
+}
+
+.connection {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+main {
+  width: min(1260px, 90%);
+  margin: 48px auto 60px;
+  flex: 1;
+}
+
+.section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 32px;
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+  margin-bottom: 28px;
+}
+
+.metric {
+  padding: 22px 24px;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.metric strong {
+  font-size: 27px;
+  font-weight: 650;
+  letter-spacing: -1px;
+}
+
+.metric .muted {
+  font-size: 11px;
+}
+
+.workspace-grid {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  gap: 24px;
+  margin-bottom: 28px;
+}
+
+.resource {
+  margin-top: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.resource > div {
+  min-width: 0;
+}
+
+.resource .label {
+  margin-bottom: 4px;
+}
+
+.resource code {
+  overflow-wrap: anywhere;
+}
+
+footer {
+  border-top: 1px solid var(--border);
+  padding: 22px 5%;
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  font-size: 10px;
+  color: #88909e;
+  background: #fff;
+}
+
+.send-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  align-items: center;
+  margin-top: 14px;
+}
+
+.send-footer .primary {
+  margin: 0;
+}
+
+.delivery-details .send-footer {
+  margin-bottom: 16px;
+}

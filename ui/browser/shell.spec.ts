@@ -1,0 +1,1535 @@
+import { expect, test, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import { resolve, sep } from "node:path";
+import { snapshot } from "../src/test/fixtures.ts";
+import type {
+  Snapshot,
+  Template,
+  Media,
+  Message,
+  Webhook,
+} from "../src/protocol.ts";
+
+// Stable snapshots keep form tests connected; real SSE ordering is covered in Rust.
+async function useSnapshot(page: Page, state: Snapshot) {
+  await page.addInitScript((state) => {
+    class FixtureSource {
+      readyState = 1;
+      onopen: ((event: Event) => void) | null = null;
+      onerror: ((event: Event) => void) | null = null;
+      onmessage: ((event: MessageEvent<string>) => void) | null = null;
+      receive = (event: Event) =>
+        this.onmessage?.(
+          new MessageEvent("message", {
+            data: (event as CustomEvent<string>).detail,
+          }),
+        );
+      constructor() {
+        window.addEventListener("palomar:fixture-event", this.receive);
+        setTimeout(() => {
+          this.onopen?.(new Event("open"));
+          this.onmessage?.(
+            new MessageEvent("message", {
+              data: JSON.stringify({
+                id: 1,
+                type: "snapshot",
+                data: { state, missed_events: 0 },
+              }),
+            }),
+          );
+        }, 0);
+      }
+      close() {
+        window.removeEventListener("palomar:fixture-event", this.receive);
+        this.readyState = 2;
+      }
+    }
+    globalThis.EventSource = FixtureSource as unknown as typeof EventSource;
+  }, state);
+}
+
+test.beforeEach(async ({ page }) => {
+  const dist = resolve("dist");
+  await page.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === "/_emulator/events") {
+      const state = {
+        ...snapshot,
+        requests: [
+          {
+            id: "palomar-0000000000000001",
+            waba_id: "1000000000000101",
+            method: "GET",
+            route: "/{version}/{id}",
+            status: 200,
+          },
+        ],
+      };
+      await route.fulfill({
+        status: 200,
+        contentType: "text/event-stream",
+        body: `retry: 1500\nid: 1\ndata: ${JSON.stringify({ id: 1, type: "snapshot", data: { state, missed_events: 0 } })}\n\n`,
+      });
+      return;
+    }
+    if (
+      url.pathname === "/_emulator/webhook-fields" &&
+      route.request().method() === "GET"
+    ) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: await readFile(
+          resolve("../tests/fixtures/webhook-fields.json"),
+          "utf8",
+        ),
+      });
+      return;
+    }
+    if (url.pathname === "/_emulator/credentials") {
+      await route.fulfill({ status: 200, json: { data: [] } });
+      return;
+    }
+    if (url.pathname === "/_emulator/reset") {
+      expect(route.request().method()).toBe("POST");
+      await route.fulfill({ status: 200, json: { success: true } });
+      return;
+    }
+    const file =
+      url.pathname.startsWith("/assets/") ||
+      url.pathname.startsWith("/fonts/") ||
+      url.pathname.endsWith(".svg")
+        ? resolve(dist, `.${url.pathname}`)
+        : resolve(dist, "index.html");
+    if (!file.startsWith(dist + sep)) {
+      await route.abort();
+      return;
+    }
+    const contentType = file.endsWith(".woff2")
+      ? "font/woff2"
+      : file.endsWith(".txt")
+        ? "text/plain"
+        : file.endsWith(".js")
+          ? "text/javascript"
+          : file.endsWith(".css")
+            ? "text/css"
+            : file.endsWith(".svg")
+              ? "image/svg+xml"
+              : "text/html";
+    await route.fulfill({
+      status: 200,
+      contentType,
+      body: await readFile(file),
+    });
+  });
+});
+
+test("portal shows resources and completed requests", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/portal");
+  await expect(
+    page.getByRole("heading", { name: "Emulator Business", level: 1 }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("1000000000000101", { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "API log", exact: true }).click();
+  await expect(
+    page.getByRole("cell", { name: "/{version}/{id}", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "User simulator", exact: true }),
+  ).toBeVisible();
+  expect(errors).toEqual([]);
+  await page.screenshot({
+    path: "../local/portal-preview.png",
+    fullPage: true,
+  });
+});
+
+test("simulator shows both seeded phones and filters by user", async ({
+  page,
+}) => {
+  await page.goto("/simulator");
+  await expect(
+    page.getByRole("article", { name: "Ana's simulated phone" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("article", { name: "Ben's simulated phone" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Send as Ana" }).first(),
+  ).toBeDisabled();
+  await page.screenshot({
+    path: "../local/simulator-preview.png",
+    fullPage: true,
+  });
+  await page.getByRole("button", { name: /Ana.*15551230001/ }).click();
+  await expect(
+    page.getByRole("article", { name: "Ben's simulated phone" }),
+  ).toHaveCount(0);
+});
+
+test("portal remains usable at a mobile viewport", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/portal");
+  await expect(
+    page.getByRole("heading", { name: "Emulator Business", level: 1 }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("1000000000000101", { exact: true }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  await page.screenshot({
+    path: "../local/portal-mobile-preview.png",
+    fullPage: true,
+  });
+});
+
+test("portal sends approved templates with positional parameters", async ({
+  page,
+}) => {
+  const template: Template = {
+    waba_id: "1000000000000101",
+    id: "2000000000000001",
+    name: "hello_world",
+    language: "en_US",
+    category: "UTILITY",
+    status: "APPROVED",
+    rejected_reason: null,
+    components: [
+      { type: "BODY", text: "Hello {{1}}", example: { body_text: [["Ana"]] } },
+    ],
+  };
+  await useSnapshot(page, {
+    ...snapshot,
+    data: { ...snapshot.data, templates: { [template.id]: template } },
+  });
+  let submitted = false;
+  await page.route("**/v26.0/1000000000000201/messages", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers().authorization).toBe(
+      "Bearer EMULATOR_TOKEN",
+    );
+    expect(route.request().postDataJSON()).toEqual({
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to: "15551230001",
+      type: "template",
+      template: {
+        name: "hello_world",
+        language: { code: "en_US" },
+        components: [
+          { type: "body", parameters: [{ type: "text", text: "<Ana>" }] },
+        ],
+      },
+    });
+    submitted = true;
+    await route.fulfill({
+      status: 200,
+      json: {
+        messaging_product: "whatsapp",
+        contacts: [{ input: "15551230001", wa_id: "15551230001" }],
+        messages: [{ id: "wamid.example" }],
+      },
+    });
+  });
+  await page.goto("/portal/wabas/1000000000000101/templates");
+  await page.getByText("Send an approved template", { exact: true }).click();
+  await page.getByLabel("Body variable 1", { exact: true }).fill("<Ana>");
+  await expect(page.getByLabel("Template send preview")).toContainText(
+    "Hello <Ana>",
+  );
+  await page
+    .getByRole("button", { name: "Send template message", exact: true })
+    .click();
+  await expect(
+    page.getByText(
+      "Action completed. Watch the live status, simulator, and webhook journal for the result.",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  expect(submitted).toBe(true);
+});
+
+const uploaded: Media = {
+  id: "media.palomar.1",
+  phone_number_id: "1000000000000201",
+  filename: "sample.txt",
+  mime_type: "text/plain",
+  sha256: "a".repeat(64),
+  file_size: 10,
+  created_at: "1700000000",
+};
+
+test("portal sends uploaded media IDs with captions and document filenames", async ({
+  page,
+}) => {
+  await useSnapshot(page, {
+    ...snapshot,
+    data: { ...snapshot.data, media: { [uploaded.id]: uploaded } },
+  });
+  let submitted = false;
+  await page.route("**/v26.0/1000000000000201/messages", async (route) => {
+    expect(route.request().headers().authorization).toBe(
+      "Bearer EMULATOR_TOKEN",
+    );
+    expect(route.request().postDataJSON()).toEqual({
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to: "15551230001",
+      type: "document",
+      document: {
+        id: uploaded.id,
+        caption: "<caption>",
+        filename: "renamed.txt",
+      },
+    });
+    submitted = true;
+    await route.fulfill({
+      status: 200,
+      json: { messages: [{ id: "wamid.media" }] },
+    });
+  });
+  await page.goto("/portal/wabas/1000000000000101/media");
+  await page.getByText("Send uploaded media", { exact: true }).click();
+  await page
+    .getByRole("combobox", { name: "Uploaded media", exact: true })
+    .selectOption(uploaded.id);
+  await page.getByLabel("Media caption", { exact: true }).fill("<caption>");
+  await page
+    .getByLabel("Document filename (optional)", { exact: true })
+    .fill("renamed.txt");
+  await page
+    .getByRole("button", { name: "Send media message", exact: true })
+    .click();
+  await expect(
+    page.getByText(
+      "Media message accepted. Watch delivery in the simulator and webhook journal.",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  expect(submitted).toBe(true);
+});
+
+test("simulator loads one attachment on demand and closes its preview", async ({
+  page,
+}) => {
+  const attachment = {
+    id: uploaded.id,
+    kind: "document" as const,
+    filename: uploaded.filename,
+    mime_type: uploaded.mime_type,
+    sha256: uploaded.sha256,
+    file_size: uploaded.file_size,
+  };
+  const message: Message = {
+    id: "wamid.media.1",
+    phone_number_id: uploaded.phone_number_id,
+    wa_id: "15551230001",
+    direction: "outbound",
+    body: "<caption>",
+    media: attachment,
+    status: "delivered",
+    timestamp: "1700000000",
+    error: null,
+    callback_data: null,
+    reply_to: null,
+  };
+  await useSnapshot(page, {
+    ...snapshot,
+    data: {
+      ...snapshot.data,
+      media: { [uploaded.id]: uploaded },
+      messages: [message, { ...message, id: "wamid.media.2" }],
+    },
+  });
+  let requests = 0;
+  await page.route("**/v26.0/media.palomar.1", async (route) => {
+    requests++;
+    expect(route.request().headers().authorization).toBe(
+      "Bearer EMULATOR_TOKEN",
+    );
+    await route.fulfill({
+      status: 200,
+      json: {
+        url: "https://configured.example/_media/media.palomar.1?expires=123&signature=abc",
+      },
+    });
+  });
+  await page.route(/\/_media\/media\.palomar\.1\?/, async (route) => {
+    requests++;
+    expect(new URL(route.request().url()).origin).toBe("http://palomar.test");
+    expect(route.request().headers().authorization).toBe(
+      "Bearer EMULATOR_TOKEN",
+    );
+    expect(route.request().url()).not.toContain("EMULATOR_TOKEN");
+    await route.fulfill({
+      status: 200,
+      contentType: "text/plain",
+      body: "file bytes",
+    });
+  });
+  await page.goto("/simulator");
+  await expect(
+    page.getByRole("button", { name: "Load document download", exact: true }),
+  ).toHaveCount(2);
+  expect(requests).toBe(0);
+  await page
+    .getByRole("button", { name: "Load document download", exact: true })
+    .first()
+    .click();
+  const download = page.getByRole("link", {
+    name: "Download sample.txt",
+    exact: true,
+  });
+  await expect(download).toBeVisible();
+  expect(requests).toBe(2);
+  const first = await download.getAttribute("href");
+  expect(first).toMatch(/^blob:/);
+  await page
+    .getByRole("button", { name: "Load document download", exact: true })
+    .click();
+  await expect.poll(() => requests).toBe(4);
+  await expect(download).toBeVisible();
+  await expect(download).toHaveCount(1);
+  await expect(download).not.toHaveAttribute("href", first!);
+  await page
+    .getByRole("button", { name: "Close attachment preview", exact: true })
+    .click();
+  await expect(download).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Load document download", exact: true }),
+  ).toHaveCount(2);
+});
+
+test("creates a simulated user with normalized server fields", async ({
+  page,
+}) => {
+  await useSnapshot(page, snapshot);
+  await page.route("**/_emulator/sessions", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postDataJSON()).toEqual({
+      wa_id: "+15551230003",
+      name: "Carla",
+    });
+    await route.fulfill({
+      status: 200,
+      json: { data: { wa_id: "15551230003", name: "Carla", online: true } },
+    });
+  });
+  await page.goto("/simulator");
+  await page.locator(".simulator-settings > summary").click();
+  await page.getByLabel("New user number").fill("+15551230003");
+  await page.getByLabel("Display name", { exact: true }).fill("Carla");
+  await page.getByRole("button", { name: "Create user", exact: true }).click();
+  await expect(
+    page.getByRole("status").filter({ hasText: "User created." }),
+  ).toBeVisible();
+});
+
+test("updates runtime settings and adds a scoped failure rule", async ({
+  page,
+}) => {
+  await useSnapshot(page, snapshot);
+  await page.route("**/_emulator/settings", async (route) => {
+    expect(route.request().method()).toBe("PUT");
+    expect(route.request().postDataJSON()).toEqual({ enforce_window: true });
+    await route.fulfill({
+      status: 200,
+      json: { data: { ...snapshot.settings, enforce_window: true } },
+    });
+  });
+  await page.route("**/_emulator/faults", async (route) => {
+    expect(route.request().postDataJSON()).toEqual({
+      recipient: "15551230001",
+      waba_id: "1000000000000101",
+      message_type: "text",
+      mode: "async",
+      code: 131026,
+      count: 1,
+    });
+    await route.fulfill({ status: 200, json: { data: {} } });
+  });
+  await page.goto("/portal/settings");
+  await page.getByLabel("Enforce 24-hour service window").check();
+  await page.getByRole("button", { name: "Save runtime settings" }).click();
+  await expect(
+    page.getByText("Settings saved.", { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Faults", exact: true }).click();
+  const fault = page.locator("section").filter({
+    has: page.getByRole("heading", { name: "Fault injection", exact: true }),
+  });
+  await fault
+    .getByLabel("Recipient (optional)", { exact: true })
+    .fill("15551230001");
+  await fault.getByRole("button", { name: "Add fault rule" }).click();
+});
+
+test("sends a location from a simulated user", async ({ page }) => {
+  await useSnapshot(page, snapshot);
+  await page.route(
+    "**/_emulator/sessions/15551230001/messages",
+    async (route) => {
+      expect(route.request().postDataJSON()).toEqual({
+        type: "location",
+        location: { latitude: 19.4326, longitude: -99.1332, name: "Centro" },
+        phone_number_id: "1000000000000201",
+      });
+      await route.fulfill({ status: 200, json: { data: {} } });
+    },
+  );
+  await page.goto("/simulator");
+  const phone = page.getByRole("article", { name: "Ana's simulated phone" });
+  await phone.getByText("Send a location or contact", { exact: true }).click();
+  await phone.getByLabel("Latitude", { exact: true }).fill("19.4326");
+  await phone.getByLabel("Longitude", { exact: true }).fill("-99.1332");
+  await phone
+    .getByLabel("Location name (optional)", { exact: true })
+    .fill("Centro");
+  await phone
+    .getByRole("button", { name: "Send location", exact: true })
+    .click();
+});
+
+test("selects a delivered interactive button and emits reply context", async ({
+  page,
+}) => {
+  const state: Snapshot = {
+    ...snapshot,
+    data: {
+      ...snapshot.data,
+      messages: [
+        {
+          id: "wamid.interactive",
+          phone_number_id: "1000000000000201",
+          wa_id: "15551230001",
+          direction: "outbound",
+          body: "Choose a language",
+          status: "delivered",
+          timestamp: "1700000000",
+          error: null,
+          callback_data: null,
+          reply_to: null,
+          rich: {
+            type: "interactive",
+            data: {
+              type: "button",
+              body: { text: "Choose a language" },
+              action: {
+                buttons: [
+                  { type: "reply", reply: { id: "es", title: "Español" } },
+                ],
+              },
+            },
+          },
+        },
+      ],
+    },
+  };
+  await useSnapshot(page, state);
+  await page.route(
+    "**/_emulator/sessions/15551230001/messages",
+    async (route) => {
+      expect(route.request().postDataJSON()).toEqual({
+        type: "interactive",
+        context: { message_id: "wamid.interactive" },
+        phone_number_id: "1000000000000201",
+        interactive: {
+          type: "button_reply",
+          button_reply: { id: "es", title: "Español" },
+        },
+      });
+      await route.fulfill({ status: 200, json: { data: {} } });
+    },
+  );
+  await page.goto("/simulator");
+  await page
+    .getByRole("article", { name: "Ana's simulated phone" })
+    .getByRole("button", { name: "Español", exact: true })
+    .click();
+});
+
+test("quotes a delivered message in a simulator text reply", async ({
+  page,
+}) => {
+  const message: Message = {
+    id: "wamid.quoted",
+    phone_number_id: "1000000000000201",
+    wa_id: "15551230001",
+    direction: "outbound",
+    body: "Which language?",
+    status: "delivered",
+    timestamp: "1700000000",
+    error: null,
+    callback_data: null,
+    reply_to: null,
+  };
+  await useSnapshot(page, {
+    ...snapshot,
+    data: { ...snapshot.data, messages: [message] },
+  });
+  await page.route(
+    "**/_emulator/sessions/15551230001/messages",
+    async (route) => {
+      expect(route.request().postDataJSON()).toEqual({
+        phone_number_id: "1000000000000201",
+        type: "text",
+        text: { body: "Español" },
+        context: { message_id: message.id },
+      });
+      await route.fulfill({ status: 200, json: { data: {} } });
+    },
+  );
+  await page.goto("/simulator");
+  const phone = page.getByRole("article", { name: "Ana's simulated phone" });
+  await phone.locator('summary[aria-label^="Message actions:"]').click();
+  await phone
+    .getByRole("button", {
+      name: `Reply to business message: ${message.body.slice(0, 60)}`,
+      exact: true,
+    })
+    .click();
+  await expect(
+    phone.getByRole("status").filter({ hasText: "Replying to" }),
+  ).toContainText("Which language?");
+  await phone
+    .getByRole("textbox", { name: "Message from Ana", exact: true })
+    .fill("Español");
+  await phone.getByRole("button", { name: "Send as Ana", exact: true }).click();
+  await expect(
+    phone.getByRole("button", { name: "Cancel reply", exact: true }),
+  ).toHaveCount(0);
+});
+
+test("removes a user reaction without adding a standalone chat bubble", async ({
+  page,
+}) => {
+  const message: Message = {
+    id: "wamid.target",
+    phone_number_id: "1000000000000201",
+    wa_id: "15551230001",
+    direction: "outbound",
+    body: "Received",
+    status: "delivered",
+    timestamp: "1700000000",
+    error: null,
+    callback_data: null,
+    reply_to: null,
+  };
+  const reaction: Message = {
+    ...message,
+    id: "wamid.reaction",
+    body: "👍",
+    direction: "inbound",
+    rich: { type: "reaction", data: { message_id: message.id, emoji: "👍" } },
+  };
+  await useSnapshot(page, {
+    ...snapshot,
+    data: { ...snapshot.data, messages: [message, reaction] },
+  });
+  await page.route(
+    "**/_emulator/sessions/15551230001/messages",
+    async (route) => {
+      expect(route.request().postDataJSON()).toEqual({
+        phone_number_id: "1000000000000201",
+        type: "reaction",
+        reaction: { message_id: message.id, emoji: "" },
+      });
+      await route.fulfill({ status: 200, json: { data: {} } });
+    },
+  );
+  await page.goto("/simulator");
+  const phone = page.getByRole("article", { name: "Ana's simulated phone" });
+  await expect(
+    phone.getByLabel("User reaction 👍", { exact: true }),
+  ).toBeVisible();
+  await expect(phone.locator(".message-bubble")).toHaveCount(1);
+  await phone.locator('summary[aria-label^="Message actions:"]').click();
+  await phone
+    .getByLabel(`Reaction for ${message.body.slice(0, 60)}`, { exact: true })
+    .selectOption("");
+});
+
+test("switches WABAs without leaking template lists and retains account drafts", async ({
+  page,
+}) => {
+  const other = "2000000000000001";
+  const template: Template = {
+    id: "2000000000000010",
+    waba_id: snapshot.data.waba_id,
+    name: "alpha_only",
+    language: "en_US",
+    category: "UTILITY",
+    status: "APPROVED",
+    rejected_reason: null,
+    components: [{ type: "BODY", text: "Alpha body" }],
+  };
+  const state: Snapshot = {
+    ...snapshot,
+    data: {
+      ...snapshot.data,
+      wabas: {
+        ...snapshot.data.wabas,
+        [other]: {
+          id: other,
+          business_id: "1000000000000000",
+          name: "Beta",
+          catalog_id: null,
+        },
+      },
+      templates: {
+        [template.id]: template,
+        "2000000000000011": {
+          ...template,
+          id: "2000000000000011",
+          waba_id: other,
+          name: "beta_only",
+          components: [{ type: "BODY", text: "Beta body" }],
+        },
+      },
+    },
+  };
+  await useSnapshot(page, state);
+  await page.goto(`/portal/wabas/${snapshot.data.waba_id}/templates`);
+  await page
+    .locator("summary")
+    .filter({ hasText: "Create a template" })
+    .click();
+  const form = page
+    .locator("details")
+    .filter({ has: page.locator("summary", { hasText: "Create a template" }) });
+  await form.getByLabel("Template name", { exact: true }).fill("draft_alpha");
+  await page.getByLabel("Active WABA", { exact: true }).selectOption(other);
+  await expect(
+    page.getByRole("heading", { name: /^beta_only\b/ }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: /^alpha_only\b/ }),
+  ).toHaveCount(0);
+  await page
+    .locator("summary")
+    .filter({ hasText: "Create a template" })
+    .click();
+  await expect(form.getByLabel("Template name", { exact: true })).toHaveValue(
+    "",
+  );
+  await page
+    .getByLabel("Active WABA", { exact: true })
+    .selectOption(snapshot.data.waba_id);
+  await page
+    .locator("summary")
+    .filter({ hasText: "Create a template" })
+    .click();
+  await expect(form.getByLabel("Template name", { exact: true })).toHaveValue(
+    "draft_alpha",
+  );
+  await page.goBack();
+  await expect(page.getByLabel("Active WABA", { exact: true })).toHaveValue(
+    other,
+  );
+});
+
+test("creates a WABA from a live event and renders an empty scoped account", async ({
+  page,
+}) => {
+  await useSnapshot(page, snapshot);
+  const waba = {
+    id: "2000000000000001",
+    business_id: "1000000000000000",
+    name: "Beta workspace",
+    catalog_id: null,
+  };
+  await page.route("**/_emulator/wabas", async (route) => {
+    expect(route.request().postDataJSON()).toEqual({
+      name: waba.name,
+      business_id: "1000000000000000",
+    });
+    await route.fulfill({ status: 200, json: { data: waba } });
+    await page.evaluate(
+      (waba) =>
+        window.dispatchEvent(
+          new CustomEvent("palomar:fixture-event", {
+            detail: JSON.stringify({ id: 2, type: "waba_changed", data: waba }),
+          }),
+        ),
+      waba,
+    );
+  });
+  await page.goto("/portal/accounts");
+  await page.getByLabel("New WABA name", { exact: true }).fill(waba.name);
+  await page.getByRole("button", { name: "Create WABA", exact: true }).click();
+  await expect(page.getByText("WABA created.", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: waba.name, exact: true }).last().click();
+  await expect(
+    page.getByRole("heading", { name: waba.name, level: 1 }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(
+      "No messages yet. Send a test message or reply in the simulator.",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await page.screenshot({
+    path: "../local/multi-waba-overview.png",
+    fullPage: true,
+  });
+});
+
+test("an unknown WABA URL does not fall back to the default account", async ({
+  page,
+}) => {
+  await useSnapshot(page, snapshot);
+  await page.goto("/portal/wabas/2000000000000099/templates");
+  await expect(
+    page.getByRole("heading", { name: "Account unavailable", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Create template", exact: true }),
+  ).toHaveCount(0);
+});
+
+test("a simulated user keeps separate drafts and sends to numbers in two WABAs", async ({
+  page,
+}) => {
+  const waba = "2000000000000001";
+  const phone = "2000000000000002";
+  const original = "1000000000000201";
+  const state: Snapshot = {
+    ...snapshot,
+    data: {
+      ...snapshot.data,
+      wabas: {
+        ...snapshot.data.wabas,
+        [waba]: {
+          id: waba,
+          business_id: "1000000000000000",
+          name: "Beta",
+          catalog_id: null,
+        },
+      },
+      phone_numbers: {
+        ...snapshot.data.phone_numbers,
+        [phone]: {
+          id: phone,
+          waba_id: waba,
+          verified_name: "Beta Number",
+          display_phone_number: "+15550100002",
+        },
+      },
+      phone_settings: {
+        ...snapshot.data.phone_settings,
+        [phone]: snapshot.data.phone_settings[original]!,
+      },
+    },
+  };
+  await useSnapshot(page, state);
+  const sent: string[] = [];
+  await page.route(
+    "**/_emulator/sessions/15551230001/messages",
+    async (route) => {
+      sent.push(route.request().postDataJSON().phone_number_id);
+      await route.fulfill({ status: 200, json: { data: {} } });
+    },
+  );
+  await page.goto("/simulator");
+  const composer = page.getByLabel("Message from Ana", { exact: true });
+  const select = page.getByLabel("Business number for Ana", { exact: true });
+  await composer.fill("Draft for original");
+  await select.selectOption(phone);
+  await expect(composer).toHaveValue("");
+  await composer.fill("Draft for beta");
+  await select.selectOption(original);
+  await expect(composer).toHaveValue("Draft for original");
+  await page.getByRole("button", { name: "Send as Ana", exact: true }).click();
+  await expect(composer).toHaveValue("");
+  await select.selectOption(phone);
+  await expect(composer).toHaveValue("Draft for beta");
+  await page.getByRole("button", { name: "Send as Ana", exact: true }).click();
+  await expect(composer).toHaveValue("");
+  expect(sent).toEqual([original, phone]);
+  await select.focus();
+  await page.keyboard.press("Tab");
+  await expect(
+    page.getByRole("button", { name: "Open chats for Ana", exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(composer).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+});
+
+test("creates a business and provisions a WABA with that explicit owner", async ({
+  page,
+}) => {
+  await useSnapshot(page, snapshot);
+  const business = { id: "2000000000000100", name: "Second business" };
+  const waba = {
+    id: "2000000000000101",
+    business_id: business.id,
+    name: "Second WABA",
+    catalog_id: null,
+  };
+  await page.route("**/_emulator/businesses", async (route) => {
+    expect(route.request().postDataJSON()).toEqual({ name: business.name });
+    await route.fulfill({ status: 200, json: { data: business } });
+    await page.evaluate(
+      (business) =>
+        window.dispatchEvent(
+          new CustomEvent("palomar:fixture-event", {
+            detail: JSON.stringify({
+              id: 2,
+              type: "business_changed",
+              data: business,
+            }),
+          }),
+        ),
+      business,
+    );
+  });
+  await page.route("**/_emulator/wabas", async (route) => {
+    expect(route.request().postDataJSON()).toEqual({
+      name: waba.name,
+      business_id: business.id,
+    });
+    await route.fulfill({ status: 200, json: { data: waba } });
+    await page.evaluate(
+      (waba) =>
+        window.dispatchEvent(
+          new CustomEvent("palomar:fixture-event", {
+            detail: JSON.stringify({ id: 3, type: "waba_changed", data: waba }),
+          }),
+        ),
+      waba,
+    );
+  });
+  await page.goto("/portal/accounts");
+  await page
+    .getByLabel("New business name", { exact: true })
+    .fill(business.name);
+  await page
+    .getByRole("button", { name: "Create business", exact: true })
+    .click();
+  await expect(
+    page.getByText("Business created.", { exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole("combobox", { name: "Owning business", exact: true })
+    .selectOption(business.id);
+  await page.getByLabel("New WABA name", { exact: true }).fill(waba.name);
+  await page.getByRole("button", { name: "Create WABA", exact: true }).click();
+  await expect(page.getByText("WABA created.", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: waba.name, exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: waba.name, level: 1 }),
+  ).toBeVisible();
+  await expect(page.locator(".account-context")).toContainText(business.name);
+});
+
+test("a deleted selected business must be replaced explicitly before WABA creation", async ({
+  page,
+}) => {
+  const business = { id: "2000000000000100", name: "Temporary business" };
+  await useSnapshot(page, {
+    ...snapshot,
+    data: {
+      ...snapshot.data,
+      businesses: { ...snapshot.data.businesses, [business.id]: business },
+    },
+  });
+  await page.goto("/portal/accounts");
+  await page
+    .getByRole("combobox", { name: "Owning business", exact: true })
+    .selectOption(business.id);
+  await page.evaluate(
+    (id) =>
+      window.dispatchEvent(
+        new CustomEvent("palomar:fixture-event", {
+          detail: JSON.stringify({ id: 2, type: "business_deleted", data: id }),
+        }),
+      ),
+    business.id,
+  );
+  await expect(
+    page.getByRole("combobox", { name: "Owning business", exact: true }),
+  ).toHaveValue("");
+  await expect(
+    page.getByRole("button", { name: "Create WABA", exact: true }),
+  ).toBeDisabled();
+  await page
+    .getByRole("combobox", { name: "Owning business", exact: true })
+    .selectOption("1000000000000000");
+  await expect(
+    page.getByRole("button", { name: "Create WABA", exact: true }),
+  ).toBeEnabled();
+});
+
+test("issues a scoped credential once and revokes it from instance settings", async ({
+  page,
+}) => {
+  await useSnapshot(page, snapshot);
+  const data = {
+    id: "2000000000000900",
+    name: "SDK client",
+    waba_id: snapshot.data.waba_id,
+    access: "read_only",
+  };
+  const token = "palomar_scoped_" + "a".repeat(64);
+  let active = false;
+  await page.route("**/_emulator/credentials", async (route) => {
+    if (route.request().method() === "POST") {
+      expect(route.request().postDataJSON()).toEqual({
+        name: data.name,
+        waba_id: data.waba_id,
+        access: "read_only",
+      });
+      active = true;
+      await route.fulfill({ status: 200, json: { data, access_token: token } });
+    } else
+      await route.fulfill({
+        status: 200,
+        json: { data: active ? [data] : [] },
+      });
+  });
+  await page.route(`**/_emulator/credentials/${data.id}`, async (route) => {
+    expect(route.request().method()).toBe("DELETE");
+    active = false;
+    await route.fulfill({ status: 200, json: { success: true } });
+  });
+  await page.goto("/portal/settings");
+  await page.getByLabel("Credential name", { exact: true }).fill(data.name);
+  await page
+    .getByRole("combobox", { name: "Credential WABA", exact: true })
+    .selectOption(data.waba_id);
+  await page
+    .getByRole("button", { name: "Issue scoped token", exact: true })
+    .click();
+  await expect(
+    page.getByLabel("New scoped token", { exact: true }),
+  ).toHaveValue(token);
+  await page
+    .getByRole("button", { name: "Dismiss token", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Refresh credentials", exact: true })
+    .click();
+  await expect(
+    page.getByLabel("New scoped token", { exact: true }),
+  ).toHaveCount(0);
+  await page
+    .getByRole("button", { name: `Revoke ${data.name}`, exact: true })
+    .click();
+  await expect(
+    page.getByText("Credential revoked.", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: `Revoke ${data.name}`, exact: true }),
+  ).toHaveCount(0);
+});
+
+test("portal sections form a persistent left sidebar on desktop", async ({
+  page,
+}) => {
+  await page.goto("/portal");
+  const nav = page.getByRole("navigation", { name: "Portal sections" });
+  await expect(nav).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Menu", exact: true }),
+  ).toBeHidden();
+  const bounds = await nav.boundingBox();
+  const content = await page.getByRole("main").boundingBox();
+  expect(bounds).not.toBeNull();
+  expect(content).not.toBeNull();
+  expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(content!.x);
+  await nav.getByRole("link", { name: "Templates", exact: true }).click();
+  await expect(
+    nav.getByRole("link", { name: "Templates", exact: true }),
+  ).toHaveAttribute("aria-current", "page");
+  await expect(page.getByLabel("Active WABA", { exact: true })).toHaveValue(
+    snapshot.data.waba_id,
+  );
+  await page.screenshot({
+    path: "../local/sidebar-preview.png",
+    fullPage: true,
+  });
+});
+
+test("mobile navigation expands, supports Escape, and closes after selecting a page", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/portal");
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  const nav = page.getByRole("navigation", { name: "Portal sections" });
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+  await expect(nav).toBeHidden();
+  await menu.click();
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await expect(nav).toBeVisible();
+  await page.screenshot({
+    path: "../local/sidebar-mobile-preview.png",
+    fullPage: true,
+  });
+  await nav.getByRole("link", { name: "Overview", exact: true }).focus();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeFocused();
+  await expect(nav).toBeHidden();
+  await menu.click();
+  await nav.getByRole("link", { name: "Webhooks", exact: true }).click();
+  await expect(page).toHaveURL(
+    new RegExp(`/portal/wabas/${snapshot.data.waba_id}/webhooks$`),
+  );
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+  await expect(nav).toBeHidden();
+  await expect(page.getByRole("main")).toBeFocused();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+});
+
+test("WhatsApp-style chat list switches businesses without mixing user drafts", async ({
+  page,
+}) => {
+  const id = "2000000000000002";
+  const state: Snapshot = {
+    ...snapshot,
+    data: {
+      ...snapshot.data,
+      phone_numbers: {
+        ...snapshot.data.phone_numbers,
+        [id]: {
+          id,
+          waba_id: snapshot.data.waba_id,
+          verified_name: "North Shop",
+          display_phone_number: "+15550100002",
+        },
+      },
+    },
+  };
+  await useSnapshot(page, state);
+  await page.goto("/simulator");
+  const phone = page.getByRole("article", { name: "Ana's simulated phone" });
+  const composer = phone.getByLabel("Message from Ana", { exact: true });
+  await composer.fill("Draft for original business");
+  await phone
+    .getByRole("button", { name: "Open chats for Ana", exact: true })
+    .click();
+  await expect(
+    phone.getByRole("heading", { name: "Chats", exact: true }),
+  ).toBeVisible();
+  await phone.getByRole("button", { name: /North Shop/ }).click();
+  await expect(phone.locator(".chat-header h2")).toHaveText("North Shop");
+  await expect(composer).toHaveValue("");
+  await phone
+    .getByRole("button", { name: "Open chats for Ana", exact: true })
+    .click();
+  await phone
+    .locator(".whatsapp-chat-row")
+    .filter({ has: page.getByText("Emulator Business", { exact: true }) })
+    .click();
+  await expect(composer).toHaveValue("Draft for original business");
+  await phone
+    .getByRole("button", { name: "Attach media as Ana", exact: true })
+    .click();
+  await expect(
+    phone.getByRole("combobox", { name: "Inbound attachment", exact: true }),
+  ).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  await page.screenshot({
+    path: "../local/whatsapp-simulator-preview.png",
+    fullPage: true,
+  });
+});
+
+test("text sender uses the chosen owned number and retains its credential on navigation", async ({
+  page,
+}) => {
+  const second = {
+    ...snapshot.data.phone_numbers["1000000000000201"]!,
+    id: "2000000000000999",
+    display_phone_number: "+15550100999",
+  };
+  await useSnapshot(page, {
+    ...snapshot,
+    data: {
+      ...snapshot.data,
+      phone_numbers: { ...snapshot.data.phone_numbers, [second.id]: second },
+    },
+  });
+  let submitted = false;
+  await page.route(`**/v26.0/${second.id}/messages`, async (route) => {
+    expect(route.request().headers().authorization).toBe(
+      "Bearer local-custom-token",
+    );
+    expect(route.request().postDataJSON().text.body).toBe("Selected sender");
+    submitted = true;
+    await route.fulfill({
+      status: 200,
+      json: { messages: [{ id: "wamid.selected" }] },
+    });
+  });
+  await page.goto("/portal");
+  await page.getByRole("link", { name: "Send messages", exact: true }).click();
+  const panel = page.locator("section").filter({
+    has: page.getByRole("heading", {
+      name: "Send a text message",
+      exact: true,
+    }),
+  });
+  await panel
+    .getByLabel("Access token", { exact: true })
+    .fill("local-custom-token");
+  await page.getByRole("link", { name: "Overview", exact: true }).click();
+  await page.getByRole("link", { name: "Send messages", exact: true }).click();
+  await expect(panel.getByLabel("Access token", { exact: true })).toHaveValue(
+    "local-custom-token",
+  );
+  await panel
+    .getByLabel("Text sending business number")
+    .selectOption(second.id);
+  await panel.getByLabel("Message", { exact: true }).fill("Selected sender");
+  await panel
+    .getByRole("button", { name: "Send as business", exact: true })
+    .click();
+  await expect.poll(() => submitted).toBe(true);
+});
+
+test("composer supports Enter, Shift+Enter and composition without accidental sends", async ({
+  page,
+}) => {
+  await useSnapshot(page, snapshot);
+  let sent = 0;
+  await page.route(
+    "**/_emulator/sessions/15551230001/messages",
+    async (route) => {
+      sent += 1;
+      await route.fulfill({
+        status: 200,
+        json: { data: { id: "wamid.keyboard" } },
+      });
+    },
+  );
+  await page.goto("/simulator");
+  const input = page.getByLabel("Message from Ana", { exact: true });
+  await input.fill("First line");
+  await input.press("Shift+Enter");
+  await expect(input).toHaveValue("First line\n");
+  await input.dispatchEvent("keydown", {
+    key: "Enter",
+    code: "Enter",
+    isComposing: true,
+    bubbles: true,
+  });
+  expect(sent).toBe(0);
+  await input.press("Enter");
+  await expect.poll(() => sent).toBe(1);
+  await expect(input).toHaveValue("");
+});
+
+test("user deletion names the target and cancellation makes no request", async ({
+  page,
+}) => {
+  await useSnapshot(page, snapshot);
+  let deletes = 0;
+  await page.route("**/_emulator/sessions/15551230001", async (route) => {
+    deletes += 1;
+    await route.fulfill({ status: 200, json: { success: true } });
+  });
+  await page.goto("/simulator");
+  await page.locator(".simulator-settings > summary").click();
+  await page
+    .getByRole("combobox", { name: "Existing user", exact: true })
+    .selectOption("15551230001");
+  await page.getByRole("button", { name: "Delete user", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Ana");
+  await expect(dialog).toContainText("history");
+  await dialog.getByRole("button", { name: "Keep user", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(deletes).toBe(0);
+});
+
+test("focused chat announces new business messages without announcing snapshot history", async ({
+  page,
+}) => {
+  await useSnapshot(page, snapshot);
+  await page.goto("/simulator");
+  await page.getByRole("button", { name: /Ana.*15551230001/ }).click();
+  const phone = page.getByRole("article", { name: "Ana's simulated phone" });
+  const live = phone.locator('p[aria-live="polite"]');
+  const historical: Message = {
+    id: "wamid.history",
+    waba_id: "1000000000000101",
+    phone_number_id: "1000000000000201",
+    wa_id: "15551230001",
+    direction: "outbound",
+    body: "Historical message",
+    status: "delivered",
+    timestamp: "1700000000",
+    error: null,
+    callback_data: null,
+    reply_to: null,
+  };
+  await page.evaluate(
+    ({ state, message }) =>
+      window.dispatchEvent(
+        new CustomEvent("palomar:fixture-event", {
+          detail: JSON.stringify({
+            id: 2,
+            type: "snapshot",
+            data: {
+              state: { ...state, data: { ...state.data, messages: [message] } },
+              missed_events: 0,
+            },
+          }),
+        }),
+      ),
+    { state: snapshot, message: historical },
+  );
+  await expect(
+    phone.getByText("Historical message", { exact: true }),
+  ).toBeVisible();
+  await expect(live).toHaveText("");
+  await page.evaluate(
+    (message) =>
+      window.dispatchEvent(
+        new CustomEvent("palomar:fixture-event", {
+          detail: JSON.stringify({
+            id: 3,
+            type: "message_changed",
+            data: { ...message, id: "wamid.live", body: "New business reply" },
+          }),
+        }),
+      ),
+    historical,
+  );
+  await expect(live).toContainText("New business reply");
+  await page.getByRole("button", { name: /All users/ }).click();
+  await expect(live).toHaveText("");
+});
+
+test("settings have associated compact checkboxes and usable narrow form controls", async ({
+  page,
+}) => {
+  await useSnapshot(page, snapshot);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/portal/settings");
+  const checkbox = page.getByRole("checkbox", {
+    name: "Enforce 24-hour service window",
+    exact: true,
+  });
+  await expect(checkbox).not.toBeChecked();
+  await page
+    .getByText("Enforce 24-hour service window", { exact: true })
+    .click();
+  await expect(checkbox).toBeChecked();
+  const box = await checkbox.boundingBox();
+  expect(box?.width).toBeLessThanOrEqual(20);
+  const save = await page
+    .getByRole("button", { name: "Save runtime settings", exact: true })
+    .boundingBox();
+  expect(save?.height).toBeGreaterThanOrEqual(32);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+});
+
+test("webhook fields save subscriptions and versions independently of callback verification", async ({
+  page,
+}) => {
+  await useSnapshot(page, snapshot);
+  let saved = false;
+  await page.route("**/_emulator/webhook-fields", async (route) => {
+    if (route.request().method() === "GET") {
+      await route.fallback();
+      return;
+    }
+    const body = route.request().postDataJSON();
+    expect(body.fields).toContain("message_template_status_update");
+    expect(body.versions.message_template_status_update).toBe("v26.0");
+    saved = true;
+    await route.fulfill({ status: 200, json: { success: true } });
+    await page.evaluate(
+      (body) =>
+        window.dispatchEvent(
+          new CustomEvent("palomar:fixture-event", {
+            detail: JSON.stringify({
+              id: 2,
+              type: "subscriptions_changed",
+              data: {
+                ...body.base,
+                fields: body.fields,
+                versions: body.versions,
+              },
+            }),
+          }),
+        ),
+      { ...body, base: snapshot.data.subscriptions },
+    );
+  });
+  await page.goto("/portal/wabas/1000000000000101/webhooks");
+  await page
+    .getByRole("checkbox", {
+      name: "Subscribe to message_template_status_update",
+      exact: true,
+    })
+    .check();
+  await page
+    .getByRole("combobox", {
+      name: "Version for message_template_status_update",
+      exact: true,
+    })
+    .selectOption("v26.0");
+  await page
+    .getByRole("button", { name: "Save field settings", exact: true })
+    .click();
+  await expect.poll(() => saved).toBe(true);
+  await expect(
+    page.getByText("App-wide webhook field settings saved.", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Test account_alerts", exact: true }),
+  ).toBeDisabled();
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  await page.screenshot({
+    path: "../local/webhook-fields-mobile-preview.png",
+    fullPage: true,
+  });
+});
+
+test("webhook test previews do not send and synthetic delivery appears in the journal", async ({
+  page,
+}) => {
+  await useSnapshot(page, snapshot);
+  let sent = 0;
+  await page.route("**/_emulator/webhook-tests/preview", async (route) => {
+    expect(route.request().postDataJSON().waba_id).toBe("1000000000000101");
+    await route.fulfill({
+      status: 200,
+      json: {
+        body: '{"object":"whatsapp_business_account"}',
+        endpoint: "http://receiver.test/callback",
+        subscribed: false,
+      },
+    });
+  });
+  await page.route("**/_emulator/webhook-tests", async (route) => {
+    const body = route.request().postDataJSON();
+    expect(body).toMatchObject({
+      field: "messages",
+      version: "v26.0",
+      scenario: "received",
+      phone_number_id: "1000000000000201",
+    });
+    sent += 1;
+    await route.fulfill({ status: 200, json: { data: "webhook.test.1" } });
+    const hook: Webhook = {
+      id: "webhook.test.1",
+      waba_id: "1000000000000101",
+      timestamp: "1700000000",
+      status: "delivered",
+      endpoint: "http://receiver.test/callback",
+      attempts: [],
+      total_attempts: 1,
+      headers: { "X-Hub-Signature-256": `sha256=${"0".repeat(64)}` },
+      body: '{"object":"whatsapp_business_account"}',
+      test: {
+        field: body.field,
+        version: body.version,
+        scenario: body.scenario,
+      },
+    };
+    await page.evaluate(
+      (hook) =>
+        window.dispatchEvent(
+          new CustomEvent("palomar:fixture-event", {
+            detail: JSON.stringify({
+              id: 2,
+              type: "webhook_recorded",
+              data: hook,
+            }),
+          }),
+        ),
+      hook,
+    );
+  });
+  await page.goto("/portal/wabas/1000000000000101/webhooks");
+  await page
+    .getByRole("button", { name: "Test messages", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog", {
+    name: "Test messages",
+    exact: true,
+  });
+  await expect(dialog.getByLabel("Test payload preview")).toContainText(
+    "whatsapp_business_account",
+  );
+  expect(sent).toBe(0);
+  await expect(dialog).toContainText("Natural delivery is not subscribed");
+  await dialog
+    .getByRole("button", { name: "Send test event", exact: true })
+    .click();
+  await expect.poll(() => sent).toBe(1);
+  await dialog.getByRole("button", { name: "Close test", exact: true }).click();
+  await expect(
+    page.getByText("Synthetic test · messages · v26.0 · received", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await page.screenshot({
+    path: "../local/webhook-console-preview.png",
+    fullPage: true,
+  });
+});
+
+test("webhook tests require a verified callback and leave subscriptions unchanged", async ({
+  page,
+}) => {
+  await useSnapshot(page, snapshot);
+  await page.route("**/_emulator/webhook-tests/preview", async (route) =>
+    route.fulfill({
+      status: 200,
+      json: { body: "{}", endpoint: null, subscribed: false },
+    }),
+  );
+  await page.goto("/portal/wabas/1000000000000101/webhooks");
+  const subscribe = page.getByRole("checkbox", {
+    name: "Subscribe to messages",
+    exact: true,
+  });
+  const original = await subscribe.isChecked();
+  await page
+    .getByRole("button", { name: "Test messages", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("No verified callback configured");
+  await expect(
+    dialog.getByRole("button", { name: "Send test event", exact: true }),
+  ).toBeDisabled();
+  await dialog.getByRole("button", { name: "Close test", exact: true }).click();
+  expect(await subscribe.isChecked()).toBe(original);
+});

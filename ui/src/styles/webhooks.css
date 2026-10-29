@@ -1,0 +1,35 @@
+.quick-send,
+.webhook-panel {
+  margin-bottom: 28px;
+}
+
+.webhook-history {
+  max-height: 480px;
+  overflow: auto;
+}
+
+.webhook-history details {
+  border-top: 1px solid var(--border);
+  padding: 14px 0;
+}
+
+.webhook-history summary {
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+}
+
+.webhook-headers,
+.webhook-body {
+  font-size: 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #f7f8fa;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  max-height: 300px;
+  overflow: auto;
+}

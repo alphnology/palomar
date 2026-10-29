@@ -1,0 +1,107 @@
+@media (max-width: 1050px) {
+  .topbar {
+    gap: 24px;
+  }
+  .brand > span {
+    display: none;
+  }
+  .topbar nav {
+    gap: 18px;
+  }
+  .connection {
+    font-size: 10px;
+  }
+  .simulator-layout {
+    grid-template-columns: 210px 1fr;
+    gap: 20px;
+  }
+  .phones {
+    gap: 16px;
+  }
+  .phone {
+    width: 268px;
+  }
+  .metrics {
+    gap: 12px;
+  }
+  .metric {
+    padding: 18px;
+  }
+}
+
+@media (max-width: 740px) {
+  .topbar {
+    flex-wrap: wrap;
+    gap: 16px;
+    padding: 16px 5%;
+  }
+  .brand img {
+    width: 135px;
+    height: 36px;
+  }
+  .topbar nav {
+    order: 3;
+    width: 100%;
+    gap: 28px;
+    padding-top: 8px;
+  }
+  .topbar nav a[aria-current]:after {
+    bottom: -16px;
+  }
+  .connection {
+    font-size: 10px;
+  }
+  .section-title {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 20px;
+  }
+  main {
+    margin-top: 32px;
+  }
+  .metrics {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .workspace-grid {
+    grid-template-columns: 1fr;
+  }
+  .panel {
+    padding: 20px;
+  }
+  .simulator-layout {
+    grid-template-columns: 1fr;
+  }
+  .session-rail {
+    width: 100%;
+  }
+  .phones {
+    justify-content: center;
+    gap: 22px;
+  }
+  .phone {
+    width: 290px;
+  }
+  .request-panel {
+    padding: 16px 12px;
+  }
+  footer {
+    flex-wrap: wrap;
+  }
+  .metric strong {
+    font-size: 24px;
+  }
+}
+
+@media (max-width: 740px) {
+  .send-fields {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .send-footer {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .webhook-history summary {
+    flex-wrap: wrap;
+  }
+}

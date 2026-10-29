@@ -1,0 +1,129 @@
+import { useEffect, useState } from "react";
+import { fetchMediaBlob } from "../../lib/api/media";
+import type { SentMedia } from "../../protocol";
+
+export function MediaAttachment({
+  media,
+  token,
+  available,
+  active,
+  disabled,
+  activate,
+}: {
+  media: SentMedia;
+  token: string;
+  available: boolean;
+  active: boolean;
+  disabled: boolean;
+  activate: () => void;
+}) {
+  return (
+    <div className="media-attachment">
+      <strong>
+        {media.kind} · {media.filename}
+      </strong>
+      <small>
+        {media.mime_type} · {media.file_size.toLocaleString()} bytes
+      </small>
+      {!available ? (
+        <p role="status">
+          Attachment unavailable: the uploaded file was deleted or state was
+          reset.
+        </p>
+      ) : active ? (
+        <LoadedAttachment key={media.id} media={media} token={token} />
+      ) : (
+        <button type="button" disabled={disabled} onClick={activate}>
+          {media.kind === "document"
+            ? "Load document download"
+            : "Preview attachment"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function LoadedAttachment({
+  media,
+  token,
+}: {
+  media: SentMedia;
+  token: string;
+}) {
+  const [credential] = useState(token);
+  const [url, setUrl] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    setUrl(null);
+    setError(null);
+    const controller = new AbortController();
+    let objectUrl: string | undefined;
+    let live = true;
+    void fetchMediaBlob(media.id, credential, controller.signal)
+      .then((blob) => {
+        if (!live) return;
+        objectUrl = URL.createObjectURL(blob);
+        setUrl(objectUrl);
+      })
+      .catch((error) => {
+        if (live)
+          setError(
+            error instanceof Error
+              ? error.message
+              : "Could not load the attachment.",
+          );
+      });
+    return () => {
+      live = false;
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [media.id, credential]);
+  if (error && !url) return <p role="alert">{error}</p>;
+  if (!url) return <p role="status">Loading attachment…</p>;
+  return (
+    <>
+      {error && <p role="alert">{error}</p>}
+      {!error && (media.kind === "image" || media.kind === "sticker") && (
+        <img
+          src={url}
+          alt={media.filename}
+          onError={() =>
+            setError(
+              "The browser could not decode this image. Download the file to inspect it.",
+            )
+          }
+        />
+      )}
+      {!error && media.kind === "audio" && (
+        <audio
+          controls
+          src={url}
+          preload="metadata"
+          aria-label={media.filename}
+          onError={() =>
+            setError(
+              "The browser could not decode this audio. Download the file to inspect it.",
+            )
+          }
+        />
+      )}
+      {!error && media.kind === "video" && (
+        <video
+          controls
+          src={url}
+          preload="metadata"
+          aria-label={media.filename}
+          onError={() =>
+            setError(
+              "The browser could not decode this video. Download the file to inspect it.",
+            )
+          }
+        />
+      )}
+      <a href={url} download={media.filename}>
+        Download {media.filename}
+      </a>
+    </>
+  );
+}

@@ -1,0 +1,84 @@
+import type { Snapshot } from "../protocol.ts";
+
+export const snapshot: Snapshot = {
+  data: {
+    businesses: {
+      "1000000000000000": { id: "1000000000000000", name: "Emulator Business" },
+    },
+    wabas: {
+      "1000000000000101": {
+        id: "1000000000000101",
+        business_id: "1000000000000000",
+        name: "Emulator Business",
+        catalog_id: "1000000000000301",
+      },
+    },
+    catalogs: {
+      "1000000000000301": {
+        id: "1000000000000301",
+        business_id: "1000000000000000",
+        name: "Emulator Catalog",
+      },
+    },
+    app_id: "1000000000000001",
+    waba_id: "1000000000000101",
+    catalog_id: "1000000000000301",
+    phone_numbers: {
+      "1000000000000201": {
+        id: "1000000000000201",
+        waba_id: "1000000000000101",
+        display_phone_number: "+1 555-010-0001",
+        verified_name: "Emulator Business",
+      },
+    },
+    blocked_users: { "1000000000000201": [] },
+    qr_codes: {},
+    templates: {},
+    phone_settings: {
+      "1000000000000201": {
+        registration: "registered",
+        verification: { status: "verified" },
+        two_step_enabled: false,
+        profile: {
+          messaging_product: "whatsapp",
+          about: "WhatsApp Cloud API, locally.",
+          address: "",
+          description: "",
+          email: "",
+          websites: [],
+          vertical: "OTHER",
+          profile_picture_url: "",
+        },
+      },
+    },
+    media: {},
+    messages: [],
+    webhooks: [],
+    subscriptions: {
+      bindings: [],
+      app_callback: null,
+      fields: [],
+      subscribed: false,
+      waba_callback: null,
+      phone_callbacks: {},
+    },
+    faults: [],
+    sessions: {
+      "15551230001": { wa_id: "15551230001", name: "Ana", online: true },
+      "15551230002": { wa_id: "15551230002", name: "Ben", online: true },
+    },
+  },
+  settings: {
+    auth_mode: "lenient",
+    sent_delay_ms: 100,
+    delivered_delay_ms: 100,
+    enforce_window: false,
+    auto_create_sessions: true,
+    auto_review_templates: true,
+    template_review_delay_ms: 1000,
+    webhook_timeout_ms: 3000,
+    webhook_max_attempts: 3,
+    webhook_retry_delay_ms: 500,
+  },
+  requests: [],
+};

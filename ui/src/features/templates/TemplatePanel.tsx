@@ -1,0 +1,177 @@
+import { useCredential } from "../../state/credentials";
+import { request as fetch } from "../../lib/api/client";
+export { templatePreview } from "./preview";
+import { TemplateSender } from "./TemplateSender";
+import { useState } from "react";
+import type { Snapshot } from "../../protocol";
+
+export { templateComponents } from "./form";
+import { TemplateEditor } from "./TemplateEditor";
+import { TemplateCard } from "./TemplateCard";
+
+export function TemplatePanel({
+  state,
+  connected,
+}: {
+  state: Snapshot | null;
+  connected: boolean;
+}) {
+  const [token, setToken] = useCredential(state?.data.waba_id);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [filter, setFilter] = useState("");
+  const [status, setStatus] = useState("");
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  async function run(path: string, method: string, body?: unknown) {
+    setPending(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await fetch(path, {
+        method,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        signal: AbortSignal.timeout(10000),
+      });
+      setNotice(
+        "Action completed. Watch the live status, simulator, and webhook journal for the result.",
+      );
+      return true;
+    } catch (error) {
+      setError(
+        error instanceof Error
+          ? error.message
+          : "Could not reach the emulator.",
+      );
+      return false;
+    } finally {
+      setPending(false);
+    }
+  }
+  const disabled = !connected || pending || !state;
+  const templates = Object.values(state?.data.templates ?? {}).filter(
+    (template) =>
+      template.name.includes(filter) && (!status || template.status === status),
+  );
+  return (
+    <section className="panel quick-send template-panel">
+      <div className="panel-heading">
+        <h2>Message templates</h2>
+        <span className="tag">TEXT TEMPLATE MANAGEMENT</span>
+      </div>
+      <p className="muted">
+        Create, review, and send approved text templates locally. Media,
+        buttons, and authentication templates are not yet supported.
+      </p>
+      <label>
+        Template access token
+        <input
+          type="password"
+          autoComplete="off"
+          value={token}
+          onChange={(event) => setToken(event.target.value)}
+          disabled={disabled}
+        />
+      </label>
+      <details>
+        <summary>Create a template</summary>
+        <TemplateEditor
+          wabaId={state?.data.waba_id ?? ""}
+          disabled={disabled}
+          save={(value) =>
+            run(
+              `/v26.0/${state?.data.waba_id}/message_templates`,
+              "POST",
+              value,
+            )
+          }
+        />
+      </details>
+      <TemplateSender state={state} disabled={disabled} run={run} />
+      {error && (
+        <p className="notice error" role="alert">
+          {error}
+        </p>
+      )}
+      {notice && (
+        <p className="notice success" role="status">
+          {notice}
+        </p>
+      )}
+      <div className="send-fields">
+        <label>
+          Filter template names
+          <input
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
+          />
+        </label>
+        <label>
+          Review status
+          <select
+            value={status}
+            onChange={(event) => setStatus(event.target.value)}
+          >
+            <option value="">All statuses</option>
+            {["PENDING", "APPROVED", "REJECTED", "PAUSED", "DISABLED"].map(
+              (value) => (
+                <option key={value}>{value}</option>
+              ),
+            )}
+          </select>
+        </label>
+      </div>
+      <div className="template-workspace">
+        <aside className="template-list" aria-label="Templates in this WABA">
+          {templates.map((template) => (
+            <button
+              key={template.id}
+              disabled={pending}
+              className={
+                selected === template.id ||
+                (!selected && template.id === templates[0]?.id)
+                  ? "selected"
+                  : ""
+              }
+              aria-pressed={
+                selected === template.id ||
+                (!selected && template.id === templates[0]?.id)
+              }
+              onClick={() => setSelected(template.id)}
+            >
+              <strong>{template.name}</strong>
+              <small>
+                {template.language} · {template.status}
+              </small>
+            </button>
+          ))}
+        </aside>
+        <div>
+          {(() => {
+            const template = selected
+              ? templates.find((template) => template.id === selected)
+              : templates[0];
+            return template ? (
+              <TemplateCard
+                key={template.id}
+                template={template}
+                waba={state?.data.waba_id ?? ""}
+                disabled={disabled}
+                run={run}
+              />
+            ) : templates.length > 0 ? (
+              <p className="empty">Choose a template from this view.</p>
+            ) : null;
+          })()}
+        </div>
+      </div>
+      {templates.length === 0 && (
+        <p className="empty">No templates match this view.</p>
+      )}
+    </section>
+  );
+}
