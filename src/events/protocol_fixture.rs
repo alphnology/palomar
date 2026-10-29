@@ -1,0 +1,198 @@
+//! A deterministic sample for each Rust wire variant is consumed by the TypeScript validators.
+use super::*;
+use crate::{
+    config::Config,
+    model::{PHONE_ID, WABA_ID},
+};
+use clap::{CommandFactory, FromArgMatches};
+
+fn snapshot() -> Snapshot {
+    let matches = Config::command()
+        .mut_args(|arg| arg.env(None::<&str>))
+        .get_matches_from(["palomar"]);
+    let mut db = Db::seeded();
+    db.subscriptions.fields.insert("messages".into());
+    db.subscriptions
+        .versions
+        .insert("messages".into(), "v26.0".into());
+    Snapshot {
+        data: db,
+        settings: Settings::from_config(&Config::from_arg_matches(&matches).unwrap()),
+        requests: vec![],
+    }
+}
+#[allow(
+    clippy::too_many_lines,
+    reason = "One typed sample per wire variant makes coverage and fixture updates reviewable."
+)]
+fn samples() -> Vec<EventKind> {
+    let db = Db::seeded();
+    let phone = db.phone_numbers[PHONE_ID].clone();
+    let view = db.phone_settings[PHONE_ID].view(PHONE_ID);
+    let session = db.sessions["15551230001"].clone();
+    let business = db.businesses[crate::accounts::BUSINESS_ID].clone();
+    let waba = db.wabas[WABA_ID].clone();
+    let message=serde_json::from_value(serde_json::json!({"id":"wamid.fixture","waba_id":WABA_ID,"phone_number_id":PHONE_ID,"wa_id":"15551230001","direction":"inbound","body":"hello","status":"delivered","timestamp":"1700000000","error":null,"callback_data":null,"reply_to":null})).unwrap();
+    let media = crate::media::Media {
+        id: "2000000000000001".into(),
+        phone_number_id: PHONE_ID.into(),
+        filename: "sample.txt".into(),
+        mime_type: "text/plain".into(),
+        sha256: "a".repeat(64),
+        file_size: 5,
+        created_at: "1700000000".into(),
+    };
+    let qr = crate::qr::QrCode {
+        code: "fixture".into(),
+        phone_number_id: PHONE_ID.into(),
+        prefilled_message: "hello".into(),
+        deep_link_url: "http://localhost:4590/simulator?qr=fixture".into(),
+    };
+    let template = crate::templates::Template {
+        id: "2000000000000002".into(),
+        waba_id: WABA_ID.into(),
+        name: "fixture".into(),
+        language: "en_US".into(),
+        category: crate::templates::Category::Utility,
+        status: crate::templates::Status::Approved,
+        components: vec![crate::template_components::Component::Body {
+            text: "hello".into(),
+            example: None,
+        }],
+        rejected_reason: None,
+        revision: 1,
+    };
+    let mut webhook = Webhook::capture(
+        "hook.fixture".into(),
+        "1700000000".into(),
+        WABA_ID,
+        &serde_json::json!({"metadata":{"phone_number_id":PHONE_ID}}),
+        "fixture-secret",
+    )
+    .unwrap();
+    webhook.test = Some(crate::webhook_console::TestEvent {
+        field: "messages".into(),
+        version: "v26.0".into(),
+        scenario: "received".into(),
+    });
+    let fault = crate::faults::Fault {
+        waba_id: Some(WABA_ID.into()),
+        id: "2000000000000003".into(),
+        recipient: None,
+        message_type: crate::model::MessageType::Text,
+        remaining: 1,
+        code: 131_049,
+        mode: crate::faults::Mode::Async,
+    };
+    vec![
+        EventKind::Snapshot {
+            state: snapshot(),
+            missed_events: 0,
+        },
+        EventKind::StateReset(snapshot()),
+        EventKind::BusinessChanged(business.clone()),
+        EventKind::BusinessDeleted(business.id),
+        EventKind::WabaChanged(waba.clone()),
+        EventKind::WabaDeleted(waba.id),
+        EventKind::SettingsChanged(snapshot().settings),
+        EventKind::RequestRecorded(RequestLog {
+            id: "palomar-fixture".into(),
+            method: "GET".into(),
+            route: "/{version}/{id}/{edge}".into(),
+            status: 200,
+            waba_id: Some(WABA_ID.into()),
+            timestamp: "1700000000".into(),
+            edge: Some("messages".into()),
+        }),
+        EventKind::MessageChanged(message),
+        EventKind::MediaStored(media.clone()),
+        EventKind::MediaDeleted(media.id),
+        EventKind::SessionChanged(session.clone()),
+        EventKind::SessionDeleted(session.wa_id),
+        EventKind::PhoneChanged(view.clone()),
+        EventKind::PhoneCreated {
+            phone,
+            settings: view,
+        },
+        EventKind::BlocklistChanged {
+            phone_number_id: PHONE_ID.into(),
+            users: vec!["15551230001".into()],
+        },
+        EventKind::QrChanged(qr.clone()),
+        EventKind::QrDeleted(qr.code),
+        EventKind::TemplateChanged(template.clone()),
+        EventKind::TemplateDeleted(template.id),
+        EventKind::WebhookRecorded(webhook.clone()),
+        EventKind::WebhookUpdated(webhook),
+        EventKind::SubscriptionsChanged(db.subscriptions.view()),
+        EventKind::FaultsChanged(vec![fault]),
+    ]
+}
+
+fn variant(event: &EventKind) -> &'static str {
+    match event {
+        EventKind::Snapshot { .. } => "snapshot",
+        EventKind::PhoneCreated { .. } => "phone_created",
+        EventKind::BlocklistChanged { .. } => "blocklist_changed",
+        EventKind::StateReset(..) => "state_reset",
+        EventKind::BusinessChanged(..) => "business_changed",
+        EventKind::BusinessDeleted(..) => "business_deleted",
+        EventKind::WabaChanged(..) => "waba_changed",
+        EventKind::WabaDeleted(..) => "waba_deleted",
+        EventKind::SettingsChanged(..) => "settings_changed",
+        EventKind::RequestRecorded(..) => "request_recorded",
+        EventKind::MessageChanged(..) => "message_changed",
+        EventKind::MediaStored(..) => "media_stored",
+        EventKind::MediaDeleted(..) => "media_deleted",
+        EventKind::SessionChanged(..) => "session_changed",
+        EventKind::SessionDeleted(..) => "session_deleted",
+        EventKind::PhoneChanged(..) => "phone_changed",
+        EventKind::QrChanged(..) => "qr_changed",
+        EventKind::QrDeleted(..) => "qr_deleted",
+        EventKind::TemplateChanged(..) => "template_changed",
+        EventKind::TemplateDeleted(..) => "template_deleted",
+        EventKind::WebhookRecorded(..) => "webhook_recorded",
+        EventKind::WebhookUpdated(..) => "webhook_updated",
+        EventKind::SubscriptionsChanged(..) => "subscriptions_changed",
+        EventKind::FaultsChanged(..) => "faults_changed",
+    }
+}
+#[test]
+fn rust_event_samples_match_the_shared_fixture() {
+    let samples = samples();
+    let kinds: std::collections::BTreeSet<_> = samples.iter().map(variant).collect();
+    assert_eq!(kinds.len(), samples.len());
+    let events: Vec<_> = samples
+        .into_iter()
+        .enumerate()
+        .map(|(index, kind)| {
+            serde_json::to_value(Event {
+                id: index as u64 + 1,
+                kind,
+            })
+            .unwrap()
+        })
+        .collect();
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/protocol-events.json");
+    let encoded = serde_json::to_string_pretty(&events).unwrap() + "\n";
+    if std::env::var("PALOMAR_UPDATE_PROTOCOL_FIXTURES").as_deref() == Ok("1") {
+        std::fs::write(&path, &encoded).unwrap();
+    }
+    assert_eq!(
+        std::fs::read_to_string(path)
+            .expect("Regenerate the protocol fixture using the documented command"),
+        encoded
+    );
+    let catalog_path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/webhook-fields.json");
+    let catalog =
+        serde_json::to_string_pretty(&crate::webhook_console::catalog_fixture()).unwrap() + "\n";
+    if std::env::var("PALOMAR_UPDATE_PROTOCOL_FIXTURES").as_deref() == Ok("1") {
+        std::fs::write(&catalog_path, &catalog).unwrap();
+    }
+    assert_eq!(
+        std::fs::read_to_string(catalog_path).expect("Regenerate protocol fixtures"),
+        catalog
+    );
+}

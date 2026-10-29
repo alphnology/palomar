@@ -1,0 +1,181 @@
+//! Delivery tasks have fixed concurrency, bounded retries, immutable payloads, and reset cancellation.
+
+use std::{sync::Arc, time::Duration};
+
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio_util::sync::CancellationToken;
+
+use crate::{
+    engine::EngineError,
+    events::{EventBus, EventKind},
+    model::Db,
+    state::AppState,
+    transport::{Method, TransportError, TransportRequest},
+    webhook::{Attempt, CaptureStatus, WEBHOOK_CAPACITY, Webhook},
+};
+
+#[derive(Debug)]
+pub(crate) struct Runtime {
+    pub deliveries: Arc<Semaphore>,
+    pub verifications: Arc<Semaphore>,
+}
+impl Runtime {
+    pub fn new() -> Self {
+        Self {
+            deliveries: Arc::new(Semaphore::new(32)),
+            verifications: Arc::new(Semaphore::new(8)),
+        }
+    }
+}
+
+impl AppState {
+    pub(crate) fn record_webhook(&self, db: &mut Db, events: &mut EventBus, mut webhook: Webhook) {
+        let permit = self.prepare_delivery(db, &mut webhook);
+        if db.webhooks.len() == WEBHOOK_CAPACITY {
+            db.webhooks.pop_front();
+        }
+        db.webhooks.push_back(webhook.clone());
+        events.publish(EventKind::WebhookRecorded(webhook.clone()));
+        if let Some(permit) = permit {
+            self.spawn_delivery(webhook, permit);
+        }
+    }
+
+    fn prepare_delivery(&self, db: &Db, webhook: &mut Webhook) -> Option<OwnedSemaphorePermit> {
+        webhook.destination = None;
+        webhook.endpoint = None;
+        let Some(endpoint) = db.subscriptions.endpoint(&webhook.phone, &webhook.waba_id) else {
+            webhook.status = CaptureStatus::NoEndpoint;
+            return None;
+        };
+        webhook.endpoint = Some(endpoint.display());
+        if webhook.test.is_none()
+            && (!db.subscriptions.subscribed(&webhook.waba_id)
+                || !db.subscriptions.fields.contains(webhook.field.as_str()))
+        {
+            webhook.status = CaptureStatus::NotSubscribed;
+            return None;
+        }
+        let Ok(permit) = self.inner.delivery.deliveries.clone().try_acquire_owned() else {
+            webhook.status = CaptureStatus::QueueFull;
+            return None;
+        };
+        webhook.destination = Some(endpoint);
+        webhook.status = CaptureStatus::Pending;
+        Some(permit)
+    }
+
+    pub(crate) fn redeliver(&self, id: &str) -> Result<(), EngineError> {
+        self.mutate(|db, events| {
+            if self.inner.shutdown.is_cancelled() { return Err(EngineError::ShuttingDown); }
+            let mut webhook = db.webhooks.iter().find(|webhook| webhook.id == id).cloned().ok_or(EngineError::Invalid("Webhook is no longer retained."))?;
+            if matches!(webhook.status, CaptureStatus::Pending | CaptureStatus::Sending | CaptureStatus::Retrying) {
+                return Err(EngineError::Invalid("A delivery run is already active for this webhook."));
+            }
+            let permit = self.prepare_delivery(db, &mut webhook);
+            let Some(permit) = permit else { return Err(EngineError::Invalid("Configure a subscribed callback with available delivery capacity before redelivery.")); };
+            let slot = db.webhooks.iter_mut().find(|item| item.id == id).ok_or(EngineError::Invalid("Webhook is no longer retained."))?;
+            *slot = webhook.clone();
+            events.publish(EventKind::WebhookUpdated(webhook.clone()));
+
+            self.spawn_delivery(webhook, permit);
+            Ok(())
+        })
+    }
+
+    fn spawn_delivery(&self, webhook: Webhook, permit: OwnedSemaphorePermit) {
+        let state = self.clone();
+        let epoch = self.inner.engine.epoch.lock().clone();
+        self.inner.engine.tasks.spawn(async move {
+            let _permit = permit;
+            state.deliver(webhook, epoch).await;
+        });
+    }
+
+    async fn deliver(&self, webhook: Webhook, epoch: CancellationToken) {
+        let Some(destination) = &webhook.destination else {
+            return;
+        };
+        let settings = self.settings();
+        for attempt in 0..settings.webhook_max_attempts {
+            let active = self.update_delivery(&webhook.id, &epoch, |entry| {
+                entry.status = CaptureStatus::Sending;
+            });
+            if !active {
+                return;
+            }
+            let started = tokio::time::Instant::now();
+            let timestamp = self.now().to_string();
+            let request = TransportRequest {
+                method: Method::Post,
+                url: destination.0.clone(),
+                headers: webhook.headers.clone(),
+                body: webhook.body.clone(),
+            };
+            let result = tokio::select! {
+                biased;
+                () = epoch.cancelled() => return,
+                result = tokio::time::timeout(Duration::from_millis(settings.webhook_timeout_ms), self.inner.transport.execute(request)) => result.unwrap_or(Err(TransportError::Timeout)),
+            };
+            let status_code = result.as_ref().ok().map(|response| response.status);
+            let error = result.as_ref().err().copied();
+            let delivered = status_code.is_some_and(|code| (200..300).contains(&code));
+            let retryable = status_code
+                .is_some_and(|code| code == 408 || code == 429 || code >= 500)
+                || matches!(
+                    error,
+                    Some(TransportError::Network | TransportError::Timeout)
+                );
+            let retry = !delivered && retryable && attempt + 1 < settings.webhook_max_attempts;
+            let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+            let retained = self.update_delivery(&webhook.id, &epoch, |entry| {
+                entry.total_attempts += 1;
+                if entry.attempts.len() == 16 {
+                    entry.attempts.remove(0);
+                }
+                entry.attempts.push(Attempt {
+                    number: entry.total_attempts,
+                    endpoint: destination.display(),
+                    timestamp,
+                    duration_ms,
+                    status_code,
+                    error,
+                });
+                entry.status = if delivered {
+                    CaptureStatus::Delivered
+                } else if retry {
+                    CaptureStatus::Retrying
+                } else {
+                    CaptureStatus::Failed
+                };
+            });
+            if !retained || !retry {
+                return;
+            }
+            let delay = settings
+                .webhook_retry_delay_ms
+                .saturating_mul(1 << attempt)
+                .min(30000);
+            tokio::select! { biased; () = epoch.cancelled() => return, () = tokio::time::sleep(Duration::from_millis(delay)) => {} }
+        }
+    }
+
+    fn update_delivery(
+        &self,
+        id: &str,
+        epoch: &CancellationToken,
+        update: impl FnOnce(&mut Webhook),
+    ) -> bool {
+        self.mutate(|db, events| {
+            if epoch.is_cancelled() {
+                return false;
+            }
+            let Some(webhook) = db.webhooks.iter_mut().find(|webhook| webhook.id == id) else {
+                return false;
+            };
+            update(webhook);
+            events.publish(EventKind::WebhookUpdated(webhook.clone()));
+            true
+        })
+    }
+}

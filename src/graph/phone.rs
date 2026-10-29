@@ -1,0 +1,241 @@
+//! Translate Graph phone operations into validated lifecycle commands and profile patches.
+
+use axum::http::Method;
+use serde_json::{Value, json};
+
+use crate::{
+    engine::EngineError,
+    params::Params,
+    phone::{Command, Pin, ProfilePatch, Registration, Verification},
+    state::AppState,
+};
+
+fn profile_patch(params: &Params) -> Result<ProfilePatch, EngineError> {
+    product(params)?;
+    if params.value("profile_picture_handle").is_some()
+        || params.value("profile_picture_url").is_some()
+    {
+        return Err(EngineError::Invalid(
+            "Profile picture updates require the resumable upload API, which is not implemented.",
+        ));
+    }
+    let mut patch = ProfilePatch {
+        about: bounded(params, "about", 139)?,
+        address: bounded(params, "address", 256)?,
+        description: bounded(params, "description", 256)?,
+        email: bounded(params, "email", 128)?,
+        vertical: bounded(params, "vertical", 32)?,
+        websites: None,
+    };
+    if patch
+        .about
+        .as_ref()
+        .is_some_and(|value| value.trim().is_empty())
+    {
+        return Err(EngineError::Invalid(
+            "about must contain 1 to 139 characters.",
+        ));
+    }
+    if let Some(email) = &patch.email
+        && !email.is_empty()
+    {
+        let valid = email.split_once('@').is_some_and(|(local, domain)| {
+            !local.is_empty()
+                && domain.contains('.')
+                && !domain.contains('@')
+                && !domain.starts_with('.')
+                && !domain.ends_with('.')
+        });
+        if !valid || email.chars().any(char::is_whitespace) {
+            return Err(EngineError::Invalid(
+                "email must be empty or a valid email address.",
+            ));
+        }
+    }
+    if let Some(vertical) = &patch.vertical
+        && !VERTICALS.contains(&vertical.as_str())
+    {
+        return Err(EngineError::Invalid("Unsupported business vertical."));
+    }
+    if let Some(value) = params.value("websites") {
+        let parsed;
+        let values = if let Some(text) = value.as_str() {
+            parsed = serde_json::from_str::<Value>(text).map_err(|_| {
+                EngineError::Invalid("websites must be an array of up to two HTTP(S) URLs.")
+            })?;
+            &parsed
+        } else {
+            value
+        };
+        let values =
+            values
+                .as_array()
+                .filter(|values| values.len() <= 2)
+                .ok_or(EngineError::Invalid(
+                    "websites must be an array of up to two HTTP(S) URLs.",
+                ))?;
+        patch.websites = Some(values.iter().map(|value| {
+                let text = value.as_str().ok_or(EngineError::Invalid("Each website must be a string."))?;
+                let url = reqwest::Url::parse(text).map_err(|_|EngineError::Invalid("Each website must be an absolute HTTP(S) URL."))?;
+                if text.chars().count()>256 || text.chars().any(char::is_control) || !matches!(url.scheme(),"http"|"https") || url.host_str().is_none() || !url.username().is_empty() || url.password().is_some() { return Err(EngineError::Invalid("Each website must be an HTTP(S) URL of at most 256 characters without credentials.")); }
+                Ok(text.into())
+            }).collect::<Result<_,_>>()?);
+    }
+    if patch.about.is_none()
+        && patch.address.is_none()
+        && patch.description.is_none()
+        && patch.email.is_none()
+        && patch.websites.is_none()
+        && patch.vertical.is_none()
+    {
+        return Err(EngineError::Missing(
+            "Supply at least one supported profile field.",
+        ));
+    }
+    Ok(patch)
+}
+
+const VERTICALS: &[&str] = &[
+    "OTHER",
+    "AUTO",
+    "BEAUTY",
+    "APPAREL",
+    "EDU",
+    "ENTERTAIN",
+    "EVENT_PLAN",
+    "FINANCE",
+    "GROCERY",
+    "GOVT",
+    "HOTEL",
+    "HEALTH",
+    "NONPROFIT",
+    "PROF_SERVICES",
+    "RETAIL",
+    "TRAVEL",
+    "RESTAURANT",
+    "ALCOHOL",
+    "ONLINE_GAMBLING",
+    "PHYSICAL_GAMBLING",
+    "OTC_DRUGS",
+];
+
+fn bounded(params: &Params, key: &str, limit: usize) -> Result<Option<String>, EngineError> {
+    let value = params.string(key)?;
+    if value.is_some_and(|value| {
+        value.chars().count() > limit
+            || value
+                .chars()
+                .any(|ch| ch.is_control() && !matches!(ch, '\n' | '\t'))
+    }) {
+        return Err(EngineError::Invalid(
+            "Profile field exceeds its character limit or contains control characters.",
+        ));
+    }
+    Ok(value.map(str::to_owned))
+}
+
+fn product(params: &Params) -> Result<(), EngineError> {
+    if params.required("messaging_product")? != "whatsapp" {
+        return Err(EngineError::Invalid("messaging_product must be whatsapp."));
+    }
+    Ok(())
+}
+
+pub(super) fn handles(edge: Option<&str>, method: &Method) -> bool {
+    matches!(
+        edge,
+        Some(
+            "register"
+                | "deregister"
+                | "request_code"
+                | "verify_code"
+                | "whatsapp_business_profile"
+        )
+    ) || (edge.is_none() && *method == Method::POST)
+}
+
+pub(super) fn dispatch(
+    state: &AppState,
+    id: &str,
+    edge: Option<&str>,
+    method: &Method,
+    params: &Params,
+) -> Result<Value, EngineError> {
+    if edge == Some("whatsapp_business_profile") && *method == Method::GET {
+        let db = state.inner.db.read();
+        let phone = db
+            .phone_settings
+            .get(id)
+            .ok_or(EngineError::Invalid("Unknown business phone number."))?;
+        let mut profile = json!(phone.profile());
+        if let Some(fields) = params.fields() {
+            select(&mut profile, fields)?;
+        }
+        return Ok(json!({"data":[profile]}));
+    }
+    if *method != Method::POST {
+        return Err(EngineError::Invalid("Unsupported phone operation."));
+    }
+    let command = match edge {
+        Some("register") => {
+            product(params)?;
+            Command::Register(Pin::parse(params.required("pin")?)?)
+        }
+        Some("deregister") => Command::Deregister,
+        Some("request_code") => {
+            if !matches!(params.required("code_method")?, "SMS" | "VOICE") {
+                return Err(EngineError::Invalid("code_method must be SMS or VOICE."));
+            }
+            let language = params.required("language")?;
+            if !(2..=16).contains(&language.len())
+                || !language
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphabetic() || byte == b'_')
+            {
+                return Err(EngineError::Invalid(
+                    "language must be a language code such as en or en_US.",
+                ));
+            }
+            Command::RequestCode
+        }
+        Some("verify_code") => {
+            let code = params.required("code")?;
+            Pin::parse(code)?;
+            Command::VerifyCode(code.into())
+        }
+        Some("whatsapp_business_profile") => Command::UpdateProfile(profile_patch(params)?),
+        None => Command::SetPin(Pin::parse(params.required("pin")?)?),
+        _ => return Err(EngineError::Invalid("Unsupported phone operation.")),
+    };
+    state.update_phone(id, command)?;
+    Ok(json!({"success":true}))
+}
+
+fn select(value: &mut Value, fields: &str) -> Result<(), EngineError> {
+    let selected: Vec<_> = fields.split(',').map(str::trim).collect();
+    let object = value
+        .as_object_mut()
+        .ok_or(EngineError::Invalid("Profile fields are unavailable."))?;
+    if selected.iter().any(|field| !object.contains_key(*field)) {
+        return Err(EngineError::Invalid(
+            "An unknown profile field was requested.",
+        ));
+    }
+    object.retain(|key, _| selected.contains(&key.as_str()));
+    Ok(())
+}
+
+pub(super) fn details(state: &AppState, id: &str) -> Result<Value, EngineError> {
+    let db = state.inner.db.read();
+    let phone = db
+        .phone_numbers
+        .get(id)
+        .ok_or(EngineError::Invalid("Unknown business phone number."))?;
+    let settings = db
+        .phone_settings
+        .get(id)
+        .ok_or(EngineError::Invalid("Unknown business phone number."))?;
+    Ok(
+        json!({"id":id,"display_phone_number":phone.display_number,"verified_name":phone.verified_name,"status":if settings.registration()==Registration::Registered {"CONNECTED"} else {"DISCONNECTED"},"code_verification_status":if settings.verification()==Verification::Verified {"VERIFIED"} else {"NOT_VERIFIED"},"quality_rating":"GREEN","name_status":"APPROVED","messaging_limit_tier":"TIER_1K","throughput":{"level":"STANDARD"},"platform_type":"CLOUD_API"}),
+    )
+}

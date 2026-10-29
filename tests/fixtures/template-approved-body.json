@@ -1,0 +1,1 @@
+{"entry":[{"changes":[{"field":"message_template_status_update","value":{"event":"APPROVED","message_template_category":"UTILITY","message_template_id":2000000000000001,"message_template_language":"en_US","message_template_name":"hello_world","reason":"NONE"}}],"id":"1000000000000101","time":1700000000}],"object":"whatsapp_business_account"}

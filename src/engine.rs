@@ -1,0 +1,606 @@
+//! Domain operations commit state and events together; bounded, cancellable tasks drive delays.
+
+use std::{sync::Arc, time::Duration};
+
+use parking_lot::Mutex;
+use tokio::sync::Semaphore;
+use tokio_util::{sync::CancellationToken, task::TaskTracker};
+
+use crate::{
+    events::{EventBus, EventKind},
+    model::{
+        Db, DeliveryError, Direction, Message, MessageContent, MessageStatus, MessageType, Session,
+    },
+    state::AppState,
+    webhook::{self, Webhook},
+};
+
+pub(crate) const MESSAGE_CAPACITY: usize = 1024;
+const SESSION_CAPACITY: usize = crate::sessions::CAPACITY;
+const MAX_IN_FLIGHT: usize = 256;
+const WINDOW_SECONDS: u64 = 24 * 60 * 60;
+
+#[derive(Clone, Copy, Debug, thiserror::Error)]
+pub(crate) enum EngineError {
+    #[error("Fault injected by emulator (code {0}).")]
+    Injected(u32),
+    #[error("{0}")]
+    Missing(&'static str),
+    #[error("{0}")]
+    Invalid(&'static str),
+    #[error(
+        "Use a supported message type: text, template, uploaded-ID media, location, contacts, button/list interactive messages, or reactions."
+    )]
+    UnsupportedType,
+    #[error("{0}")]
+    Template(#[from] crate::template_send::SendError),
+    #[error("Business phone number is not registered.")]
+    NotRegistered,
+    #[error("The user is blocked by this business number.")]
+    Blocked,
+    #[error("{0}")]
+    Capacity(&'static str),
+    #[error("The emulator is shutting down.")]
+    ShuttingDown,
+    #[error("Webhook signing failed.")]
+    Signing,
+}
+
+impl From<palomar_domain::validation::ValidationError> for EngineError {
+    fn from(error: palomar_domain::validation::ValidationError) -> Self {
+        Self::Invalid(error.0)
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct Runtime {
+    pub tasks: TaskTracker,
+    pub permits: Arc<Semaphore>,
+    pub epoch: Mutex<CancellationToken>,
+}
+
+impl Runtime {
+    pub fn new(shutdown: &CancellationToken) -> Self {
+        Self {
+            tasks: TaskTracker::new(),
+            permits: Arc::new(Semaphore::new(MAX_IN_FLIGHT)),
+            epoch: Mutex::new(shutdown.child_token()),
+        }
+    }
+    pub fn reset(&self, shutdown: &CancellationToken) {
+        let mut epoch = self.epoch.lock();
+        epoch.cancel();
+        *epoch = shutdown.child_token();
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct Text {
+    pub body: String,
+    pub context: MessageContext,
+}
+#[derive(Debug)]
+pub(crate) struct MessageContext {
+    pub reply_to: Option<String>,
+    pub callback_data: Option<String>,
+}
+#[derive(Debug)]
+pub(crate) struct Outbound {
+    pub content: Submission,
+    pub context: MessageContext,
+}
+#[derive(Debug)]
+pub(crate) enum Submission {
+    Rich(crate::rich_messages::RichContent),
+    Text(String),
+    Template(crate::template_send::TemplateSend),
+    Media(crate::media_send::MediaSend),
+}
+impl From<Text> for Outbound {
+    fn from(text: Text) -> Self {
+        Self {
+            content: Submission::Text(text.body),
+            context: text.context,
+        }
+    }
+}
+impl Submission {
+    fn resolve(self, db: &Db, phone: &str) -> Result<MessageContent, EngineError> {
+        match self {
+            Self::Rich(rich) => Ok(rich.into_message()),
+            Self::Text(body) => Ok(MessageContent::Text { body }),
+            Self::Template(send) => send.render(db, phone),
+            Self::Media(send) => send.resolve(db, phone),
+        }
+    }
+}
+
+impl AppState {
+    pub(crate) fn outbound(
+        &self,
+        phone: &str,
+        recipient: &str,
+        input: Outbound,
+    ) -> Result<Message, EngineError> {
+        let permit = self
+            .inner
+            .engine
+            .permits
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| {
+                EngineError::Capacity("Too many pending messages; retry after delivery progresses.")
+            })?;
+        let (message, epoch) = self.mutate(|db, events| {
+            self.ensure_running()?;
+            validate_capacity(db)?;
+            validate_phone(db, phone)?;
+            validate_reply(db, input.context.reply_to.as_deref(), phone, recipient)?;
+            if crate::contacts::is_blocked(db, phone, recipient) {
+                return Err(EngineError::Blocked);
+            }
+            let content = input.content.resolve(db, phone)?;
+            let waba = db.phone_waba(phone)?.to_owned();
+            if let Some(code) = crate::faults::consume(
+                db,
+                events,
+                recipient,
+                &waba,
+                content.kind(),
+                crate::faults::Mode::Sync,
+            ) {
+                return Err(EngineError::Injected(code));
+            }
+            if !db.sessions.contains_key(recipient) && self.settings().auto_create_sessions {
+                if db.sessions.len() == SESSION_CAPACITY {
+                    return Err(EngineError::Capacity(
+                        "Session limit reached; reset the emulator.",
+                    ));
+                }
+                let session = Session {
+                    wa_id: recipient.into(),
+                    name: format!("User {recipient}"),
+                    online: true,
+                };
+                db.sessions.insert(recipient.into(), session.clone());
+                events.publish(EventKind::SessionChanged(session));
+            }
+            let message = self.new_message(
+                db.phone_waba(phone)?,
+                phone,
+                recipient,
+                input.context,
+                Direction::Outbound,
+                content,
+            );
+            db.messages.push_back(message.clone());
+            events.publish(EventKind::MessageChanged(message.clone()));
+            Ok((message, self.inner.engine.epoch.lock().clone()))
+        })?;
+        let state = self.clone();
+        let message_id = message.id.clone();
+        // Set the deadline before spawning; scheduling latency must not add an extra delay.
+        let sent_at =
+            tokio::time::Instant::now() + Duration::from_millis(self.settings().sent_delay_ms);
+        self.inner.engine.tasks.spawn(async move {
+            let _permit = permit;
+            tokio::select! {
+                biased;
+                () = epoch.cancelled() => return,
+                () = tokio::time::sleep_until(sent_at) => {}
+            }
+            match state.evaluate(&message_id, &epoch) {
+                Ok(true) => {}
+                Ok(false) => return,
+                Err(error) => {
+                    tracing::error!(%error, "message evaluation failed");
+                    return;
+                }
+            }
+            let deliver_at = state
+                .inner
+                .db
+                .read()
+                .messages
+                .iter()
+                .find(|message| message.id == message_id)
+                .and_then(|message| message.delivery_due);
+            let Some(deliver_at) = deliver_at else {
+                return;
+            };
+            tokio::select! {
+                biased;
+                () = epoch.cancelled() => return,
+                () = tokio::time::sleep_until(deliver_at) => {}
+            }
+            if let Err(error) = state.finish_delivery(&message_id, &epoch) {
+                tracing::error!(%error, "message lifecycle failed");
+            }
+        });
+        Ok(message)
+    }
+
+    fn evaluate(&self, id: &str, epoch: &CancellationToken) -> Result<bool, EngineError> {
+        self.mutate(|db, events| {
+            if epoch.is_cancelled() {
+                return Ok(false);
+            }
+            let Some(message) = db.messages.iter().find(|message| message.id == id).cloned() else {
+                return Ok(false);
+            };
+            let failure =
+                if crate::contacts::is_blocked(db, &message.phone_number_id, &message.wa_id) {
+                    Some(DeliveryError::blocked())
+                } else if let Some(code) = crate::faults::consume(
+                    db,
+                    events,
+                    &message.wa_id,
+                    &message.waba_id,
+                    message.content.kind(),
+                    crate::faults::Mode::Async,
+                ) {
+                    Some(DeliveryError::injected(code))
+                } else if !db.sessions.contains_key(&message.wa_id) {
+                    Some(DeliveryError::undeliverable())
+                } else if matches!(&message.content, MessageContent::Rich { rich: crate::rich_messages::RichContent::Reaction(reaction), .. } if !reaction.valid_target(db, &message.phone_number_id, &message.wa_id, self.now())) {
+                    Some(DeliveryError::invalid_reaction())
+                } else if self.settings().enforce_window
+                    && message.content.kind() != MessageType::Template
+                    && db
+                        .windows
+                        .get(&(message.phone_number_id.clone(), message.wa_id.clone()))
+                        .is_none_or(|last| self.now().saturating_sub(*last) >= WINDOW_SECONDS)
+                {
+                    Some(DeliveryError::window_closed())
+                } else {
+                    None
+                };
+            if let Some(error) = failure {
+                self.transition(db, events, id, MessageStatus::Failed, Some(error))?;
+                return Ok(false);
+            }
+            self.transition(db, events, id, MessageStatus::Sent, None)?;
+            Ok(true)
+        })
+    }
+
+    fn finish_delivery(&self, id: &str, epoch: &CancellationToken) -> Result<(), EngineError> {
+        self.mutate(|db, events| {
+            if epoch.is_cancelled() {
+                return Ok(());
+            }
+            deliver_if_ready(self, db, events, id)
+        })
+    }
+
+    pub(crate) fn set_online(&self, recipient: &str, online: bool) -> Result<Session, EngineError> {
+        self.mutate(|db, events| {
+            self.ensure_running()?;
+            let session = db
+                .sessions
+                .get_mut(recipient)
+                .ok_or(EngineError::Invalid("Unknown simulated session."))?;
+            session.online = online;
+            let session = session.clone();
+            events.publish(EventKind::SessionChanged(session.clone()));
+            if online {
+                let queued: Vec<_> = db
+                    .messages
+                    .iter()
+                    .filter(|message| {
+                        message.wa_id == recipient
+                            && message.status == MessageStatus::Sent
+                            && message.direction == Direction::Outbound
+                    })
+                    .map(|message| message.id.clone())
+                    .collect();
+                for id in queued {
+                    deliver_if_ready(self, db, events, &id)?;
+                }
+            }
+            Ok(session)
+        })
+    }
+
+    pub(crate) fn inbound(
+        &self,
+        phone: &str,
+        recipient: &str,
+        input: Outbound,
+    ) -> Result<Message, EngineError> {
+        self.mutate(|db, events| {
+            self.ensure_running()?;
+            validate_capacity(db)?;
+            validate_phone(db, phone)?;
+            if !db
+                .sessions
+                .get(recipient)
+                .is_some_and(|session| session.online)
+            {
+                return Err(EngineError::Invalid(
+                    "The simulated user must exist and be online to send a message.",
+                ));
+            }
+            validate_reply(db, input.context.reply_to.as_deref(), phone, recipient)?;
+            if let Submission::Rich(crate::rich_messages::RichContent::Reply(reply)) =
+                &input.content
+            {
+                reply.validate(db, phone, recipient, input.context.reply_to.as_deref())?;
+            }
+            if let Submission::Rich(crate::rich_messages::RichContent::Reaction(reaction)) = &input.content
+                && !reaction.valid_target(db, phone, recipient, self.now()) {
+                    return Err(EngineError::Invalid("Reaction target must be a retained, delivered message in this conversation within 30 days, and cannot be another reaction."));
+                }
+            let content = input.content.resolve(db, phone)?;
+            let message =
+                self.new_message(db.phone_waba(phone)?, phone, recipient, input.context, Direction::Inbound, content);
+            if crate::contacts::is_blocked(db, phone, recipient) {
+                db.messages.push_back(message.clone());
+                events.publish(EventKind::MessageChanged(message.clone()));
+                return Ok(message);
+            }
+            let webhook = self.capture(
+                db,
+                &message.timestamp,
+                &webhook::inbound_value(db, &message),
+            )?;
+            db.windows
+                .insert((phone.into(), recipient.into()), self.now());
+            db.messages.push_back(message.clone());
+            events.publish(EventKind::MessageChanged(message.clone()));
+            self.record_webhook(db, events, webhook);
+            Ok(message)
+        })
+    }
+
+    pub(crate) fn read_outbound(&self, phone: &str, recipient: &str) -> Result<usize, EngineError> {
+        self.mutate(|db, events| {
+            self.ensure_running()?;
+            validate_phone(db, phone)?;
+            if !db
+                .sessions
+                .get(recipient)
+                .is_some_and(|session| session.online)
+            {
+                return Err(EngineError::Invalid(
+                    "The simulated user must exist and be online to read messages.",
+                ));
+            }
+            let unread: Vec<_> = db
+                .messages
+                .iter()
+                .filter(|message| {
+                    message.phone_number_id == phone
+                        && message.wa_id == recipient
+                        && message.direction == Direction::Outbound
+                        && message.status == MessageStatus::Delivered
+                })
+                .map(|message| message.id.clone())
+                .collect();
+            for id in &unread {
+                self.transition(db, events, id, MessageStatus::Read, None)?;
+            }
+            Ok(unread.len())
+        })
+    }
+
+    pub(crate) fn read_inbound(&self, phone: &str, id: &str) -> Result<(), EngineError> {
+        self.mutate(|db, events| {
+            self.ensure_running()?;
+            validate_phone(db, phone)?;
+            let index = db
+                .messages
+                .iter()
+                .position(|message| {
+                    message.id == id
+                        && message.phone_number_id == phone
+                        && message.direction == Direction::Inbound
+                })
+                .ok_or(EngineError::Invalid(
+                    "Unknown inbound message for this business number.",
+                ))?;
+            let recipient = db.messages[index].wa_id.clone();
+            for message in db.messages.iter_mut().take(index + 1).filter(|message| {
+                message.direction == Direction::Inbound
+                    && message.phone_number_id == phone
+                    && message.wa_id == recipient
+                    && message.status == MessageStatus::Delivered
+            }) {
+                message.status = MessageStatus::Read;
+                events.publish(EventKind::MessageChanged(message.clone()));
+            }
+            Ok(())
+        })
+    }
+
+    fn new_message(
+        &self,
+        waba: &str,
+        phone: &str,
+        recipient: &str,
+        metadata: MessageContext,
+        direction: Direction,
+        content: MessageContent,
+    ) -> Message {
+        Message {
+            waba_id: waba.into(),
+            id: self.resource_id("wamid.palomar"),
+            phone_number_id: phone.into(),
+            wa_id: recipient.into(),
+            direction,
+            content,
+            status: if direction == Direction::Outbound {
+                MessageStatus::Accepted
+            } else {
+                MessageStatus::Delivered
+            },
+            timestamp: self.now().to_string(),
+            error: None,
+            callback_data: metadata.callback_data,
+            reply_to: metadata.reply_to,
+            delivery_due: None,
+        }
+    }
+
+    fn transition(
+        &self,
+        db: &mut Db,
+        events: &mut EventBus,
+        id: &str,
+        next: MessageStatus,
+        error: Option<DeliveryError>,
+    ) -> Result<(), EngineError> {
+        let Some(index) = db.messages.iter().position(|message| message.id == id) else {
+            return Ok(());
+        };
+        let mut message = db.messages[index].clone();
+        if !message.status.transition_to(next) {
+            return Ok(());
+        }
+        message.error = error;
+        if next == MessageStatus::Sent {
+            message.delivery_due = Some(
+                tokio::time::Instant::now()
+                    + Duration::from_millis(self.settings().delivered_delay_ms),
+            );
+        }
+        let timestamp = self.now().to_string();
+        let webhook = self.capture(
+            db,
+            &timestamp,
+            &webhook::status_value(db, &message, &timestamp),
+        )?;
+        db.messages[index] = message.clone();
+        events.publish(EventKind::MessageChanged(message));
+        self.record_webhook(db, events, webhook);
+        Ok(())
+    }
+
+    fn capture(
+        &self,
+        db: &Db,
+        timestamp: &str,
+        value: &serde_json::Value,
+    ) -> Result<Webhook, EngineError> {
+        Webhook::capture(
+            self.resource_id("webhook"),
+            timestamp.into(),
+            db.phone_waba(
+                value["metadata"]["phone_number_id"]
+                    .as_str()
+                    .ok_or(EngineError::Invalid("Missing message phone metadata."))?,
+            )?,
+            value,
+            self.inner.config.app_secret(),
+        )
+    }
+
+    pub(crate) fn ensure_running(&self) -> Result<(), EngineError> {
+        if self.inner.shutdown.is_cancelled() {
+            Err(EngineError::ShuttingDown)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+fn deliver_if_ready(
+    state: &AppState,
+    db: &mut Db,
+    events: &mut EventBus,
+    id: &str,
+) -> Result<(), EngineError> {
+    let blocked = db
+        .messages
+        .iter()
+        .find(|message| message.id == id)
+        .is_some_and(|message| {
+            message.status == MessageStatus::Sent
+                && message.direction == Direction::Outbound
+                && crate::contacts::is_blocked(db, &message.phone_number_id, &message.wa_id)
+        });
+    if blocked {
+        return state.transition(
+            db,
+            events,
+            id,
+            MessageStatus::Failed,
+            Some(DeliveryError::blocked()),
+        );
+    }
+    let invalid_reaction = db.messages.iter().find(|message| message.id == id).is_some_and(|message| {
+        message.status == MessageStatus::Sent && matches!(&message.content, MessageContent::Rich { rich: crate::rich_messages::RichContent::Reaction(reaction), .. } if !reaction.valid_target(db, &message.phone_number_id, &message.wa_id, state.now()))
+    });
+    if invalid_reaction {
+        return state.transition(
+            db,
+            events,
+            id,
+            MessageStatus::Failed,
+            Some(DeliveryError::invalid_reaction()),
+        );
+    }
+    let ready = db
+        .messages
+        .iter()
+        .find(|message| message.id == id)
+        .is_some_and(|message| {
+            message.direction == Direction::Outbound
+                && message.status == MessageStatus::Sent
+                && message
+                    .delivery_due
+                    .is_some_and(|due| tokio::time::Instant::now() >= due)
+                && db
+                    .sessions
+                    .get(&message.wa_id)
+                    .is_some_and(|session| session.online)
+        });
+    if ready {
+        state.transition(db, events, id, MessageStatus::Delivered, None)?;
+    }
+    Ok(())
+}
+
+fn validate_capacity(db: &Db) -> Result<(), EngineError> {
+    if db.messages.len() == MESSAGE_CAPACITY {
+        Err(EngineError::Capacity(
+            "Message history is full; reset the emulator before sending more.",
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+fn validate_phone(db: &Db, phone: &str) -> Result<(), EngineError> {
+    if db.phone_numbers.contains_key(phone) {
+        if db
+            .phone_settings
+            .get(phone)
+            .is_some_and(|phone| phone.registration() == crate::phone::Registration::Registered)
+        {
+            Ok(())
+        } else {
+            Err(EngineError::NotRegistered)
+        }
+    } else {
+        Err(EngineError::Invalid("Unknown business phone number."))
+    }
+}
+
+fn validate_reply(
+    db: &Db,
+    reply: Option<&str>,
+    phone: &str,
+    recipient: &str,
+) -> Result<(), EngineError> {
+    if reply.is_some_and(|id| {
+        !db.messages.iter().any(|message| {
+            message.id == id && message.phone_number_id == phone && message.wa_id == recipient
+        })
+    }) {
+        return Err(EngineError::Invalid(
+            "Reply context must reference a message in the same conversation.",
+        ));
+    }
+    Ok(())
+}

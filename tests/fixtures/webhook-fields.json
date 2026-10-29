@@ -1,0 +1,159 @@
+{
+  "data": [
+    {
+      "description": "Incoming messages and outgoing delivery statuses",
+      "live": true,
+      "name": "messages",
+      "scenarios": [
+        "received",
+        "sent",
+        "delivered",
+        "read",
+        "failed"
+      ],
+      "versions": [
+        "v26.0"
+      ]
+    },
+    {
+      "description": "Template review and lifecycle decisions",
+      "live": true,
+      "name": "message_template_status_update",
+      "scenarios": [
+        "approved",
+        "rejected",
+        "paused",
+        "disabled"
+      ],
+      "versions": [
+        "v26.0"
+      ]
+    },
+    {
+      "description": "Account alerts (not implemented)",
+      "live": false,
+      "name": "account_alerts",
+      "scenarios": [],
+      "versions": [
+        "v26.0"
+      ]
+    },
+    {
+      "description": "Account review updates (not implemented)",
+      "live": false,
+      "name": "account_review_update",
+      "scenarios": [],
+      "versions": [
+        "v26.0"
+      ]
+    },
+    {
+      "description": "Account settings updates (not implemented)",
+      "live": false,
+      "name": "account_settings_update",
+      "scenarios": [],
+      "versions": [
+        "v26.0"
+      ]
+    },
+    {
+      "description": "Account changes (not implemented)",
+      "live": false,
+      "name": "account_update",
+      "scenarios": [],
+      "versions": [
+        "v26.0"
+      ]
+    },
+    {
+      "description": "Automatic events (not implemented)",
+      "live": false,
+      "name": "automatic_events",
+      "scenarios": [],
+      "versions": [
+        "v26.0"
+      ]
+    },
+    {
+      "description": "Business capability updates (not implemented)",
+      "live": false,
+      "name": "business_capability_update",
+      "scenarios": [],
+      "versions": [
+        "v26.0"
+      ]
+    },
+    {
+      "description": "Business status updates (not implemented)",
+      "live": false,
+      "name": "business_status_update",
+      "scenarios": [],
+      "versions": [
+        "v26.0"
+      ]
+    },
+    {
+      "description": "Template quality changes (not implemented)",
+      "live": false,
+      "name": "message_template_quality_update",
+      "scenarios": [],
+      "versions": [
+        "v26.0"
+      ]
+    },
+    {
+      "description": "Template category changes (not implemented)",
+      "live": false,
+      "name": "template_category_update",
+      "scenarios": [],
+      "versions": [
+        "v26.0"
+      ]
+    },
+    {
+      "description": "Phone number quality changes (not implemented)",
+      "live": false,
+      "name": "phone_number_quality_update",
+      "scenarios": [],
+      "versions": [
+        "v26.0"
+      ]
+    },
+    {
+      "description": "Flow events (not implemented)",
+      "live": false,
+      "name": "flows",
+      "scenarios": [],
+      "versions": [
+        "v26.0"
+      ]
+    },
+    {
+      "description": "Call events (not implemented)",
+      "live": false,
+      "name": "calls",
+      "scenarios": [],
+      "versions": [
+        "v26.0"
+      ]
+    },
+    {
+      "description": "User preferences (not implemented)",
+      "live": false,
+      "name": "user_preferences",
+      "scenarios": [],
+      "versions": [
+        "v26.0"
+      ]
+    },
+    {
+      "description": "Security events (not implemented)",
+      "live": false,
+      "name": "security",
+      "scenarios": [],
+      "versions": [
+        "v26.0"
+      ]
+    }
+  ]
+}

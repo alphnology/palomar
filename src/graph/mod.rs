@@ -1,0 +1,266 @@
+//! Version validation and node-kind dispatch are shared by every Graph resource.
+
+mod blocks;
+mod media;
+mod messages;
+mod phone;
+pub(crate) mod qr;
+mod subscriptions;
+mod templates;
+
+use axum::{
+    Extension, Json,
+    extract::{Path, Request, State, rejection::PathRejection},
+    http::Method,
+};
+use serde_json::{Value, json};
+
+use crate::{
+    errors::GraphError,
+    model::NodeKind,
+    params::Params,
+    state::{AppState, RequestId},
+};
+
+pub(crate) async fn node(
+    State(state): State<AppState>,
+    Extension(trace): Extension<RequestId>,
+    path: Result<Path<(String, String)>, PathRejection>,
+    request: Request,
+) -> Result<Json<Value>, GraphError> {
+    let Path((version, id)) =
+        path.map_err(|_| GraphError::invalid(&trace, "Invalid route encoding."))?;
+    dispatch(&state, &trace, &version, &id, None, request).await
+}
+
+pub(crate) async fn edge(
+    State(state): State<AppState>,
+    Extension(trace): Extension<RequestId>,
+    path: Result<Path<(String, String, String)>, PathRejection>,
+    request: Request,
+) -> Result<Json<Value>, GraphError> {
+    let Path((version, id, edge)) =
+        path.map_err(|_| GraphError::invalid(&trace, "Invalid route encoding."))?;
+    dispatch(&state, &trace, &version, &id, Some(&edge), request).await
+}
+
+async fn dispatch(
+    state: &AppState,
+    trace: &RequestId,
+    version: &str,
+    id: &str,
+    edge: Option<&str>,
+    request: Request,
+) -> Result<Json<Value>, GraphError> {
+    if !valid_version(version) {
+        return Err(GraphError::invalid(trace, "API version must match vNN.N."));
+    }
+    let method = request.method().clone();
+    if edge == Some("media") && method == Method::POST {
+        return crate::media::upload(state, id, trace, request)
+            .await
+            .map(Json);
+    }
+    let params = Params::parse(request, trace).await?;
+    state.authorize_graph(params.token(), id, &method, trace)?;
+    let kind = state
+        .inner
+        .db
+        .read()
+        .kind_of(id)
+        .ok_or_else(|| GraphError::invalid(trace, "The requested object does not exist."))?;
+    if matches!(
+        (kind, edge),
+        (NodeKind::Waba, Some("message_templates")) | (NodeKind::Template, None)
+    ) {
+        return templates::dispatch(
+            state,
+            version,
+            id,
+            matches!(kind, NodeKind::Template),
+            &method,
+            &params,
+        )
+        .map(Json)
+        .map_err(|error| GraphError::engine(trace, error));
+    }
+    if matches!((kind, edge), (NodeKind::Phone, Some("messages"))) && method == Method::POST {
+        return messages::post(state, id, &params)
+            .map(Json)
+            .map_err(|error| GraphError::engine(trace, error));
+    }
+    if matches!(kind, NodeKind::Phone)
+        && edge.is_none()
+        && method == Method::POST
+        && params.value("pin").is_some()
+        && params.value("webhook_configuration").is_some()
+    {
+        return Err(GraphError::invalid(
+            trace,
+            "Update the PIN and webhook configuration in separate requests.",
+        ));
+    }
+    if matches!(edge, Some("subscriptions" | "subscribed_apps"))
+        || (matches!(kind, NodeKind::Phone)
+            && edge.is_none()
+            && method == Method::POST
+            && params.value("webhook_configuration").is_some())
+    {
+        return subscriptions::dispatch(state, kind, id, edge, &method, &params)
+            .await
+            .map(Json)
+            .map_err(|error| GraphError::engine(trace, error));
+    }
+    if matches!(kind, NodeKind::Phone)
+        && let Some(response) = phone_resource(state, trace, id, edge, &method, &params)
+    {
+        return response;
+    }
+    if matches!(kind, NodeKind::Media) && edge.is_none() {
+        return media::node(state, trace, id, &method, &params);
+    }
+    if method != Method::GET {
+        return Err(GraphError::invalid(
+            trace,
+            "This operation is not implemented yet.",
+        ));
+    }
+    read_node(state, trace, id, kind, edge, &params)
+}
+
+fn phone_resource(
+    state: &AppState,
+    trace: &RequestId,
+    id: &str,
+    edge: Option<&str>,
+    method: &Method,
+    params: &Params,
+) -> Option<Result<Json<Value>, GraphError>> {
+    let result = if edge == Some("block_users") {
+        blocks::dispatch(state, id, method, params)
+    } else if edge == Some("message_qrdls") {
+        qr::dispatch(state, id, None, method, params)
+    } else if phone::handles(edge, method) {
+        phone::dispatch(state, id, edge, method, params)
+    } else if edge.is_none() && *method == Method::GET && params.fields().is_some() {
+        return Some(
+            phone::details(state, id)
+                .map_err(|error| GraphError::engine(trace, error))
+                .and_then(|value| select_fields(value, params, trace)),
+        );
+    } else {
+        return None;
+    };
+    Some(
+        result
+            .map(Json)
+            .map_err(|error| GraphError::engine(trace, error)),
+    )
+}
+
+fn read_node(
+    state: &AppState,
+    trace: &RequestId,
+    id: &str,
+    kind: NodeKind,
+    edge: Option<&str>,
+    params: &Params,
+) -> Result<Json<Value>, GraphError> {
+    let db = state.inner.db.read();
+    if db.kind_of(id) != Some(kind) {
+        return Err(GraphError::invalid(
+            trace,
+            "The requested object does not exist.",
+        ));
+    }
+    let missing = || GraphError::invalid(trace, "The requested object does not exist.");
+    let value = match (kind, edge) {
+        (NodeKind::Phone, None) => {
+            let phone = db.phone_numbers.get(id).ok_or_else(missing)?;
+            json!({"id":phone.id,"display_phone_number":phone.display_number,"verified_name":phone.verified_name})
+        }
+        (NodeKind::Waba, None) => {
+            json!({"id":id,"name":db.wabas.get(id).ok_or_else(missing)?.name})
+        }
+        (NodeKind::Business, None) => json!(db.businesses.get(id).ok_or_else(missing)?),
+        (NodeKind::Business, Some("owned_whatsapp_business_accounts")) => {
+            json!({"data":db.wabas.values().filter(|waba| waba.business_id == id).collect::<Vec<_>>()})
+        }
+        (NodeKind::App, None) => json!({"id": db.app_id, "name": "Palomar"}),
+        (NodeKind::Catalog, None) => json!({"id": db.catalog_id, "name": "Emulator Catalog"}),
+        (NodeKind::Waba, Some("phone_numbers")) => {
+            json!({"data": db.phone_numbers.values().filter(|phone| phone.waba_id == id).map(|phone| json!({"id":phone.id,"display_phone_number":phone.display_number,"verified_name":phone.verified_name})).collect::<Vec<_>>()})
+        }
+        _ => {
+            return Err(GraphError::invalid(
+                trace,
+                "This edge is not implemented for the requested object.",
+            ));
+        }
+    };
+    if edge.is_some() {
+        return Ok(Json(value));
+    }
+    select_fields(value, params, trace)
+}
+
+fn select_fields(
+    mut value: Value,
+    params: &Params,
+    trace: &RequestId,
+) -> Result<Json<Value>, GraphError> {
+    if let Some(fields) = params.fields() {
+        let object = value
+            .as_object_mut()
+            .ok_or_else(|| GraphError::invalid(trace, "Object fields are unavailable."))?;
+        let selected: Vec<_> = fields.split(',').map(str::trim).collect();
+        if selected.iter().any(|key| !object.contains_key(*key)) {
+            return Err(GraphError::invalid(
+                trace,
+                "An unknown field was requested.",
+            ));
+        }
+        object.retain(|key, _| key == "id" || selected.contains(&key.as_str()));
+    }
+    Ok(Json(value))
+}
+
+fn valid_version(version: &str) -> bool {
+    version
+        .strip_prefix('v')
+        .and_then(|v| v.split_once('.'))
+        .is_some_and(|(major, minor)| {
+            !major.is_empty()
+                && !minor.is_empty()
+                && major.bytes().all(|b| b.is_ascii_digit())
+                && minor.bytes().all(|b| b.is_ascii_digit())
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::{CommandFactory, FromArgMatches};
+    #[test]
+    fn stale_node_kinds_are_rejected_after_deletion_instead_of_panicking() {
+        let matches = crate::config::Config::command()
+            .mut_args(|arg| arg.env(None::<&str>))
+            .get_matches_from(["palomar"]);
+        let state = AppState::new(crate::config::Config::from_arg_matches(&matches).unwrap());
+        let params = Params::from_object(serde_json::Map::new());
+        let trace = RequestId("stale-read".into());
+        for (id, kind) in [
+            (crate::model::PHONE_ID, NodeKind::Phone),
+            (crate::model::WABA_ID, NodeKind::Waba),
+            (crate::accounts::BUSINESS_ID, NodeKind::Business),
+        ] {
+            state.mutate(|db, _| {
+                db.phone_numbers.remove(id);
+                db.wabas.remove(id);
+                db.businesses.remove(id);
+            });
+            assert!(read_node(&state, &trace, id, kind, None, &params).is_err());
+            assert!(read_node(&state, &trace, id, kind, Some("phone_numbers"), &params).is_err());
+        }
+    }
+}

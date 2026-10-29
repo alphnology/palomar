@@ -1,0 +1,188 @@
+//! All Graph failures use one wire envelope; diagnostics never echo submitted values.
+
+use axum::{
+    Json,
+    http::StatusCode,
+    response::{IntoResponse, Response},
+};
+use serde::Serialize;
+
+use crate::state::RequestId;
+
+#[derive(Debug)]
+pub(crate) struct GraphError {
+    status: StatusCode,
+    body: Envelope,
+}
+
+#[derive(Debug, Serialize)]
+struct Envelope {
+    error: ErrorBody,
+}
+
+#[derive(Debug, Serialize)]
+struct ErrorBody {
+    message: String,
+    r#type: &'static str,
+    code: u32,
+    error_data: ErrorData,
+    fbtrace_id: String,
+}
+
+#[derive(Debug, Serialize)]
+struct ErrorData {
+    messaging_product: &'static str,
+    details: &'static str,
+}
+
+impl GraphError {
+    pub(crate) fn browser_request(id: &RequestId) -> Self {
+        Self::new(
+            id,
+            StatusCode::FORBIDDEN,
+            200,
+            "Request origin rejected",
+            "Use the configured local or public address from a trusted browser origin.",
+        )
+    }
+    pub(crate) fn permission(id: &RequestId) -> Self {
+        Self::new(
+            id,
+            StatusCode::FORBIDDEN,
+            200,
+            "Permission denied",
+            "Credential does not allow this resource or operation.",
+        )
+    }
+    pub fn media(id: &RequestId, error: crate::media::MediaError) -> Self {
+        let (status, code, title, details) = crate::media::status(error);
+        Self::new(id, status, code, title, details)
+    }
+    pub fn engine(id: &RequestId, error: crate::engine::EngineError) -> Self {
+        use crate::engine::EngineError;
+        let (status, code, title, details) = match error {
+            EngineError::Injected(code) => (
+                if code == 190 {
+                    StatusCode::UNAUTHORIZED
+                } else {
+                    StatusCode::BAD_REQUEST
+                },
+                code,
+                "Injected error",
+                "Fault injected by emulator.",
+            ),
+            EngineError::Template(error) => {
+                let (code, title, details) = error.contract();
+                (StatusCode::BAD_REQUEST, code, title, details)
+            }
+            EngineError::Missing(details) => (
+                StatusCode::BAD_REQUEST,
+                131_008,
+                "Required parameter is missing",
+                details,
+            ),
+            EngineError::Invalid(details) => (
+                StatusCode::BAD_REQUEST,
+                131_009,
+                "Parameter value is not valid",
+                details,
+            ),
+            EngineError::Blocked => (
+                StatusCode::BAD_REQUEST,
+                131_026,
+                "Message undeliverable",
+                "The user is blocked by this business number.",
+            ),
+            EngineError::NotRegistered => (
+                StatusCode::BAD_REQUEST,
+                133_010,
+                "Phone number is not registered",
+                "Register the business phone number before messaging.",
+            ),
+            EngineError::UnsupportedType => (
+                StatusCode::BAD_REQUEST,
+                131_051,
+                "Unsupported message type",
+                "Use an implemented message type: text, template, uploaded-ID media, location, contacts, interactive button/list, or reaction.",
+            ),
+            EngineError::Capacity(details) => (
+                StatusCode::TOO_MANY_REQUESTS,
+                4,
+                "Application request limit reached",
+                details,
+            ),
+            EngineError::ShuttingDown => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                135_000,
+                "Service unavailable",
+                "The emulator is shutting down.",
+            ),
+            EngineError::Signing => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                135_000,
+                "Generic user error",
+                "Webhook signing failed.",
+            ),
+        };
+        Self::new(id, status, code, title, details)
+    }
+    pub fn invalid(id: &RequestId, details: &'static str) -> Self {
+        Self::new(
+            id,
+            StatusCode::BAD_REQUEST,
+            100,
+            "Invalid parameter",
+            details,
+        )
+    }
+
+    pub fn auth(id: &RequestId) -> Self {
+        Self::new(
+            id,
+            StatusCode::UNAUTHORIZED,
+            190,
+            "Invalid OAuth access token",
+            "Supply a valid Bearer token or access_token parameter.",
+        )
+    }
+
+    pub fn missing(id: &RequestId) -> Self {
+        Self::new(
+            id,
+            StatusCode::NOT_FOUND,
+            100,
+            "Unsupported request",
+            "The requested route does not exist.",
+        )
+    }
+
+    fn new(
+        id: &RequestId,
+        status: StatusCode,
+        code: u32,
+        title: &str,
+        details: &'static str,
+    ) -> Self {
+        Self {
+            status,
+            body: Envelope {
+                error: ErrorBody {
+                    message: format!("(#{code}) {title}"),
+                    r#type: "OAuthException",
+                    code,
+                    error_data: ErrorData {
+                        messaging_product: "whatsapp",
+                        details,
+                    },
+                    fbtrace_id: id.0.clone(),
+                },
+            },
+        }
+    }
+}
+
+impl IntoResponse for GraphError {
+    fn into_response(self) -> Response {
+        (self.status, Json(self.body)).into_response()
+    }
+}

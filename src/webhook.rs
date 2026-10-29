@@ -1,0 +1,215 @@
+//! Capture exactly the UTF-8 bytes covered by the signature, even without an HTTP callback.
+
+use std::collections::BTreeMap;
+
+use hmac::{Hmac, Mac};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::Sha256;
+
+use crate::{
+    engine::EngineError,
+    model::{Db, Direction, Message, MessageContent},
+};
+
+pub(crate) const WEBHOOK_CAPACITY: usize = 256;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct Webhook {
+    pub waba_id: String,
+    pub id: String,
+    pub timestamp: String,
+    pub status: CaptureStatus,
+    pub headers: BTreeMap<String, String>,
+    pub body: String,
+    pub endpoint: Option<String>,
+    pub attempts: Vec<Attempt>,
+    pub total_attempts: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub test: Option<crate::webhook_console::TestEvent>,
+    #[serde(skip)]
+    pub destination: Option<crate::subscriptions::Endpoint>,
+    #[serde(skip)]
+    pub phone: String,
+    #[serde(skip)]
+    pub field: WebhookField,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum CaptureStatus {
+    NoEndpoint,
+    NotSubscribed,
+    Pending,
+    Sending,
+    Retrying,
+    Delivered,
+    Failed,
+    QueueFull,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct Attempt {
+    pub endpoint: String,
+    pub number: u64,
+    pub timestamp: String,
+    pub duration_ms: u64,
+    pub status_code: Option<u16>,
+    pub error: Option<crate::transport::TransportError>,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) enum WebhookField {
+    #[default]
+    Messages,
+    TemplateStatus,
+}
+impl WebhookField {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Messages => "messages",
+            Self::TemplateStatus => "message_template_status_update",
+        }
+    }
+}
+
+impl Webhook {
+    pub fn capture(
+        id: String,
+        timestamp: String,
+        waba_id: &str,
+        value: &Value,
+        secret: &str,
+    ) -> Result<Self, EngineError> {
+        Self::capture_field(
+            id,
+            timestamp,
+            waba_id,
+            WebhookField::Messages,
+            value,
+            secret,
+        )
+    }
+
+    pub fn capture_field(
+        id: String,
+        timestamp: String,
+        waba_id: &str,
+        field: WebhookField,
+        value: &Value,
+        secret: &str,
+    ) -> Result<Self, EngineError> {
+        let mut envelope = json!({"object": "whatsapp_business_account", "entry": [{"id": waba_id, "changes": [{"field": field.as_str(), "value": value}]}]});
+        if matches!(field, WebhookField::TemplateStatus) {
+            envelope["entry"][0]["time"] =
+                json!(timestamp.parse::<u64>().map_err(|_| EngineError::Signing)?);
+        }
+        let body = envelope.to_string();
+        let mut signer =
+            Hmac::<Sha256>::new_from_slice(secret.as_bytes()).map_err(|_| EngineError::Signing)?;
+        signer.update(body.as_bytes());
+        let signature = format!("sha256={:x}", signer.finalize().into_bytes());
+        Ok(Self {
+            waba_id: waba_id.into(),
+            id,
+            timestamp,
+            status: CaptureStatus::NoEndpoint,
+            headers: BTreeMap::from([
+                ("X-Hub-Signature-256".into(), signature),
+                ("User-Agent".into(), "facebookexternalua".into()),
+                ("Content-Type".into(), "application/json".into()),
+            ]),
+            body,
+            endpoint: None,
+            attempts: Vec::new(),
+            total_attempts: 0,
+            test: None,
+            destination: None,
+            field,
+            phone: value["metadata"]["phone_number_id"]
+                .as_str()
+                .unwrap_or_default()
+                .into(),
+        })
+    }
+}
+
+pub(crate) fn status_value(db: &Db, message: &Message, timestamp: &str) -> Value {
+    let mut status = json!({"id": message.id, "recipient_id": message.wa_id, "status": message.status, "timestamp": timestamp});
+    if let Some(callback) = &message.callback_data {
+        status["biz_opaque_callback_data"] = json!(callback);
+    }
+    if let Some(error) = &message.error {
+        status["errors"] = json!([error]);
+    }
+    json!({"messaging_product": "whatsapp", "metadata": metadata(db, &message.phone_number_id), "statuses": [status]})
+}
+
+pub(crate) fn inbound_value(db: &Db, message: &Message) -> Value {
+    let name = db
+        .sessions
+        .get(&message.wa_id)
+        .map_or("Simulated user", |session| session.name.as_str());
+    let mut inbound = json!({"from": message.wa_id, "id": message.id, "timestamp": message.timestamp, "type": "text", "text": {"body": message.content.body()}});
+    if let MessageContent::Rich { rich, .. } = &message.content {
+        let (kind, value) = rich.webhook();
+        if let Some(object) = inbound.as_object_mut() {
+            object.remove("text");
+        }
+        inbound["type"] = json!(kind);
+        inbound[kind] = value;
+    }
+    if let MessageContent::Media { body, media } = &message.content {
+        let key = media.kind.as_str();
+        if let Some(object) = inbound.as_object_mut() {
+            object.remove("text");
+        }
+        inbound["type"] = json!(key);
+        let mut attachment =
+            json!({"id": media.id, "mime_type": media.mime_type, "sha256": media.sha256});
+        if !body.is_empty() {
+            attachment["caption"] = json!(body);
+        }
+        if media.kind == crate::media_send::MediaKind::Document {
+            attachment["filename"] = json!(media.filename);
+        }
+        if media.kind == crate::media_send::MediaKind::Sticker {
+            attachment["animated"] = json!(false);
+        }
+        inbound[key] = attachment;
+    }
+    if let Some(reply) = &message.reply_to {
+        let from = db
+            .messages
+            .iter()
+            .find(|parent| {
+                parent.id == *reply
+                    && parent.phone_number_id == message.phone_number_id
+                    && parent.wa_id == message.wa_id
+            })
+            .filter(|parent| parent.direction == Direction::Inbound)
+            .map_or_else(
+                || business_number(db, &message.phone_number_id),
+                |parent| parent.wa_id.clone(),
+            );
+        inbound["context"] = json!({"from": from, "id": reply});
+    }
+    json!({"messaging_product": "whatsapp", "metadata": metadata(db, &message.phone_number_id), "contacts": [{"profile": {"name": name}, "wa_id": message.wa_id, "user_id": format!("bsuid.{}", message.wa_id)}], "messages": [inbound]})
+}
+
+pub(crate) fn metadata(db: &Db, phone_id: &str) -> Value {
+    let display = business_number(db, phone_id);
+    json!({"display_phone_number": display, "phone_number_id": phone_id})
+}
+
+fn business_number(db: &Db, phone_id: &str) -> String {
+    db.phone_numbers
+        .get(phone_id)
+        .map_or_else(String::new, |phone| {
+            phone
+                .display_number
+                .chars()
+                .filter(char::is_ascii_digit)
+                .collect()
+        })
+}

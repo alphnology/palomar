@@ -1,0 +1,499 @@
+[
+  {
+    "data": {
+      "missed_events": 0,
+      "state": {
+        "data": {
+          "app_id": "1000000000000001",
+          "blocked_users": {
+            "1000000000000201": []
+          },
+          "businesses": {
+            "1000000000000000": {
+              "id": "1000000000000000",
+              "name": "Emulator Business"
+            }
+          },
+          "catalog_id": "1000000000000301",
+          "catalogs": {
+            "1000000000000301": {
+              "business_id": "1000000000000000",
+              "id": "1000000000000301",
+              "name": "Emulator Catalog"
+            }
+          },
+          "faults": [],
+          "media": {},
+          "messages": [],
+          "phone_numbers": {
+            "1000000000000201": {
+              "display_phone_number": "+1 555-010-0001",
+              "id": "1000000000000201",
+              "verified_name": "Emulator Business",
+              "waba_id": "1000000000000101"
+            }
+          },
+          "phone_settings": {
+            "1000000000000201": {
+              "profile": {
+                "about": "WhatsApp Cloud API, locally.",
+                "address": "",
+                "description": "",
+                "email": "",
+                "messaging_product": "whatsapp",
+                "profile_picture_url": "",
+                "vertical": "OTHER",
+                "websites": []
+              },
+              "registration": "registered",
+              "two_step_enabled": false,
+              "verification": {
+                "status": "verified"
+              }
+            }
+          },
+          "qr_codes": {},
+          "sessions": {
+            "15551230001": {
+              "name": "Ana",
+              "online": true,
+              "wa_id": "15551230001"
+            },
+            "15551230002": {
+              "name": "Ben",
+              "online": true,
+              "wa_id": "15551230002"
+            }
+          },
+          "subscriptions": {
+            "app_callback": null,
+            "bindings": [],
+            "fields": [
+              "messages"
+            ],
+            "phone_callbacks": {},
+            "subscribed": false,
+            "versions": {
+              "messages": "v26.0"
+            },
+            "waba_callback": null
+          },
+          "templates": {},
+          "waba_id": "1000000000000101",
+          "wabas": {
+            "1000000000000101": {
+              "business_id": "1000000000000000",
+              "catalog_id": "1000000000000301",
+              "id": "1000000000000101",
+              "name": "Emulator Business"
+            }
+          },
+          "webhooks": []
+        },
+        "requests": [],
+        "settings": {
+          "auth_mode": "lenient",
+          "auto_create_sessions": true,
+          "auto_review_templates": true,
+          "delivered_delay_ms": 100,
+          "enforce_window": false,
+          "sent_delay_ms": 100,
+          "template_review_delay_ms": 1000,
+          "webhook_max_attempts": 3,
+          "webhook_retry_delay_ms": 500,
+          "webhook_timeout_ms": 3000
+        }
+      }
+    },
+    "id": 1,
+    "type": "snapshot"
+  },
+  {
+    "data": {
+      "data": {
+        "app_id": "1000000000000001",
+        "blocked_users": {
+          "1000000000000201": []
+        },
+        "businesses": {
+          "1000000000000000": {
+            "id": "1000000000000000",
+            "name": "Emulator Business"
+          }
+        },
+        "catalog_id": "1000000000000301",
+        "catalogs": {
+          "1000000000000301": {
+            "business_id": "1000000000000000",
+            "id": "1000000000000301",
+            "name": "Emulator Catalog"
+          }
+        },
+        "faults": [],
+        "media": {},
+        "messages": [],
+        "phone_numbers": {
+          "1000000000000201": {
+            "display_phone_number": "+1 555-010-0001",
+            "id": "1000000000000201",
+            "verified_name": "Emulator Business",
+            "waba_id": "1000000000000101"
+          }
+        },
+        "phone_settings": {
+          "1000000000000201": {
+            "profile": {
+              "about": "WhatsApp Cloud API, locally.",
+              "address": "",
+              "description": "",
+              "email": "",
+              "messaging_product": "whatsapp",
+              "profile_picture_url": "",
+              "vertical": "OTHER",
+              "websites": []
+            },
+            "registration": "registered",
+            "two_step_enabled": false,
+            "verification": {
+              "status": "verified"
+            }
+          }
+        },
+        "qr_codes": {},
+        "sessions": {
+          "15551230001": {
+            "name": "Ana",
+            "online": true,
+            "wa_id": "15551230001"
+          },
+          "15551230002": {
+            "name": "Ben",
+            "online": true,
+            "wa_id": "15551230002"
+          }
+        },
+        "subscriptions": {
+          "app_callback": null,
+          "bindings": [],
+          "fields": [
+            "messages"
+          ],
+          "phone_callbacks": {},
+          "subscribed": false,
+          "versions": {
+            "messages": "v26.0"
+          },
+          "waba_callback": null
+        },
+        "templates": {},
+        "waba_id": "1000000000000101",
+        "wabas": {
+          "1000000000000101": {
+            "business_id": "1000000000000000",
+            "catalog_id": "1000000000000301",
+            "id": "1000000000000101",
+            "name": "Emulator Business"
+          }
+        },
+        "webhooks": []
+      },
+      "requests": [],
+      "settings": {
+        "auth_mode": "lenient",
+        "auto_create_sessions": true,
+        "auto_review_templates": true,
+        "delivered_delay_ms": 100,
+        "enforce_window": false,
+        "sent_delay_ms": 100,
+        "template_review_delay_ms": 1000,
+        "webhook_max_attempts": 3,
+        "webhook_retry_delay_ms": 500,
+        "webhook_timeout_ms": 3000
+      }
+    },
+    "id": 2,
+    "type": "state_reset"
+  },
+  {
+    "data": {
+      "id": "1000000000000000",
+      "name": "Emulator Business"
+    },
+    "id": 3,
+    "type": "business_changed"
+  },
+  {
+    "data": "1000000000000000",
+    "id": 4,
+    "type": "business_deleted"
+  },
+  {
+    "data": {
+      "business_id": "1000000000000000",
+      "catalog_id": "1000000000000301",
+      "id": "1000000000000101",
+      "name": "Emulator Business"
+    },
+    "id": 5,
+    "type": "waba_changed"
+  },
+  {
+    "data": "1000000000000101",
+    "id": 6,
+    "type": "waba_deleted"
+  },
+  {
+    "data": {
+      "auth_mode": "lenient",
+      "auto_create_sessions": true,
+      "auto_review_templates": true,
+      "delivered_delay_ms": 100,
+      "enforce_window": false,
+      "sent_delay_ms": 100,
+      "template_review_delay_ms": 1000,
+      "webhook_max_attempts": 3,
+      "webhook_retry_delay_ms": 500,
+      "webhook_timeout_ms": 3000
+    },
+    "id": 7,
+    "type": "settings_changed"
+  },
+  {
+    "data": {
+      "edge": "messages",
+      "id": "palomar-fixture",
+      "method": "GET",
+      "route": "/{version}/{id}/{edge}",
+      "status": 200,
+      "timestamp": "1700000000",
+      "waba_id": "1000000000000101"
+    },
+    "id": 8,
+    "type": "request_recorded"
+  },
+  {
+    "data": {
+      "body": "hello",
+      "callback_data": null,
+      "direction": "inbound",
+      "error": null,
+      "id": "wamid.fixture",
+      "phone_number_id": "1000000000000201",
+      "reply_to": null,
+      "status": "delivered",
+      "timestamp": "1700000000",
+      "wa_id": "15551230001",
+      "waba_id": "1000000000000101"
+    },
+    "id": 9,
+    "type": "message_changed"
+  },
+  {
+    "data": {
+      "created_at": "1700000000",
+      "file_size": 5,
+      "filename": "sample.txt",
+      "id": "2000000000000001",
+      "mime_type": "text/plain",
+      "phone_number_id": "1000000000000201",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "id": 10,
+    "type": "media_stored"
+  },
+  {
+    "data": "2000000000000001",
+    "id": 11,
+    "type": "media_deleted"
+  },
+  {
+    "data": {
+      "name": "Ana",
+      "online": true,
+      "wa_id": "15551230001"
+    },
+    "id": 12,
+    "type": "session_changed"
+  },
+  {
+    "data": "15551230001",
+    "id": 13,
+    "type": "session_deleted"
+  },
+  {
+    "data": {
+      "phone_number_id": "1000000000000201",
+      "profile": {
+        "about": "WhatsApp Cloud API, locally.",
+        "address": "",
+        "description": "",
+        "email": "",
+        "messaging_product": "whatsapp",
+        "profile_picture_url": "",
+        "vertical": "OTHER",
+        "websites": []
+      },
+      "registration": "registered",
+      "two_step_enabled": false,
+      "verification": {
+        "status": "verified"
+      }
+    },
+    "id": 14,
+    "type": "phone_changed"
+  },
+  {
+    "data": {
+      "phone": {
+        "display_phone_number": "+1 555-010-0001",
+        "id": "1000000000000201",
+        "verified_name": "Emulator Business",
+        "waba_id": "1000000000000101"
+      },
+      "settings": {
+        "phone_number_id": "1000000000000201",
+        "profile": {
+          "about": "WhatsApp Cloud API, locally.",
+          "address": "",
+          "description": "",
+          "email": "",
+          "messaging_product": "whatsapp",
+          "profile_picture_url": "",
+          "vertical": "OTHER",
+          "websites": []
+        },
+        "registration": "registered",
+        "two_step_enabled": false,
+        "verification": {
+          "status": "verified"
+        }
+      }
+    },
+    "id": 15,
+    "type": "phone_created"
+  },
+  {
+    "data": {
+      "phone_number_id": "1000000000000201",
+      "users": [
+        "15551230001"
+      ]
+    },
+    "id": 16,
+    "type": "blocklist_changed"
+  },
+  {
+    "data": {
+      "code": "fixture",
+      "deep_link_url": "http://localhost:4590/simulator?qr=fixture",
+      "phone_number_id": "1000000000000201",
+      "prefilled_message": "hello"
+    },
+    "id": 17,
+    "type": "qr_changed"
+  },
+  {
+    "data": "fixture",
+    "id": 18,
+    "type": "qr_deleted"
+  },
+  {
+    "data": {
+      "category": "UTILITY",
+      "components": [
+        {
+          "text": "hello",
+          "type": "BODY"
+        }
+      ],
+      "id": "2000000000000002",
+      "language": "en_US",
+      "name": "fixture",
+      "rejected_reason": null,
+      "status": "APPROVED",
+      "waba_id": "1000000000000101"
+    },
+    "id": 19,
+    "type": "template_changed"
+  },
+  {
+    "data": "2000000000000002",
+    "id": 20,
+    "type": "template_deleted"
+  },
+  {
+    "data": {
+      "attempts": [],
+      "body": "{\"entry\":[{\"changes\":[{\"field\":\"messages\",\"value\":{\"metadata\":{\"phone_number_id\":\"1000000000000201\"}}}],\"id\":\"1000000000000101\"}],\"object\":\"whatsapp_business_account\"}",
+      "endpoint": null,
+      "headers": {
+        "Content-Type": "application/json",
+        "User-Agent": "facebookexternalua",
+        "X-Hub-Signature-256": "sha256=d07889ed84c2f82a2c32115029e2eea6ac9aa4646dcec98ded3550e82aaab7f2"
+      },
+      "id": "hook.fixture",
+      "status": "no_endpoint",
+      "test": {
+        "field": "messages",
+        "scenario": "received",
+        "version": "v26.0"
+      },
+      "timestamp": "1700000000",
+      "total_attempts": 0,
+      "waba_id": "1000000000000101"
+    },
+    "id": 21,
+    "type": "webhook_recorded"
+  },
+  {
+    "data": {
+      "attempts": [],
+      "body": "{\"entry\":[{\"changes\":[{\"field\":\"messages\",\"value\":{\"metadata\":{\"phone_number_id\":\"1000000000000201\"}}}],\"id\":\"1000000000000101\"}],\"object\":\"whatsapp_business_account\"}",
+      "endpoint": null,
+      "headers": {
+        "Content-Type": "application/json",
+        "User-Agent": "facebookexternalua",
+        "X-Hub-Signature-256": "sha256=d07889ed84c2f82a2c32115029e2eea6ac9aa4646dcec98ded3550e82aaab7f2"
+      },
+      "id": "hook.fixture",
+      "status": "no_endpoint",
+      "test": {
+        "field": "messages",
+        "scenario": "received",
+        "version": "v26.0"
+      },
+      "timestamp": "1700000000",
+      "total_attempts": 0,
+      "waba_id": "1000000000000101"
+    },
+    "id": 22,
+    "type": "webhook_updated"
+  },
+  {
+    "data": {
+      "app_callback": null,
+      "bindings": [],
+      "fields": [],
+      "phone_callbacks": {},
+      "subscribed": false,
+      "waba_callback": null
+    },
+    "id": 23,
+    "type": "subscriptions_changed"
+  },
+  {
+    "data": [
+      {
+        "code": 131049,
+        "id": "2000000000000003",
+        "message_type": "text",
+        "mode": "async",
+        "recipient": null,
+        "remaining": 1,
+        "waba_id": "1000000000000101"
+      }
+    ],
+    "id": 24,
+    "type": "faults_changed"
+  }
+]

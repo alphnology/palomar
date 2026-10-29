@@ -1,0 +1,707 @@
+//! Versioned checkpoints commit immutable media before an atomic manifest replacement.
+//! Restore never resumes network requests or message workers; configuration still comes from startup.
+
+use crate::{
+    model::{Db, DeliveryError, DeliveryErrorData, Direction, MessageStatus},
+    state::AppState,
+    subscriptions::{Endpoint, Subscriptions},
+    webhook::{CaptureStatus, WebhookField},
+};
+use axum::body::Bytes;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs::{self, File, OpenOptions},
+    io::{self, Read, Write},
+    path::{Path, PathBuf},
+    sync::atomic::Ordering,
+};
+
+const MAX_MANIFEST: u64 = 64 * 1024 * 1024;
+mod migrate;
+const VERSION: u32 = 2;
+
+// Deliberately has no Debug implementation: PINs and callback query credentials are private.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Checkpoint {
+    version: u32,
+    next_id: u64,
+    data: Db,
+    pins: BTreeMap<String, String>,
+    callbacks: BTreeMap<String, String>,
+    windows: Vec<(String, String, u64)>,
+}
+
+fn invalid(message: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message)
+}
+fn media_dir(path: &Path) -> PathBuf {
+    let mut value = path.as_os_str().to_owned();
+    value.push(".media");
+    PathBuf::from(value)
+}
+fn digest(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+fn hash(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+fn private_file(path: &Path) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)
+}
+fn directory(path: &Path) -> io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    match builder.create(path) {
+        Ok(()) => Ok(()),
+        Err(error)
+            if error.kind() == io::ErrorKind::AlreadyExists
+                && fs::symlink_metadata(path)?.is_dir() =>
+        {
+            Ok(())
+        }
+        Err(error) => Err(error),
+    }
+}
+fn sync_directory(path: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        File::open(path)?.sync_all()?;
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+    }
+    Ok(())
+}
+fn read_bounded(path: &Path, maximum: u64) -> io::Result<Vec<u8>> {
+    let metadata = fs::symlink_metadata(path)?;
+    if !metadata.is_file() || metadata.len() > maximum {
+        return Err(invalid(
+            "Checkpoint file is not regular or exceeds its size limit.",
+        ));
+    }
+    let mut bytes = Vec::new();
+    File::open(path)?
+        .take(maximum + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > maximum {
+        return Err(invalid("Checkpoint grew beyond its size limit."));
+    }
+    Ok(bytes)
+}
+
+fn write_atomic(path: &Path, bytes: &[u8], state: &AppState) -> io::Result<()> {
+    let mut temporary = path.as_os_str().to_owned();
+    temporary.push(format!(
+        ".{}.{}.tmp",
+        std::process::id(),
+        state.request_id().0
+    ));
+    let temporary = PathBuf::from(temporary);
+    let result = (|| {
+        let mut file = private_file(&temporary)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        fs::rename(&temporary, path)?;
+        sync_directory(
+            path.parent()
+                .filter(|path| !path.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new(".")),
+        )
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    result
+}
+
+impl Checkpoint {
+    fn capture(state: &AppState) -> (Self, BTreeMap<String, Bytes>) {
+        state.mutate(|db, _events| {
+            let pins = db
+                .phone_settings
+                .iter()
+                .filter_map(|(id, phone)| phone.persisted_pin().map(|pin| (id.clone(), pin)))
+                .collect();
+            let mut callbacks = BTreeMap::new();
+            if let Some(endpoint) = &db.subscriptions.app {
+                callbacks.insert("app".into(), endpoint.0.to_string());
+            }
+            for binding in db.subscriptions.bindings.values() {
+                if let Some(endpoint) = &binding.callback {
+                    callbacks.insert(format!("waba:{}", binding.waba_id), endpoint.0.to_string());
+                }
+            }
+            callbacks.extend(
+                db.subscriptions
+                    .phones
+                    .iter()
+                    .map(|(id, endpoint)| (format!("phone:{id}"), endpoint.0.to_string())),
+            );
+            (
+                Self {
+                    version: VERSION,
+                    next_id: state.inner.resource_sequence.load(Ordering::Relaxed),
+                    data: db.clone(),
+                    pins,
+                    callbacks,
+                    windows: db
+                        .windows
+                        .iter()
+                        .map(|((phone, user), time)| (phone.clone(), user.clone(), *time))
+                        .collect(),
+                },
+                state.inner.media.snapshot(),
+            )
+        })
+    }
+    fn validate_message_references(&self) -> io::Result<()> {
+        use crate::model::MessageContent;
+        let db = &self.data;
+        for message in &db.messages {
+            let invalid_reply = message.reply_to.as_ref().is_some_and(|id| {
+                db.messages
+                    .iter()
+                    .find(|parent| &parent.id == id)
+                    .is_some_and(|parent| {
+                        parent.id == message.id
+                            || parent.phone_number_id != message.phone_number_id
+                            || parent.wa_id != message.wa_id
+                            || parent.waba_id != message.waba_id
+                    })
+            });
+            let invalid_content = match &message.content {
+                MessageContent::Media { media, .. } => {
+                    db.media.get(&media.id).is_some_and(|stored| {
+                        stored.phone_number_id != message.phone_number_id
+                            || stored.sha256 != media.sha256
+                            || stored.mime_type != media.mime_type
+                            || stored.file_size != media.file_size
+                    })
+                }
+                MessageContent::Template { template, .. } => db
+                    .templates
+                    .get(&template.id)
+                    .is_some_and(|stored| stored.waba_id != message.waba_id),
+                _ => false,
+            };
+            if invalid_reply || invalid_content {
+                return Err(invalid(
+                    "Checkpoint contains cross-conversation replies or inconsistent message content references.",
+                ));
+            }
+        }
+        // Missing targets remain valid frozen history after deletion or bounded-history eviction.
+        Ok(())
+    }
+
+    fn validate(&self, state: &AppState) -> io::Result<()> {
+        let db = &self.data;
+        if self.version != VERSION
+            || self.next_id == 0
+            || self.next_id >= 7_999_999_999_999_999
+            || db.app_id != crate::model::APP_ID
+            || db.waba_id != crate::model::WABA_ID
+            || db.catalog_id != crate::model::CATALOG_ID
+            || !db.businesses.contains_key(crate::accounts::BUSINESS_ID)
+            || db.businesses.len() > crate::accounts::MAX_BUSINESSES
+            || db.wabas.is_empty()
+            || db.wabas.len() > crate::accounts::MAX_WABAS
+            || db.catalogs.len() > 64
+            || !db.wabas.contains_key(crate::model::WABA_ID)
+            || db.phone_numbers.is_empty()
+            || db.phone_numbers.len() > 32
+            || db.sessions.len() > 128
+            || db.messages.len() > 1024
+            || db.webhooks.len() > 256
+            || db.templates.len() > 128
+            || db.media.len() > 128
+            || db.faults.len() > 64
+            || db.qr_codes.len() > 64
+            || db.blocked_users.values().any(|users| users.len() > 1024)
+            || self.windows.len() > 32 * 128
+        {
+            return Err(invalid(
+                "Unsupported checkpoint version, identity, counter, or resource capacity.",
+            ));
+        }
+        if db
+            .phone_numbers
+            .keys()
+            .any(|id| !db.phone_settings.contains_key(id))
+            || db
+                .phone_settings
+                .keys()
+                .any(|id| !db.phone_numbers.contains_key(id))
+            || self
+                .pins
+                .keys()
+                .any(|id| !db.phone_settings.contains_key(id))
+            || db
+                .phone_numbers
+                .iter()
+                .any(|(id, phone)| id != &phone.id || !db.wabas.contains_key(&phone.waba_id))
+            || db
+                .sessions
+                .iter()
+                .any(|(id, session)| id != &session.wa_id || crate::params::wa_id(id).is_err())
+            || db.messages.iter().any(|message| {
+                !db.phone_waba(&message.phone_number_id)
+                    .is_ok_and(|waba| waba == message.waba_id)
+            })
+            || db.media.iter().any(|(id, media)| {
+                id != &media.id
+                    || !hash(&media.sha256)
+                    || !db.phone_numbers.contains_key(&media.phone_number_id)
+            })
+        {
+            return Err(invalid(
+                "Checkpoint contains inconsistent resource references.",
+            ));
+        }
+        if db.qr_codes.iter().any(|(code, qr)| {
+            code != &qr.code || !db.phone_numbers.contains_key(&qr.phone_number_id)
+        }) || db.blocked_users.iter().any(|(phone, users)| {
+            !db.phone_numbers.contains_key(phone)
+                || users.iter().any(|user| crate::params::wa_id(user).is_err())
+        }) || self.windows.iter().any(|(phone, user, _)| {
+            !db.phone_numbers.contains_key(phone) || !db.sessions.contains_key(user)
+        }) || db.templates.iter().any(|(id, template)| {
+            id != &template.id
+                || !db.wabas.contains_key(&template.waba_id)
+                || crate::template_components::validate(&template.components).is_err()
+        }) {
+            return Err(invalid(
+                "Checkpoint contains inconsistent resource ownership or template components.",
+            ));
+        }
+        self.validate_message_references()?;
+        self.validate_accounts()?;
+        self.validate_ids()?;
+        let total = db
+            .media
+            .values()
+            .try_fold(0_u64, |used, media| used.checked_add(media.file_size))
+            .ok_or_else(|| invalid("Invalid media byte total."))?;
+        if total > state.inner.config.media_store_bytes {
+            return Err(invalid(
+                "Checkpoint media exceeds configured storage capacity.",
+            ));
+        }
+        Ok(())
+    }
+    fn validate_accounts(&self) -> io::Result<()> {
+        let db = &self.data;
+        if db
+            .businesses
+            .keys()
+            .chain(db.wabas.keys())
+            .chain(db.catalogs.keys())
+            .chain(db.phone_numbers.keys())
+            .chain(db.templates.keys())
+            .any(|id| id.len() != 16 || !id.bytes().all(|byte| byte.is_ascii_digit()))
+            || db
+                .businesses
+                .values()
+                .any(|business| crate::accounts::name(&business.name).is_err())
+            || db
+                .wabas
+                .values()
+                .any(|waba| crate::accounts::name(&waba.name).is_err())
+        {
+            return Err(invalid("Invalid account identity or name."));
+        }
+        if db
+            .businesses
+            .iter()
+            .any(|(id, business)| id != &business.id)
+            || db.wabas.iter().any(|(id, waba)| {
+                id != &waba.id
+                    || !db.businesses.contains_key(&waba.business_id)
+                    || waba.catalog_id.as_ref().is_some_and(|catalog| {
+                        db.catalogs
+                            .get(catalog)
+                            .is_none_or(|catalog| catalog.business_id != waba.business_id)
+                    })
+            })
+            || db.catalogs.iter().any(|(id, catalog)| {
+                id != &catalog.id || !db.businesses.contains_key(&catalog.business_id)
+            })
+            || db
+                .subscriptions
+                .bindings
+                .values()
+                .any(|binding| !db.wabas.contains_key(&binding.waba_id))
+            || db
+                .webhooks
+                .iter()
+                .any(|hook| !db.wabas.contains_key(&hook.waba_id))
+            || db.faults.iter().any(|fault| {
+                fault
+                    .waba_id
+                    .as_ref()
+                    .is_some_and(|id| !db.wabas.contains_key(id))
+            })
+        {
+            return Err(invalid("Inconsistent account ownership."));
+        }
+        Ok(())
+    }
+    fn validate_ids(&self) -> io::Result<()> {
+        let db = &self.data;
+        let mut ids = BTreeSet::from([&db.app_id]);
+        if db
+            .phone_numbers
+            .keys()
+            .chain(db.businesses.keys())
+            .chain(db.wabas.keys())
+            .chain(db.catalogs.keys())
+            .chain(db.templates.keys())
+            .chain(db.media.keys())
+            .chain(db.messages.iter().map(|message| &message.id))
+            .chain(db.webhooks.iter().map(|hook| &hook.id))
+            .any(|id| !ids.insert(id))
+        {
+            return Err(invalid("Checkpoint contains duplicate resource IDs."));
+        }
+        let numeric = db
+            .phone_numbers
+            .keys()
+            .chain(db.businesses.keys())
+            .chain(db.wabas.keys())
+            .chain(db.catalogs.keys())
+            .chain(db.templates.keys())
+            .filter_map(|id| id.parse::<u64>().ok())
+            .filter_map(|id| id.checked_sub(2_000_000_000_000_000));
+        let generated = db
+            .messages
+            .iter()
+            .map(|message| &message.id)
+            .chain(db.webhooks.iter().map(|hook| &hook.id))
+            .chain(db.media.keys())
+            .chain(db.qr_codes.keys())
+            .chain(db.faults.iter().map(|fault| &fault.id))
+            .filter_map(|id| {
+                id.rsplit('.')
+                    .next()
+                    .and_then(|sequence| u64::from_str_radix(sequence, 16).ok())
+            });
+        if numeric.chain(generated).any(|id| id >= self.next_id) {
+            return Err(invalid(
+                "Checkpoint allocation counter would reuse resource IDs.",
+            ));
+        }
+        Ok(())
+    }
+    fn prepare(&mut self, state: &AppState) -> io::Result<()> {
+        let db = &mut self.data;
+        for (id, pin) in std::mem::take(&mut self.pins) {
+            db.phone_settings
+                .get_mut(&id)
+                .ok_or_else(|| invalid("Unknown PIN owner."))?
+                .restore_pin(&pin)
+                .map_err(|_| invalid("Invalid persisted PIN."))?;
+        }
+        for (scope, url) in &self.callbacks {
+            let endpoint =
+                Endpoint::parse(url).map_err(|_| invalid("Invalid persisted callback."))?;
+            match scope.as_str() {
+                "app" => db.subscriptions.app = Some(endpoint),
+                id if id.starts_with("waba:") && db.wabas.contains_key(&id[5..]) => {
+                    db.subscriptions.binding_mut(&id[5..]).callback = Some(endpoint);
+                }
+                id if id.starts_with("phone:") && db.phone_numbers.contains_key(&id[6..]) => {
+                    db.subscriptions.phones.insert(id[6..].into(), endpoint);
+                }
+                _ => return Err(invalid("Unknown callback owner.")),
+            }
+        }
+        for (phone, user, time) in &self.windows {
+            if !db.phone_numbers.contains_key(phone) {
+                return Err(invalid("Invalid window owner."));
+            }
+            db.windows.insert((phone.clone(), user.clone()), *time);
+        }
+        for qr in db.qr_codes.values_mut() {
+            let mut link =
+                reqwest::Url::parse(&format!("{}/simulator", state.inner.config.base_url()))
+                    .map_err(|_| invalid("Cannot rebuild simulator link."))?;
+            link.query_pairs_mut().append_pair("qr", &qr.code);
+            qr.deep_link_url = link.into();
+        }
+        for message in &mut db.messages {
+            if message.direction == Direction::Outbound
+                && matches!(
+                    message.status,
+                    MessageStatus::Accepted | MessageStatus::Sent
+                )
+            {
+                message.status = MessageStatus::Failed;
+                message.error = Some(DeliveryError {
+                    code: 131_000,
+                    title: "Emulator restarted".into(),
+                    message: "Emulator restarted".into(),
+                    error_data: DeliveryErrorData {
+                        details: "Delivery was interrupted; submit a new message explicitly."
+                            .into(),
+                    },
+                });
+            }
+        }
+        for webhook in &mut db.webhooks {
+            let body: serde_json::Value = serde_json::from_str(&webhook.body)
+                .map_err(|_| invalid("Invalid persisted webhook."))?;
+            if body["entry"][0]["id"] != webhook.waba_id {
+                return Err(invalid("Webhook ownership does not match signed envelope."));
+            }
+            let change = &body["entry"][0]["changes"][0];
+            webhook.field = match change["field"].as_str() {
+                Some("messages") => WebhookField::Messages,
+                Some("message_template_status_update") => WebhookField::TemplateStatus,
+                _ => return Err(invalid("Unsupported persisted webhook field.")),
+            };
+            if webhook
+                .test
+                .as_ref()
+                .is_some_and(|test| !test.valid() || test.field != webhook.field.as_str())
+            {
+                return Err(invalid("Invalid persisted webhook test provenance."));
+            }
+            webhook.phone = change["value"]["metadata"]["phone_number_id"]
+                .as_str()
+                .unwrap_or_default()
+                .into();
+            if matches!(webhook.field, WebhookField::Messages)
+                && db
+                    .phone_numbers
+                    .get(&webhook.phone)
+                    .is_none_or(|phone| phone.waba_id != webhook.waba_id)
+            {
+                return Err(invalid(
+                    "Webhook phone does not belong to its signed owner.",
+                ));
+            }
+            webhook.destination = db.subscriptions.endpoint(&webhook.phone, &webhook.waba_id);
+            if matches!(
+                webhook.status,
+                CaptureStatus::Pending | CaptureStatus::Sending | CaptureStatus::Retrying
+            ) {
+                webhook.status = CaptureStatus::Failed;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl AppState {
+    /// Write a private, versioned checkpoint. Media bytes never enter the public state JSON.
+    ///
+    /// # Errors
+    /// Returns an I/O error without replacing the previous manifest if staging fails.
+    pub fn save_checkpoint(&self, path: &Path) -> io::Result<()> {
+        let _guard = self.inner.checkpoint.lock();
+        let (checkpoint, blobs) = Checkpoint::capture(self);
+        let bytes =
+            serde_json::to_vec(&checkpoint).map_err(|_| invalid("Could not encode checkpoint."))?;
+        if bytes.len() as u64 > MAX_MANIFEST {
+            return Err(invalid("Checkpoint manifest exceeds 64 MiB."));
+        }
+        let root = media_dir(path);
+        directory(&root)?;
+        let mut retained = BTreeSet::new();
+        for (id, media) in &checkpoint.data.media {
+            let bytes = blobs
+                .get(id)
+                .ok_or_else(|| invalid("Missing captured media bytes."))?;
+            if !hash(&media.sha256) || digest(bytes) != media.sha256 {
+                return Err(invalid("Captured media hash mismatch."));
+            }
+            retained.insert(media.sha256.clone());
+            let destination = root.join(&media.sha256);
+            if !destination.exists() {
+                write_atomic(&destination, bytes, self)?;
+            } else if digest(&read_bounded(&destination, media.file_size)?) != media.sha256 {
+                return Err(invalid(
+                    "Existing checkpoint media is corrupt; preserve the checkpoint and media directory, then restore a known-good backup or use a new checkpoint path.",
+                ));
+            }
+        }
+        sync_directory(&root)?;
+        write_atomic(path, &bytes, self)?;
+        for entry in fs::read_dir(&root)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if hash(&name) && !retained.contains(name.as_ref()) && entry.file_type()?.is_file() {
+                fs::remove_file(entry.path())?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Restore a checkpoint atomically; missing files leave the seeded state intact.
+    ///
+    /// # Errors
+    /// Rejects corrupt, oversized, inconsistent, or unsupported checkpoints before mutation.
+    pub fn restore_checkpoint(&self, path: &Path) -> io::Result<()> {
+        let _guard = self.inner.checkpoint.lock();
+        let bytes = match read_bounded(path, MAX_MANIFEST) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        let legacy = serde_json::from_slice::<serde_json::Value>(&bytes)
+            .is_ok_and(|value| value["version"] == 1);
+        let value = migrate::decode(&bytes)?;
+        let view: crate::subscriptions::SubscriptionView =
+            serde_json::from_value(value["data"]["subscriptions"].clone())
+                .map_err(|_| invalid("Invalid subscription settings."))?;
+        let mut checkpoint: Checkpoint =
+            serde_json::from_value(value).map_err(|_| invalid("Invalid checkpoint schema."))?;
+        checkpoint.data.subscriptions = Subscriptions::restore_view(view)
+            .map_err(|_| invalid("Invalid scoped subscriptions."))?;
+        checkpoint.validate(self)?;
+        checkpoint.prepare(self)?;
+        let mut blobs = BTreeMap::new();
+        let root = media_dir(path);
+        if !checkpoint.data.media.is_empty() && !fs::symlink_metadata(&root)?.is_dir() {
+            return Err(invalid(
+                "Media checkpoint directory must be a regular directory.",
+            ));
+        }
+        for (id, media) in &checkpoint.data.media {
+            let bytes = read_bounded(&root.join(&media.sha256), media.file_size)?;
+            if bytes.len() as u64 != media.file_size || digest(&bytes) != media.sha256 {
+                return Err(invalid("Checkpoint media is truncated or corrupt."));
+            }
+            blobs.insert(id.clone(), Bytes::from(bytes));
+        }
+        if legacy {
+            let mut backup = path.as_os_str().to_owned();
+            backup.push(format!(".v1.{}.bak", digest(&bytes)));
+            let backup = PathBuf::from(backup);
+            if backup.exists() {
+                if read_bounded(&backup, MAX_MANIFEST)? != bytes {
+                    return Err(invalid("Legacy backup does not match checkpoint."));
+                }
+            } else {
+                let mut file = private_file(&backup)?;
+                file.write_all(&bytes)?;
+                file.sync_all()?;
+            }
+        }
+        self.mutate(|db, events| {
+            self.inner.engine.reset(&self.inner.shutdown);
+            self.inner.media.restore(blobs);
+            self.inner.resource_sequence.store(
+                checkpoint
+                    .next_id
+                    .max(self.inner.resource_sequence.load(Ordering::Relaxed)),
+                Ordering::Relaxed,
+            );
+            self.inner.credentials.lock().clear();
+            *db = checkpoint.data;
+            events.publish(crate::events::EventKind::StateReset(
+                crate::events::Snapshot {
+                    data: db.clone(),
+                    settings: self.settings(),
+                    requests: self.requests(),
+                },
+            ));
+        });
+        Ok(())
+    }
+}
+
+/// An advisory file lease prevents two Palomar processes from checkpointing the same path.
+#[derive(Debug)]
+pub struct Persistence {
+    path: PathBuf,
+    _lease: File,
+}
+impl Persistence {
+    /// Acquire an exclusive OS-managed lease; crashes release the lock automatically.
+    ///
+    /// # Errors
+    /// Fails when the directory is unavailable or another process holds this checkpoint.
+    pub fn open(path: PathBuf) -> io::Result<Self> {
+        let mut lock = path.as_os_str().to_owned();
+        lock.push(".lock");
+        if fs::symlink_metadata(Path::new(&lock)).is_ok_and(|metadata| !metadata.is_file()) {
+            return Err(invalid("Checkpoint lock must be a regular file."));
+        }
+        let mut options = OpenOptions::new();
+        options.read(true).write(true).create(true).truncate(false);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let lease = options.open(Path::new(&lock))?;
+        lease.try_lock().map_err(|_| {
+            io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "Checkpoint is already in use or file locking is unavailable.",
+            )
+        })?;
+        Ok(Self {
+            path,
+            _lease: lease,
+        })
+    }
+    /// Restore before starting the listener.
+    ///
+    /// # Errors
+    /// Returns checkpoint validation and I/O failures.
+    pub fn restore(&self, state: &AppState) -> io::Result<()> {
+        state.restore_checkpoint(&self.path)
+    }
+
+    /// Checkpoint every five seconds, then once after cancellation, without blocking Tokio workers.
+    ///
+    /// # Errors
+    /// Returns the final checkpoint failure or a worker join error.
+    pub async fn run(
+        self,
+        state: AppState,
+        stop: tokio_util::sync::CancellationToken,
+    ) -> io::Result<()> {
+        let file = std::sync::Arc::new(self);
+        let mut interval = tokio::time::interval_at(
+            tokio::time::Instant::now() + std::time::Duration::from_secs(5),
+            std::time::Duration::from_secs(5),
+        );
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            let final_save = tokio::select! { biased; () = stop.cancelled() => true, _ = interval.tick() => false };
+            let file = file.clone();
+            let state = state.clone();
+            let result = tokio::task::spawn_blocking(move || state.save_checkpoint(&file.path))
+                .await
+                .map_err(|_| io::Error::other("Checkpoint worker stopped unexpectedly."))?;
+            if final_save {
+                return result;
+            }
+            if let Err(error) = result {
+                tracing::error!(%error, "checkpoint failed");
+            }
+        }
+    }
+}

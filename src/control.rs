@@ -1,0 +1,338 @@
+//! Local controls expose deterministic resources without returning secrets.
+
+pub(crate) mod accounts;
+pub(crate) mod businesses;
+
+use axum::response::{IntoResponse, Response};
+use axum::{
+    Extension, Json,
+    extract::{Path, Request, State, rejection::PathRejection},
+};
+use serde_json::{Value, json};
+
+use crate::{
+    errors::GraphError,
+    model::PHONE_ID,
+    params::{Params, wa_id},
+    state::{AppState, RequestId},
+};
+
+pub(crate) fn account_json(waba: String, value: Value) -> Response {
+    let mut response = Json(value).into_response();
+    response
+        .extensions_mut()
+        .insert(crate::state::RequestWaba(waba));
+    response
+}
+
+pub(crate) async fn health() -> Json<Value> {
+    Json(json!({"status": "ok", "service": "palomar", "version": env!("CARGO_PKG_VERSION")}))
+}
+
+pub(crate) async fn state(State(state): State<AppState>) -> Json<Value> {
+    let db = state.inner.db.read();
+    Json(json!({"data": *db, "settings": state.settings()}))
+}
+
+pub(crate) async fn reset(State(state): State<AppState>) -> Json<Value> {
+    state.reset();
+    Json(json!({"success": true}))
+}
+
+pub(crate) async fn requests(State(state): State<AppState>) -> Json<Value> {
+    Json(json!({"data": state.requests()}))
+}
+
+pub(crate) async fn conversations(State(state): State<AppState>) -> Json<Value> {
+    Json(json!({"data": state.inner.db.read().messages}))
+}
+
+pub(crate) async fn media(State(state): State<AppState>) -> Json<Value> {
+    Json(json!({"data": state.inner.db.read().media.values().collect::<Vec<_>>()}))
+}
+
+pub(crate) async fn webhooks(State(state): State<AppState>) -> Json<Value> {
+    Json(json!({"data": state.inner.db.read().webhooks}))
+}
+
+pub(crate) async fn webhook_settings(State(state): State<AppState>) -> Json<Value> {
+    Json(json!({"data":state.subscription_json()}))
+}
+
+pub(crate) async fn configure_webhook(
+    State(state): State<AppState>,
+    Extension(trace): Extension<RequestId>,
+    request: Request,
+) -> Result<Response, GraphError> {
+    let params = Params::parse(request, &trace).await?;
+    let scope = match params
+        .string("scope")
+        .map_err(|error| GraphError::engine(&trace, error))?
+        .unwrap_or("app")
+    {
+        "app" => crate::subscriptions::Scope::App,
+        "waba" => crate::subscriptions::Scope::Waba(
+            params
+                .string("waba_id")
+                .map_err(|error| GraphError::engine(&trace, error))?
+                .unwrap_or(crate::model::WABA_ID),
+        ),
+        "phone" => crate::subscriptions::Scope::Phone(
+            params
+                .required("phone_number_id")
+                .map_err(|error| GraphError::engine(&trace, error))?,
+        ),
+        _ => {
+            return Err(GraphError::invalid(
+                &trace,
+                "scope must be app, waba, or phone.",
+            ));
+        }
+    };
+    let owner = state
+        .callback_waba(scope, &params)
+        .map_err(|error| GraphError::engine(&trace, error))?;
+    state
+        .configure_callback(
+            scope,
+            &params,
+            crate::subscriptions::Activation::ConfigureAll,
+        )
+        .await
+        .map_err(|error| GraphError::engine(&trace, error))?;
+    Ok(account_json(
+        owner,
+        json!({"success":true,"data":state.subscription_json()}),
+    ))
+}
+
+pub(crate) async fn redeliver(
+    State(state): State<AppState>,
+    Extension(trace): Extension<RequestId>,
+    path: Result<Path<String>, PathRejection>,
+) -> Result<Json<Value>, GraphError> {
+    let Path(id) = path.map_err(|_| GraphError::invalid(&trace, "Invalid route encoding."))?;
+    state
+        .redeliver(&id)
+        .map_err(|error| GraphError::engine(&trace, error))?;
+    Ok(Json(json!({"success":true})))
+}
+
+pub(crate) async fn sessions(State(state): State<AppState>) -> Json<Value> {
+    Json(json!({"data": state.inner.db.read().sessions.values().collect::<Vec<_>>()}))
+}
+
+pub(crate) async fn faults(
+    State(state): State<AppState>,
+    Extension(trace): Extension<RequestId>,
+    request: Request,
+) -> Result<Json<Value>, GraphError> {
+    let params = Params::parse(request, &trace).await?;
+    let waba = params
+        .string("waba_id")
+        .map_err(|error| GraphError::engine(&trace, error))?;
+    let db = state.inner.db.read();
+    if waba.is_some_and(|id| !db.wabas.contains_key(id)) {
+        return Err(GraphError::invalid(&trace, "Unknown WABA scope."));
+    }
+    Ok(Json(
+        json!({"data":db.faults.iter().filter(|fault|waba.is_none_or(|waba|fault.waba_id.as_deref()==Some(waba))).collect::<Vec<_>>()}),
+    ))
+}
+
+pub(crate) async fn add_fault(
+    State(state): State<AppState>,
+    Extension(trace): Extension<RequestId>,
+    request: Request,
+) -> Result<Response, GraphError> {
+    let params = Params::parse(request, &trace).await?;
+    state
+        .add_fault(&params)
+        .map(|fault| {
+            let owner = fault.waba_id.clone();
+            let value = json!({"data":fault});
+            if let Some(owner) = owner {
+                account_json(owner, value)
+            } else {
+                Json(value).into_response()
+            }
+        })
+        .map_err(|error| GraphError::engine(&trace, error))
+}
+
+pub(crate) async fn clear_faults(
+    State(state): State<AppState>,
+    Extension(trace): Extension<RequestId>,
+    request: Request,
+) -> Result<Json<Value>, GraphError> {
+    let params = Params::parse(request, &trace).await?;
+    let waba = params
+        .string("waba_id")
+        .map_err(|error| GraphError::engine(&trace, error))?;
+    state
+        .remove_faults(None, waba)
+        .map(|removed| Json(json!({"success":true,"removed":removed})))
+        .map_err(|error| GraphError::engine(&trace, error))
+}
+
+pub(crate) async fn delete_fault(
+    State(state): State<AppState>,
+    Extension(trace): Extension<RequestId>,
+    path: Result<Path<String>, PathRejection>,
+    request: Request,
+) -> Result<Json<Value>, GraphError> {
+    let Path(id) = path.map_err(|_| GraphError::invalid(&trace, "Invalid route encoding."))?;
+    let params = Params::parse(request, &trace).await?;
+    let waba = params
+        .string("waba_id")
+        .map_err(|error| GraphError::engine(&trace, error))?;
+    state
+        .remove_faults(Some(&id), waba)
+        .map(|removed| Json(json!({"success":true,"removed":removed})))
+        .map_err(|error| GraphError::engine(&trace, error))
+}
+
+pub(crate) async fn session(
+    State(state): State<AppState>,
+    Extension(trace): Extension<RequestId>,
+    path: Result<Path<String>, PathRejection>,
+    request: Request,
+) -> Result<Json<Value>, GraphError> {
+    let Path(recipient) =
+        path.map_err(|_| GraphError::invalid(&trace, "Invalid route encoding."))?;
+    let params = Params::parse(request, &trace).await?;
+    let result = (|| {
+        let recipient = wa_id(&recipient)?;
+        if params.contains("name") {
+            if params.contains("online") {
+                return Err(crate::engine::EngineError::Invalid(
+                    "Update name and online in separate requests.",
+                ));
+            }
+            state.rename_session(recipient, &params)
+        } else {
+            state.set_online(recipient, params.boolean("online")?)
+        }
+    })();
+    result
+        .map(|session| Json(json!({"data": session})))
+        .map_err(|error| GraphError::engine(&trace, error))
+}
+
+pub(crate) async fn inbound(
+    State(state): State<AppState>,
+    Extension(trace): Extension<RequestId>,
+    path: Result<Path<String>, PathRejection>,
+    request: Request,
+) -> Result<Response, GraphError> {
+    let Path(recipient) =
+        path.map_err(|_| GraphError::invalid(&trace, "Invalid route encoding."))?;
+    let params = Params::parse(request, &trace).await?;
+    let result = (|| {
+        state.inbound(
+            params.string("phone_number_id")?.unwrap_or(PHONE_ID),
+            wa_id(&recipient)?,
+            params.inbound()?,
+        )
+    })();
+    result
+        .map(|message| account_json(message.waba_id.clone(), json!({"data":message})))
+        .map_err(|error| GraphError::engine(&trace, error))
+}
+
+pub(crate) async fn read(
+    State(state): State<AppState>,
+    Extension(trace): Extension<RequestId>,
+    path: Result<Path<String>, PathRejection>,
+    request: Request,
+) -> Result<Json<Value>, GraphError> {
+    let Path(recipient) =
+        path.map_err(|_| GraphError::invalid(&trace, "Invalid route encoding."))?;
+    let params = Params::parse(request, &trace).await?;
+    let result = (|| {
+        state.read_outbound(
+            params.string("phone_number_id")?.unwrap_or(PHONE_ID),
+            wa_id(&recipient)?,
+        )
+    })();
+    result
+        .map(|count| Json(json!({"success": true, "read": count})))
+        .map_err(|error| GraphError::engine(&trace, error))
+}
+
+pub(crate) async fn templates(State(state): State<AppState>) -> Json<Value> {
+    Json(json!({"data":state.inner.db.read().templates.values().collect::<Vec<_>>()}))
+}
+
+pub(crate) async fn review_template(
+    State(state): State<AppState>,
+    Extension(trace): Extension<RequestId>,
+    path: Result<Path<String>, PathRejection>,
+    request: Request,
+) -> Result<Json<Value>, GraphError> {
+    let Path(id) = path.map_err(|_| GraphError::invalid(&trace, "Invalid route encoding."))?;
+    let params = Params::parse(request, &trace).await?;
+    let status = params
+        .required("status")
+        .map_err(|error| GraphError::engine(&trace, error))?;
+    let status =
+        serde_json::from_value::<crate::templates::Status>(json!(status)).map_err(|_| {
+            GraphError::invalid(&trace, "Choose APPROVED, REJECTED, PAUSED, or DISABLED.")
+        })?;
+    state
+        .review_template(&id, status)
+        .map_err(|error| GraphError::engine(&trace, error))?;
+    Ok(Json(json!({"success":true})))
+}
+
+pub(crate) async fn create_session(
+    State(state): State<AppState>,
+    Extension(trace): Extension<RequestId>,
+    request: Request,
+) -> Result<Json<Value>, GraphError> {
+    let params = Params::parse(request, &trace).await?;
+    state
+        .create_session(&params)
+        .map(|session| Json(json!({"data": session})))
+        .map_err(|error| GraphError::engine(&trace, error))
+}
+
+pub(crate) async fn delete_session(
+    State(state): State<AppState>,
+    Extension(trace): Extension<RequestId>,
+    path: Result<Path<String>, PathRejection>,
+) -> Result<Json<Value>, GraphError> {
+    let Path(recipient) =
+        path.map_err(|_| GraphError::invalid(&trace, "Invalid route encoding."))?;
+    let result = (|| state.delete_session(wa_id(&recipient)?))();
+    result
+        .map(|()| Json(json!({"success":true})))
+        .map_err(|error| GraphError::engine(&trace, error))
+}
+
+pub(crate) async fn settings(State(state): State<AppState>) -> Json<Value> {
+    Json(json!({"data":state.settings()}))
+}
+pub(crate) async fn update_settings(
+    State(state): State<AppState>,
+    Extension(trace): Extension<RequestId>,
+    request: Request,
+) -> Result<Json<Value>, GraphError> {
+    let params = Params::parse(request, &trace).await?;
+    state
+        .update_settings(&params)
+        .map(|settings| Json(json!({"data":settings})))
+        .map_err(|error| GraphError::engine(&trace, error))
+}
+
+pub(crate) async fn create_phone(
+    State(state): State<AppState>,
+    Extension(trace): Extension<RequestId>,
+    request: Request,
+) -> Result<Response, GraphError> {
+    let params = Params::parse(request, &trace).await?;
+    state
+        .create_phone(&params)
+        .map(|phone| account_json(phone.waba_id.clone(), json!({"data":phone})))
+        .map_err(|error| GraphError::engine(&trace, error))
+}

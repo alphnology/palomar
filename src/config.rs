@@ -1,0 +1,203 @@
+//! Resolve CLI/environment configuration once, without exposing credentials in Debug.
+
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+
+use clap::{Parser, ValueEnum};
+use secrecy::{ExposeSecret, SecretString};
+use serde::Serialize;
+
+/// Authentication applies to Graph routes; emulator controls are local tooling.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, serde::Deserialize, ValueEnum)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthMode {
+    #[default]
+    Lenient,
+    Strict,
+}
+
+/// CLI flags override their corresponding environment variables.
+#[derive(Clone, Debug, Parser)]
+#[command(version, about = "WhatsApp Cloud API, locally")]
+pub struct Config {
+    /// Address to listen on (loopback by default).
+    #[arg(long, env = "PALOMAR_HOST", default_value_t = IpAddr::V4(Ipv4Addr::LOCALHOST))]
+    pub host: IpAddr,
+    /// HTTP port; use 0 to let the operating system choose an available port.
+    #[arg(long, env = "PALOMAR_PORT", default_value_t = 4590)]
+    pub port: u16,
+    /// Restore/checkpoint local state every five seconds and during graceful shutdown.
+    #[arg(long, env = "PALOMAR_PERSIST")]
+    pub persist: Option<std::path::PathBuf>,
+    /// Accept any nonreserved token, or require the admin token / active scoped credentials.
+    #[arg(long, env = "PALOMAR_AUTH_MODE", value_enum, default_value_t = AuthMode::Lenient)]
+    pub auth_mode: AuthMode,
+    /// Delay before evaluating an accepted outbound message (milliseconds).
+    #[arg(long, env = "PALOMAR_SENT_DELAY_MS", default_value_t = 100, value_parser = clap::value_parser!(u64).range(0..=60000))]
+    pub sent_delay_ms: u64,
+    /// Delay between sent and delivered for an online user (milliseconds).
+    #[arg(long, env = "PALOMAR_DELIVERED_DELAY_MS", default_value_t = 100, value_parser = clap::value_parser!(u64).range(0..=60000))]
+    pub delivered_delay_ms: u64,
+    /// Fail unknown recipients asynchronously instead of creating a session.
+    #[arg(long, env = "PALOMAR_NO_AUTO_CREATE_SESSIONS")]
+    pub no_auto_create_sessions: bool,
+    /// Require an inbound message within the past 24 hours before sending free-form text.
+    #[arg(long, env = "PALOMAR_ENFORCE_WINDOW")]
+    pub enforce_window: bool,
+    /// Timeout for each callback verification/delivery attempt (milliseconds).
+    #[arg(long, env = "PALOMAR_WEBHOOK_TIMEOUT_MS", default_value_t = 3000, value_parser = clap::value_parser!(u64).range(1..=10000))]
+    pub webhook_timeout_ms: u64,
+    /// Total attempts per webhook delivery run, including the first attempt.
+    #[arg(long, env = "PALOMAR_WEBHOOK_MAX_ATTEMPTS", default_value_t = 3, value_parser = clap::value_parser!(u32).range(1..=5))]
+    pub webhook_max_attempts: u32,
+    /// Initial retry backoff (milliseconds); doubles up to 30 seconds.
+    #[arg(long, env = "PALOMAR_WEBHOOK_RETRY_DELAY_MS", default_value_t = 500, value_parser = clap::value_parser!(u64).range(1..=10000))]
+    pub webhook_retry_delay_ms: u64,
+    /// Delay before simulated template review (milliseconds).
+    #[arg(long, env = "PALOMAR_TEMPLATE_REVIEW_DELAY_MS", default_value_t = 1000, value_parser = clap::value_parser!(u64).range(0..=60000))]
+    pub template_review_delay_ms: u64,
+    /// Leave templates pending until a manual review action.
+    #[arg(long, env = "PALOMAR_NO_AUTO_REVIEW_TEMPLATES")]
+    pub no_auto_review_templates: bool,
+    /// Maximum retained media bytes (1 byte to 512 MiB).
+    #[arg(long, env = "PALOMAR_MEDIA_STORE_BYTES", default_value_t = 134_217_728, value_parser = clap::value_parser!(u64).range(1..=536_870_912))]
+    pub media_store_bytes: u64,
+    #[arg(skip)]
+    public_url: Option<reqwest::Url>,
+    /// Token accepted in strict mode. Set through the environment, not argv.
+    #[arg(skip = SecretString::from("EMULATOR_TOKEN"))]
+    token: SecretString,
+    #[arg(skip = SecretString::from("emulator-app-secret"))]
+    app_secret: SecretString,
+}
+
+/// Invalid startup configuration is reported before opening a listener.
+#[derive(Debug, thiserror::Error)]
+pub enum ConfigError {
+    #[error(
+        "PALOMAR_TOKEN must be nonempty, contain no whitespace, and not start with palomar_scoped_"
+    )]
+    InvalidToken,
+    #[error("PALOMAR_TOKEN must contain valid Unicode")]
+    NonUnicodeToken,
+    #[error("PALOMAR_APP_SECRET must be nonempty, valid Unicode, and at most 4096 bytes")]
+    InvalidAppSecret,
+    #[error("PALOMAR_PUBLIC_URL must be an HTTP(S) origin without credentials, query, or fragment")]
+    InvalidPublicUrl,
+}
+
+impl Config {
+    /// Resolve arguments and read the secret separately so clap never prints its value.
+    ///
+    /// # Errors
+    /// Returns an error if the environment token is invalid.
+    pub fn from_env() -> Result<Self, ConfigError> {
+        let config = Self::parse();
+        let config = match std::env::var("PALOMAR_TOKEN") {
+            Ok(token) => config.with_token(token),
+            Err(std::env::VarError::NotPresent) => Ok(config),
+            Err(std::env::VarError::NotUnicode(_)) => Err(ConfigError::NonUnicodeToken),
+        }?;
+        let config = match std::env::var("PALOMAR_APP_SECRET") {
+            Ok(secret) => config.with_app_secret(secret),
+            Err(std::env::VarError::NotPresent) => Ok(config),
+            Err(std::env::VarError::NotUnicode(_)) => Err(ConfigError::InvalidAppSecret),
+        }?;
+        match std::env::var("PALOMAR_PUBLIC_URL") {
+            Ok(url) => config.with_public_url(&url),
+            Err(std::env::VarError::NotPresent) => Ok(config),
+            Err(std::env::VarError::NotUnicode(_)) => Err(ConfigError::InvalidPublicUrl),
+        }
+    }
+
+    /// Override the webhook signing secret without exposing it through clap.
+    ///
+    /// # Errors
+    /// Returns an error for empty secrets or values larger than 4096 bytes.
+    pub fn with_app_secret(mut self, secret: String) -> Result<Self, ConfigError> {
+        if secret.is_empty() || secret.len() > 4096 {
+            return Err(ConfigError::InvalidAppSecret);
+        }
+        self.app_secret = secret.into();
+        Ok(self)
+    }
+
+    /// Override the origin used for media URLs behind a reverse proxy.
+    ///
+    /// # Errors
+    /// Rejects URLs with paths, credentials, queries, or fragments.
+    pub fn with_public_url(mut self, value: &str) -> Result<Self, ConfigError> {
+        let url = reqwest::Url::parse(value).map_err(|_| ConfigError::InvalidPublicUrl)?;
+        if !matches!(url.scheme(), "http" | "https")
+            || url.host_str().is_none()
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.path() != "/"
+            || url.query().is_some()
+            || url.fragment().is_some()
+        {
+            return Err(ConfigError::InvalidPublicUrl);
+        }
+        self.public_url = Some(url);
+        Ok(self)
+    }
+
+    pub(crate) fn base_url(&self) -> String {
+        if let Some(url) = &self.public_url {
+            return url.as_str().trim_end_matches('/').into();
+        }
+        let host = match self.host {
+            IpAddr::V4(ip) if ip.is_unspecified() => IpAddr::V4(Ipv4Addr::LOCALHOST),
+            IpAddr::V6(ip) if ip.is_unspecified() => IpAddr::V6(std::net::Ipv6Addr::LOCALHOST),
+            host => host,
+        };
+        format!("http://{}", SocketAddr::new(host, self.port))
+    }
+
+    pub(crate) fn app_secret(&self) -> &str {
+        self.app_secret.expose_secret()
+    }
+
+    /// Supply an isolated credential, including in tests without mutating the environment.
+    ///
+    /// # Errors
+    /// Returns an error if the token is empty, contains whitespace, or uses the reserved scoped-token prefix.
+    pub fn with_token(mut self, token: String) -> Result<Self, ConfigError> {
+        if token.is_empty()
+            || token.chars().any(char::is_whitespace)
+            || token.starts_with(crate::credentials::PREFIX)
+        {
+            return Err(ConfigError::InvalidToken);
+        }
+        self.token = SecretString::from(token);
+        Ok(self)
+    }
+
+    #[must_use]
+    pub const fn address(&self) -> SocketAddr {
+        SocketAddr::new(self.host, self.port)
+    }
+
+    // HMAC verification compares fixed-size tags in constant time; never compare secret bytes directly.
+    fn matches_admin_token(&self, token: &str) -> bool {
+        use hmac::{Hmac, Mac};
+        type HmacSha256 = Hmac<sha2::Sha256>;
+        let Ok(mut expected) = HmacSha256::new_from_slice(self.token.expose_secret().as_bytes())
+        else {
+            return false;
+        };
+        let Ok(mut candidate) = HmacSha256::new_from_slice(token.as_bytes()) else {
+            return false;
+        };
+        expected.update(b"palomar-admin-token-comparison-v1");
+        candidate.update(b"palomar-admin-token-comparison-v1");
+        expected
+            .verify_slice(&candidate.finalize().into_bytes())
+            .is_ok()
+    }
+
+    pub(crate) fn accepts_token_in_mode(&self, token: &str, mode: AuthMode) -> bool {
+        !token.is_empty()
+            && !token.chars().any(char::is_whitespace)
+            && (mode == AuthMode::Lenient || self.matches_admin_token(token))
+    }
+}

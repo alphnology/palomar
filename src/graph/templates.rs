@@ -1,0 +1,262 @@
+//! Template Graph operations preserve Paloma's filters, field selection, and deletion shapes.
+
+use crate::{
+    engine::EngineError,
+    params::Params,
+    state::AppState,
+    template_components::{self, Component},
+    templates::{Category, Draft, Patch, Status, Template},
+};
+use axum::http::Method;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+
+pub(super) fn dispatch(
+    state: &AppState,
+    version: &str,
+    id: &str,
+    is_node: bool,
+    method: &Method,
+    params: &Params,
+) -> Result<Value, EngineError> {
+    match (is_node, method) {
+        (false, &Method::POST) => {
+            let draft = Draft {
+                name: name(params.required("name")?)?.into(),
+                language: language(params.required("language")?)?.into(),
+                category: category(params.required("category")?)?,
+                components: components(params, true)?
+                    .ok_or(EngineError::Missing("components is required."))?,
+            };
+            unsupported(params)?;
+            let template = state.create_template(id, draft)?;
+            Ok(json!({"id":template.id,"status":template.status,"category":template.category}))
+        }
+        (false, &Method::GET) => list(state, version, id, params),
+        (false, &Method::DELETE) => {
+            state.delete_templates(
+                id,
+                name(params.required("name")?)?,
+                params.string("hsm_id")?,
+            )?;
+            Ok(json!({"success":true}))
+        }
+        (true, &Method::GET) => {
+            let db = state.inner.db.read();
+            let template = db
+                .templates
+                .get(id)
+                .ok_or(EngineError::Invalid("Unknown template."))?;
+            selected(template, params.fields())
+        }
+        (true, &Method::POST) => {
+            if params.value("name").is_some()
+                || params.value("language").is_some()
+                || params.value("status").is_some()
+            {
+                return Err(EngineError::Invalid(
+                    "Template name, language, and status cannot be edited through Graph.",
+                ));
+            }
+            unsupported(params)?;
+            let category = params.string("category")?.map(category).transpose()?;
+            let components = components(params, false)?;
+            if category.is_none() && components.is_none() {
+                return Err(EngineError::Missing(
+                    "Supply category or components to edit a template.",
+                ));
+            }
+            state.edit_template(
+                id,
+                Patch {
+                    category,
+                    components,
+                },
+            )?;
+            Ok(json!({"success":true}))
+        }
+        _ => Err(EngineError::Invalid("Unsupported template operation.")),
+    }
+}
+
+fn unsupported(params: &Params) -> Result<(), EngineError> {
+    if params
+        .string("parameter_format")?
+        .is_some_and(|format| format != "POSITIONAL")
+    {
+        return Err(EngineError::Invalid(
+            "Only POSITIONAL template variables are implemented.",
+        ));
+    }
+    if params.value("allow_category_change").is_some() && params.boolean("allow_category_change")? {
+        return Err(EngineError::Invalid(
+            "Automatic template category reassignment is not implemented.",
+        ));
+    }
+    Ok(())
+}
+fn components(params: &Params, required: bool) -> Result<Option<Vec<Component>>, EngineError> {
+    let Some(value) = params.value("components") else {
+        return if required {
+            Err(EngineError::Missing("components is required."))
+        } else {
+            Ok(None)
+        };
+    };
+    let parsed=decode::<Vec<Component>>(value).map_err(|_|EngineError::Invalid("components must contain BODY text and optional TEXT HEADER/FOOTER; media, buttons, and authentication components are not implemented."))?;
+    template_components::validate(&parsed)?;
+    Ok(Some(parsed))
+}
+fn decode<T: DeserializeOwned>(value: &Value) -> Result<T, serde_json::Error> {
+    if let Some(text) = value.as_str() {
+        serde_json::from_str(text)
+    } else {
+        serde_json::from_value(value.clone())
+    }
+}
+fn name(value: &str) -> Result<&str, EngineError> {
+    if value.is_empty()
+        || value.len() > 512
+        || !value
+            .bytes()
+            .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == b'_')
+    {
+        return Err(EngineError::Invalid(
+            "Template names must contain 1 to 512 lowercase ASCII letters, digits, or underscores.",
+        ));
+    }
+    Ok(value)
+}
+fn language(value: &str) -> Result<&str, EngineError> {
+    let (base, region) = value
+        .split_once('_')
+        .map_or((value, None), |(base, region)| (base, Some(region)));
+    if !(2..=3).contains(&base.len())
+        || !base.bytes().all(|ch| ch.is_ascii_lowercase())
+        || region.is_some_and(|region| {
+            region.len() != 2 || !region.bytes().all(|ch| ch.is_ascii_uppercase())
+        })
+    {
+        return Err(EngineError::Invalid(
+            "language must be a locale such as en or en_US.",
+        ));
+    }
+    Ok(value)
+}
+fn category(value: &str) -> Result<Category, EngineError> {
+    match value {
+        "MARKETING" => Ok(Category::Marketing),
+        "UTILITY" => Ok(Category::Utility),
+        _ => Err(EngineError::Invalid(
+            "Only MARKETING and UTILITY text templates are implemented.",
+        )),
+    }
+}
+
+fn selected(template: &Template, fields: Option<&str>) -> Result<Value, EngineError> {
+    let mut value = json!(template);
+    if let Some(object) = value.as_object_mut() {
+        object.remove("waba_id");
+    }
+    if let Some(fields) = fields {
+        let fields = fields.split(',').map(str::trim).collect::<Vec<_>>();
+        let object = value
+            .as_object_mut()
+            .ok_or(EngineError::Invalid("Template fields unavailable."))?;
+        if fields.iter().any(|field| !object.contains_key(*field)) {
+            return Err(EngineError::Invalid("Unknown template field requested."));
+        }
+        object.retain(|key, _| key == "id" || fields.contains(&key.as_str()));
+    }
+    Ok(value)
+}
+
+fn list(
+    state: &AppState,
+    version: &str,
+    waba: &str,
+    params: &Params,
+) -> Result<Value, EngineError> {
+    if params.value("before").is_some() {
+        return Err(EngineError::Invalid(
+            "Backward template pagination is not implemented; use after.",
+        ));
+    }
+    let name = params.string("name")?;
+    let language = params.string("language")?;
+    let category = params.string("category")?.map(category).transpose()?;
+    let status = params
+        .string("status")?
+        .map(|value| {
+            serde_json::from_value::<Status>(json!(value))
+                .map_err(|_| EngineError::Invalid("Unknown template status filter."))
+        })
+        .transpose()?;
+    let limit = params
+        .value("limit")
+        .map(|value| {
+            value
+                .as_u64()
+                .or_else(|| value.as_str().and_then(|text| text.parse().ok()))
+                .filter(|value| (1..=100).contains(value))
+                .ok_or(EngineError::Invalid("limit must be between 1 and 100."))
+        })
+        .transpose()?
+        .unwrap_or(25);
+    let after = params.string("after")?.map(parse_cursor).transpose()?;
+    let db = state.inner.db.read();
+    let candidates = db
+        .templates
+        .values()
+        .filter(|item| {
+            item.waba_id == waba
+                && name.is_none_or(|name| item.name.contains(name))
+                && language.is_none_or(|language| item.language == language)
+                && category.is_none_or(|category| item.category == category)
+                && status.is_none_or(|status| item.status == status)
+        })
+        .collect::<Vec<_>>();
+    let items = candidates
+        .iter()
+        .copied()
+        .filter(|item| after.is_none_or(|after| item.id.as_str() > after))
+        .take(usize::try_from(limit).map_err(|_| EngineError::Invalid("Invalid page size."))?)
+        .collect::<Vec<_>>();
+    let data = items
+        .iter()
+        .map(|item| selected(item, params.fields()))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut result = json!({"data":data});
+    if let (Some(first), Some(last)) = (items.first(), items.last()) {
+        result["paging"] = json!({"cursors":{"before":cursor(&first.id),"after":cursor(&last.id)}});
+        if candidates.iter().any(|item| item.id > last.id) {
+            let mut url = reqwest::Url::parse(&format!(
+                "{}/{version}/{waba}/message_templates",
+                state.inner.config.base_url()
+            ))
+            .map_err(|_| EngineError::Invalid("Invalid pagination origin."))?;
+            {
+                let mut pairs = url.query_pairs_mut();
+                pairs
+                    .append_pair("after", &cursor(&last.id))
+                    .append_pair("limit", &limit.to_string());
+                for key in ["name", "language", "category", "status", "fields"] {
+                    if let Some(value) = params.string(key)? {
+                        pairs.append_pair(key, value);
+                    }
+                }
+            }
+            result["paging"]["next"] = json!(url.as_str());
+        }
+    }
+    Ok(result)
+}
+fn cursor(id: &str) -> String {
+    format!("palomar-template-{id}")
+}
+fn parse_cursor(value: &str) -> Result<&str, EngineError> {
+    value
+        .strip_prefix("palomar-template-")
+        .filter(|id| id.len() == 16 && id.bytes().all(|byte| byte.is_ascii_digit()))
+        .ok_or(EngineError::Invalid("Invalid template pagination cursor."))
+}
