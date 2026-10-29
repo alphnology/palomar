@@ -1,0 +1,11 @@
+//! Resource values and synchronous rules shared by Palomar application adapters.
+//!
+//! This crate has no HTTP, async runtime, filesystem, application-state, or UI dependency.
+//! Callers supply time explicitly and own locking, atomic commits, persistence, and events.
+
+pub mod accounts;
+pub mod messages;
+pub mod phone;
+pub mod sessions;
+pub mod templates;
+pub mod validation;
