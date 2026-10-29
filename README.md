@@ -1,0 +1,1088 @@
+<p align="center">
+  <img src="assets/palomar-wordmark.svg" alt="Palomar" width="440">
+</p>
+
+# WhatsApp Cloud API, locally
+
+Palomar is the local emulator companion to Paloma. It is being built as one Rust
+binary with a developer portal and multi-user simulator. The API is at an early
+stage: **text/media/location/contact messaging, reply buttons/lists, positional text
+templates, verified webhooks, multi-WABA accounts, multi-number controls, runtime settings, and opt-in
+checkpoints are implemented**.
+See the implementation plan below for remaining compatibility and UI work.
+
+## Run locally
+
+Install Rust through rustup; the repository selects Rust 1.94 with rustfmt and Clippy.
+The API server needs no Node installation or frontend build:
+
+```sh
+cargo run --locked
+```
+
+To include the developer portal and user simulator, use Node 24.22.1 (pinned in
+`.node-version`) and npm 11.6.2:
+
+```sh
+npm ci --prefix ui
+npm run build --prefix ui
+cargo run --locked --features embed-ui
+```
+
+Open `http://127.0.0.1:4590/portal` or `http://127.0.0.1:4590/simulator`.
+Without `embed-ui`, these URLs show setup instructions with HTTP 503. Full builds
+embed generated files at compile time; the binary does not read `ui/dist` at runtime.
+
+The default address is `http://127.0.0.1:4590`. Try:
+
+```sh
+curl http://127.0.0.1:4590/_emulator/health
+curl http://127.0.0.1:4590/_emulator/state
+curl -H 'Authorization: Bearer EMULATOR_TOKEN' \
+  http://127.0.0.1:4590/v26.0/1000000000000201
+curl -H 'Authorization: Bearer EMULATOR_TOKEN' \
+  http://127.0.0.1:4590/v26.0/1000000000000101/phone_numbers
+```
+
+## Local browser access
+
+Requests require a loopback Host/authority or the exact configured listener/public
+origin. `localhost`, loopback IPs (including IPv6), and mapped loopback Docker ports
+are accepted. For LAN/proxy names, set `PALOMAR_PUBLIC_URL` to the intended origin;
+binding `0.0.0.0` does not allow arbitrary hostnames. Forwarded headers are not trusted.
+Browser Origin must match the request/public origin; the loopback Vite origin on
+HTTP port 5173 is also allowed through the development proxy. Null/hostile origins
+and cross-site requests without a trusted Origin are rejected before bodies or SSE.
+Read-only top-level page navigations (GET/HEAD with `Sec-Fetch-Mode: navigate` and
+`Sec-Fetch-Dest: document`) are allowed, so links to `/portal` or a QR preview from other
+sites and local apps open normally; frames and subresources are not. `GET /` and
+`GET /_emulator/health` skip the authority check so probes can use any host name.
+CLI/SDK calls can omit browser headers. Local controls remain administrative tools;
+this request policy does not turn them into authenticated remote administration.
+
+## Configuration
+
+Flags override their corresponding environment variables. Defaults are deterministic.
+
+| Flag | Environment | Default |
+|---|---|---|
+| `--host` | `PALOMAR_HOST` | `127.0.0.1` |
+| `--port` | `PALOMAR_PORT` | `4590` (use `0` for an assigned port) |
+| `--persist` | `PALOMAR_PERSIST` | Disabled |
+| `--auth-mode` | `PALOMAR_AUTH_MODE` | `lenient` |
+| Environment only | `PALOMAR_TOKEN` | `EMULATOR_TOKEN` |
+| Environment only | `PALOMAR_APP_SECRET` | `emulator-app-secret` |
+| `--sent-delay-ms` | `PALOMAR_SENT_DELAY_MS` | `100` |
+| `--delivered-delay-ms` | `PALOMAR_DELIVERED_DELAY_MS` | `100` |
+| `--no-auto-create-sessions` | `PALOMAR_NO_AUTO_CREATE_SESSIONS` | `false` |
+| `--enforce-window` | `PALOMAR_ENFORCE_WINDOW` | `false` |
+| `--webhook-timeout-ms` | `PALOMAR_WEBHOOK_TIMEOUT_MS` | `3000` |
+| `--webhook-max-attempts` | `PALOMAR_WEBHOOK_MAX_ATTEMPTS` | `3` |
+| `--webhook-retry-delay-ms` | `PALOMAR_WEBHOOK_RETRY_DELAY_MS` | `500` |
+| `--template-review-delay-ms` | `PALOMAR_TEMPLATE_REVIEW_DELAY_MS` | `1000` |
+| `--no-auto-review-templates` | `PALOMAR_NO_AUTO_REVIEW_TEMPLATES` | `false` |
+| `--media-store-bytes` | `PALOMAR_MEDIA_STORE_BYTES` | `134217728` (128 MiB) |
+| Environment only | `PALOMAR_PUBLIC_URL` | Listener origin |
+
+`lenient` accepts any nonempty nonreserved token without whitespace as an admin.
+`strict` accepts the configured admin token and valid issued credentials. Tokens
+starting with `palomar_scoped_` always require an active issued credential; this
+prefix is reserved and cannot be used for `PALOMAR_TOKEN`. Graph routes accept Bearer authorization or `access_token` in
+parameters. An Authorization header takes precedence, then body parameters, then
+query parameters. JSON and URL-encoded bodies are supported, up to 1 MiB; the media
+upload edge also accepts bounded multipart/form-data. Request handlers have a 30-second deadline;
+established live streams stay open until disconnect or shutdown.
+
+Emulator controls are unauthenticated local development endpoints. Binding to
+`0.0.0.0` exposes them to the network; use the default loopback address for local work.
+State is in memory and is recreated on restart. `POST /_emulator/reset` reseeds the
+resource database, messages, media files, and captured webhooks, and cancels pending work.
+Startup configuration and request diagnostics are retained. Resource IDs are not
+reused within a process, including across resets.
+
+## Implemented API
+
+- `GET /` and `GET /_emulator/health`: service health/version.
+- `GET /_emulator/state`: seeded resource data and auth mode, without credentials.
+- `POST /_emulator/reset`: restore seeded resources.
+- `GET /_emulator/requests`: latest 256 completed requests (method, route template,
+  status, correlation ID, and server-resolved WABA attribution when applicable). Raw URLs, headers, bodies, and tokens are omitted.
+- `GET /_emulator/events`: live Server-Sent Events (SSE) for both UIs.
+- `GET /portal` and `GET /simulator`: embedded React shells (with `embed-ui`).
+- `GET /{version}/{id}`: business, app, WABA, phone, catalog, or uploaded media metadata.
+- `GET/POST /_emulator/credentials`, `DELETE /_emulator/credentials/{id}`: issue/list/revoke scoped local tokens.
+- `GET/POST /_emulator/businesses`, `PATCH/DELETE /_emulator/businesses/{id}`: local business management.
+- `GET/POST /_emulator/wabas`, `PATCH/DELETE /_emulator/wabas/{id}`: local account management.
+- `GET /{version}/{business}/owned_whatsapp_business_accounts`: owned WABAs.
+- `POST /{version}/{phone}/media`: upload one multipart file.
+- `DELETE /{version}/{media-id}`: delete uploaded media.
+- `GET/HEAD /_media/{id}`: authenticated download using a signed, expiring URL.
+- `GET /_emulator/media`: media metadata, without file bytes.
+- `GET /{version}/{waba}/phone_numbers`: list business numbers.
+- `POST /{version}/{phone}/messages`: send text, media, location, contacts, reply buttons/lists, reactions, or approved text templates; mark inbound messages read.
+- `GET/POST /_emulator/sessions`: list/create simulated users.
+- `PATCH/DELETE /_emulator/sessions/{wa_id}`: rename, change online status, or delete safely.
+- `POST /_emulator/sessions/{wa_id}/messages`: send supported inbound messages/replies.
+- `POST /_emulator/phone_numbers`: provision a local business number.
+- `GET/PUT /_emulator/settings`: inspect/update nonsecret runtime preferences.
+- `POST /_emulator/sessions/{wa_id}/read`: mark delivered business messages read.
+- `GET /_emulator/conversations`: chronological message records (each includes its
+  user, business number, direction, status, and optional failure).
+- `GET /_emulator/webhooks`: signed captures and delivery attempt records.
+- `POST /_emulator/webhooks/{id}/redeliver`: start another delivery run.
+- `GET/PUT /_emulator/webhook`: inspect/configure verified app, WABA, or phone callbacks.
+- `GET/POST/DELETE /_emulator/faults` and `DELETE /_emulator/faults/{id}`: manage faults.
+- `GET/POST/DELETE /{version}/{app}/subscriptions`: app webhook registration.
+- `GET/POST/DELETE /{version}/{waba}/subscribed_apps`: WABA activation and overrides.
+- `POST /{version}/{phone}` with `webhook_configuration`: verify/set a phone override.
+- `POST /{version}/{phone}/register`, `/deregister`, `/request_code`, `/verify_code`:
+  simulate registration and verification.
+- `POST /{version}/{phone}` with `pin`: set a six-digit two-step PIN.
+- `GET/POST /{version}/{phone}/whatsapp_business_profile`: read/patch business profiles.
+- `GET/POST/DELETE /{version}/{phone}/block_users`: manage a per-number block list.
+- `GET/POST/DELETE /{version}/{phone}/message_qrdls`: manage local QR preview records.
+- `GET/DELETE /{version}/{phone}/message_qrdls/{code}`: read/delete a specific record.
+- `GET/POST/DELETE /{version}/{waba}/message_templates`: list/create/delete templates.
+- `GET/POST /{version}/{template-id}`: read/edit a template.
+- `GET /_emulator/templates`: current template records.
+- `POST /_emulator/templates/{id}/review`: manually simulate a review decision.
+
+Any numeric `vNN.N` version is accepted. Node reads support comma-separated `fields`;
+`id` is always included. Unsupported Graph operations return an explicit error.
+Responses include `x-request-id`; Graph errors use the same value as `fbtrace_id`.
+Set `RUST_LOG=debug` for structured request diagnostics on stderr.
+
+## Text round trip
+
+In `/portal`, send a business text to Ana (`15551230001`) or Ben (`15551230002`).
+In `/simulator`, reply from that user's phone, click **Mark read** for delivered
+business messages, or go offline to hold delivery. Inspect captured payloads and
+signatures in the portal's webhook journal.
+
+The same loop works through HTTP:
+
+```sh
+curl -H 'Authorization: Bearer EMULATOR_TOKEN' -H 'Content-Type: application/json' \
+  http://127.0.0.1:4590/v26.0/1000000000000201/messages \
+  -d '{"messaging_product":"whatsapp","to":"15551230001","type":"text","text":{"body":"Hello from the business"}}'
+curl -H 'Content-Type: application/json' \
+  http://127.0.0.1:4590/_emulator/sessions/15551230001/messages \
+  -d '{"type":"text","text":{"body":"Hi from Ana"}}'
+curl http://127.0.0.1:4590/_emulator/conversations
+curl http://127.0.0.1:4590/_emulator/webhooks
+```
+
+A successful Graph response means **accepted**. After the configured delays, the
+message becomes `sent`, then `delivered` if its simulated user is online. Offline
+messages remain sent until the user comes online and the delivery delay has elapsed.
+Recipient phones show business messages only after delivery; queued and failed texts
+remain available in the conversation API and webhook journal.
+Reading affects delivered messages only; it never skips lifecycle stages. Repeating
+read or online actions does not duplicate status webhooks. Inbound text starts as
+`delivered`; Graph `status: "read"` marks it and earlier inbound messages in that
+conversation read, without emitting another inbound webhook.
+
+Unknown recipients are auto-created by default. With `--no-auto-create-sessions`,
+they instead fail asynchronously with code `131026`. With `--enforce-window`, a
+simulated user must send inbound text within the preceding 24 hours; otherwise the
+accepted outbound message fails with code `131047`. A failed message is terminal.
+Optional reply `context.message_id` must refer to the same conversation. Callback
+data is echoed in outbound status events.
+
+Text is limited to 4096 Unicode characters, callback data to 512, simulated users to
+128, retained messages to 1024, and pending lifecycle tasks to 256. Capacity errors
+return HTTP 429; reset clears message history. The webhook journal retains the latest
+256 captures, evicting its oldest entries without deleting conversation messages.
+Timers are bounded to 0–60000 ms; lifecycle tasks are tracked and cancelled on reset
+or shutdown.
+
+## Webhook delivery
+
+Start the included local receiver in a separate terminal:
+
+```sh
+node examples/webhook-receiver.mjs
+```
+
+In `/portal`, enter `http://127.0.0.1:3000/webhook`, verification token
+`emulator-verify-token`, and click **Verify and save callback**. The receiver verifies
+POST signatures with the seeded app secret and prints received payloads. If you
+changed `PALOMAR_APP_SECRET`, supply the same value to both processes. It also accepts
+`WEBHOOK_VERIFY_TOKEN` and `RECEIVER_PORT` for receiver configuration.
+
+The local control API performs the same verification and activates the WABA:
+
+```sh
+curl -X PUT -H 'Content-Type: application/json' \
+  http://127.0.0.1:4590/_emulator/webhook \
+  -d '{"scope":"app","callback_url":"http://127.0.0.1:3000/webhook","verify_token":"emulator-verify-token","fields":["messages"]}'
+```
+
+`scope` may be `app`, `waba`, or `phone` (with `phone_number_id`). A nonempty callback
+URL is committed only after the receiver returns HTTP 200 with the exact
+`hub.challenge` from a GET containing `hub.mode=subscribe` and `hub.verify_token`.
+Empty `callback_url` clears that scope without a handshake. Control writes activate
+the WABA and update the app's subscribed fields; `fields: []` disables callback
+forwarding while events remain captured. Query strings and verification tokens are omitted from saved views and
+request diagnostics. Re-enter the full URL, including its query, when changing it.
+
+For Graph-compatible setup, first register the app, then subscribe the WABA:
+
+```sh
+curl -H 'Authorization: Bearer EMULATOR_TOKEN' -H 'Content-Type: application/json' \
+  http://127.0.0.1:4590/v26.0/1000000000000001/subscriptions \
+  -d '{"object":"whatsapp_business_account","callback_url":"http://127.0.0.1:3000/webhook","verify_token":"emulator-verify-token","fields":"messages"}'
+curl -X POST -H 'Authorization: Bearer EMULATOR_TOKEN' \
+  http://127.0.0.1:4590/v26.0/1000000000000101/subscribed_apps
+```
+
+WABA registration accepts `override_callback_uri` plus `verify_token`. Phone overrides
+use `{"webhook_configuration":{"override_callback_uri":"...","verify_token":"..."}}`.
+Message delivery selects **phone override → WABA override → app callback**. Template
+status updates select **WABA override → app callback**, without a phone override.
+Each capture requires its own field subscription as well as WABA activation. Graph registration
+keeps app fields and WABA activation separate; deleting the WABA subscription disables
+forwarding for new captures. The [Meta collection](https://www.postman.com/meta/whatsapp-business-platform/request/13382743-1293399e-36eb-47a3-8b15-4a0fe8f2a9c4)
+provides the WABA override reference.
+
+Every capture preserves its exact UTF-8 `body` and `X-Hub-Signature-256` HMAC-SHA256
+header. Signature verification uses `PALOMAR_APP_SECRET`; do not reformat the body before
+checking its signature. Signed POSTs contain no Graph authorization token.
+
+A delivery run freezes its selected destination and signed payload. Configuration
+changes apply to new captures and new redelivery runs; active runs keep their original routing. HTTP 2xx succeeds;
+network errors, timeouts, HTTP 408/429, and 5xx retry with exponential backoff capped
+at 30 seconds. Other HTTP statuses fail immediately; redirects are not followed.
+Callback requests go directly to the destination; `HTTP_PROXY`, `HTTPS_PROXY`, and
+system proxy settings are ignored for delivery and verification. Internal message
+statuses remain monotonic, but independent callback/retry tasks can complete out of
+order. Capacity pressure can omit a callback; the local journal records the outcome.
+A rejected manual redelivery leaves the retained capture and attempts unchanged.
+Attempts default to three total, with 500 ms initial backoff and a 3-second deadline.
+CLI limits are 1–5 attempts, 1–10000 ms timeout, and 1–10000 ms initial backoff.
+Verification responses are limited to 4 KiB. Each emulator allows 32 delivery runs and
+8 simultaneous verifications. Excess captures become `queue_full` and remain available
+for manual redelivery; no unbounded pending queue is created.
+
+The portal shows `pending`, `sending`, `retrying`, `delivered`, or `failed`, plus
+per-attempt status/error, destination, and duration. `no_endpoint` and `not_subscribed`
+remain visible without making a POST. Each capture retains its last 16 attempts and
+a cumulative count. Redelivery uses current routing/subscription settings with the
+original body and signature, never creates another capture, and refuses concurrent
+runs for the same capture. Receivers should deduplicate repeated message IDs.
+Reset and shutdown cancel pending verification, delivery, and retry work. Eviction
+from the 256-entry journal stops further retries; an already-sent request cannot be
+recalled. Inbound media, typing, and billing metadata remain planned.
+
+## Text template management
+
+Create a text template using Paloma's request shape:
+
+```sh
+curl -H 'Authorization: Bearer EMULATOR_TOKEN' -H 'Content-Type: application/json' \
+  http://127.0.0.1:4590/v26.0/1000000000000101/message_templates \
+  -d '{"name":"hello_world","language":"en_US","category":"UTILITY","components":[{"type":"BODY","text":"Hello {{1}}","example":{"body_text":[["Ana"]]}}]}'
+```
+
+Creation returns `id`, `status=PENDING`, and `category`. Names contain 1–512 lowercase
+ASCII letters, digits, or underscores; each name/language pair must be unique.
+Locale syntax accepts `en` or `en_US` forms without validating Meta's full language
+catalog. Categories are `UTILITY` or `MARKETING`. A template requires one `BODY`
+(up to 1,024 characters), with optional `HEADER` of `format=TEXT` and `FOOTER`
+(up to 60 characters each). Components cannot repeat. Numbered variables must use
+consecutive `{{1}}`, `{{2}}` positions: up to ten distinct body variables, one header
+variable, none in footers. Repeated positions are supported; braces are reserved
+for variables. Variable headers require `example.header_text`; bodies require
+`example.body_text` with 1–10 rows. Each row must match the variable count, with
+nonempty examples of at most 256 characters. Unsupported component fields are rejected.
+
+GET `/{waba}/message_templates` filters by `name` (substring), `language`, `category`,
+and `status`. Forward cursor paging accepts `limit=1..100` (default 25) and `after`;
+`paging.next` preserves filters and API version, uses the configured public origin,
+and excludes access tokens. Supply authorization again when following it. Ordering
+uses increasing IDs; paging is a live view, not a snapshot. `before` is not implemented.
+Node and collection reads accept `fields`, always retaining `id`.
+
+POST `/{template-id}` accepts `category` and/or a complete replacement `components`
+array. Name and language are immutable. Edits retain the ID and return to `PENDING`.
+DELETE `/{waba}/message_templates?name=hello_world` removes every language; add
+`hsm_id=ID` to delete only one matching record. Storage is limited to 128 templates;
+full storage returns HTTP 429. JSON and URL-encoded bodies work, with form components
+encoded as a JSON array string. These shapes match [Paloma's template API](../paloma-v2/crates/paloma-graph/src/api/templates.rs).
+
+Automatic review runs after `--template-review-delay-ms` (default 1,000 ms): names
+ending `_reject` become `REJECTED`, `_pause` become `PAUSED`, and others become
+`APPROVED`. `--no-auto-review-templates` leaves them pending for manual review.
+The portal provides approve/reject/pause/disable actions, or use the local control:
+
+```sh
+curl -H 'Content-Type: application/json' \
+  http://127.0.0.1:4590/_emulator/templates/TEMPLATE_ID/review \
+  -d '{"status":"APPROVED"}'
+```
+
+Manual review may override any current status; repeating a decision is a no-op.
+Rejections use the simulated reason `INVALID_FORMAT`. Review changes capture signed
+`message_template_status_update` webhooks containing WABA ID/time, numeric template
+ID, name, language, category, event, and reason. Subscribe to that field separately
+from `messages` in the webhook panel or Graph subscription API. Existing delivery
+bounds, retries, redelivery, and signing apply. Creation, edits, and deletion publish
+live state events; only review decisions create template-status webhooks.
+
+Review jobs share the 256-slot pending-work budget with message lifecycles. Rapid
+edits/deletions may leave stale jobs until their deadlines; stale revisions and
+removed records cannot change state or emit decisions. Reset/shutdown cancels review
+jobs, and template IDs are not reused. Reset clears templates and review captures.
+
+The portal edits text components and previews the first example row as escaped text;
+unchanged body examples retain additional rows. Unsaved drafts survive status updates.
+Management and sending support the text subset. **Authentication templates, named
+parameters, media template components, buttons, category reassignment,
+quality/category update webhooks, and Meta policy/rate-limit simulation remain pending.**
+The local workflow does not imply Meta approval; see the [template lifecycle reference](https://docs.aws.amazon.com/social-messaging/latest/userguide/managing-templates-console-detailed.html).
+
+## Sending approved text templates
+
+The portal's **Send an approved template** form uses the template access token,
+lets you choose the business number and recipient, and builds positional header/body
+parameters. The preview is escaped text, and only approved templates can be selected.
+API clients can send the same shape as Paloma and Meta's [template SDK example](https://whatsapp.github.io/WhatsApp-Nodejs-SDK/api-reference/messages/template/):
+
+```sh
+curl -H 'Authorization: Bearer EMULATOR_TOKEN' -H 'Content-Type: application/json' \
+  http://127.0.0.1:4590/v26.0/1000000000000201/messages \
+  -d '{"messaging_product":"whatsapp","to":"15551230001","type":"template","template":{"name":"hello_world","language":{"code":"en_US"},"components":[{"type":"body","parameters":[{"type":"text","text":"Ana"}]}]}}'
+```
+
+The exact name/language must identify an `APPROVED` template. Language policy may
+be omitted or `deterministic`. Each lowercase `header`/`body` component may appear
+once and must supply exactly the values for that component's numbered variables;
+constant components need no send component, and templates with no variables may
+omit `components` entirely. Only `{type:"text", text:"..."}` parameters are supported.
+Examples saved during template creation never supply missing send parameters.
+
+Text parameters contain 1–1,024 Unicode characters, cannot be whitespace-only,
+and cannot contain control characters (including newline/tab). Rendered headers
+are limited to 60 characters and bodies to 1,024; footers retain their saved text.
+These are explicit emulator bounds, not a full implementation of Meta's varying
+component limits. Substitution is positional and nonrecursive: parameter text such
+as `{{2}}`, `$&`, or HTML remains literal. Currency/date-time/media/button/named
+parameters are rejected. JSON and URL-encoded template objects work.
+
+Failures use Graph envelopes: `132001` for missing/wrong-language/unapproved templates,
+`132015` paused, `132016` disabled, `132000` parameter-count mismatch, `132012` parameter
+format, and `132005` rendered size. These validation failures return HTTP 400 before
+storing a message, creating a session, or consuming a fault rule. Existing registration,
+blocking, capacity, auth, reply-context, and callback-data rules still apply.
+
+Template lookup, approval validation, and rendering commit together at acceptance.
+Stored messages retain their rendered body plus `template` metadata (ID, name,
+language, category, rendered header/footer). Text messages retain their original
+shape. Accepted instances continue unchanged after a definition is edited, paused,
+or deleted; those actions affect future sends. Simulator bubbles display frozen
+content even after the definition disappears.
+
+Approved templates bypass optional 24-hour window enforcement, but do not open or
+refresh a free-form service window. They use the same sent/delivered/read lifecycle,
+offline queue, signed `messages` status webhooks, unknown-recipient failures, and
+reset/shutdown cancellation as text. A template send does not create a template-status
+webhook. Use `message_type:"template"` when creating fault rules for template sends;
+text rules never consume template sends, and vice versa.
+
+## Phone lifecycle and business profiles
+
+The portal's **Business numbers** panel provides lifecycle controls and profile
+editing. Seeded numbers start registered and verified with no two-step PIN, so
+existing messaging examples work immediately. `POST /{phone}/register` requires
+`messaging_product=whatsapp` and a six-digit string `pin`; the first registration
+sets the PIN, subsequent registrations must match it. `POST /{phone}` with `pin`
+replaces it. PINs are secret values excluded from snapshots, events, logs, and
+Debug output. Update PINs and webhook overrides in separate requests.
+
+```sh
+curl -H 'Authorization: Bearer EMULATOR_TOKEN' -H 'Content-Type: application/json' \
+  http://127.0.0.1:4590/v26.0/1000000000000201/register \
+  -d '{"messaging_product":"whatsapp","pin":"654321"}'
+curl -H 'Authorization: Bearer EMULATOR_TOKEN' -H 'Content-Type: application/json' \
+  http://127.0.0.1:4590/v26.0/1000000000000201/whatsapp_business_profile \
+  -d '{"messaging_product":"whatsapp","about":"Hello from Palomar","websites":["https://example.com"],"vertical":"RETAIL"}'
+```
+
+Deregistration is idempotent and retains the PIN and verification state. New send,
+inbound, and read actions fail with Graph code `133010` until registered again;
+previously accepted deliveries continue. Verification is a local simulation:
+`request_code` accepts `code_method=SMS|VOICE` and `language=en` (or a locale such
+as `en_US`). No call or SMS is sent. It creates a ten-minute challenge; `verify_code`
+requires the string `123456`, succeeds once, and rejects the exact expiry boundary.
+A pending challenge must be verified before registration. Requesting verification
+does not deregister an active number. Reset restores the seeded lifecycle and profile.
+
+Profile GET returns `{"data":[{...}]}` and supports comma-separated `fields`, including
+Paloma's complete profile field set. POST requires `messaging_product=whatsapp`;
+omitted fields are retained and the full patch is validated before committing.
+Bounds are 1–139 characters for `about`, 256 for address/description, 128 for email,
+and two HTTP(S) website URLs of at most 256 characters each without credentials.
+Empty address/description/email and `websites=[]` clear those fields. JSON and
+URL-encoded requests work; form `websites` must be a JSON array string. Email
+validation is intentionally basic. Categories follow Meta's business vertical enum.
+Profile picture handles/URLs cannot be updated until resumable uploads are implemented.
+The limits use [Meta's v23 OpenAPI profile schema](https://github.com/facebook/openapi/blob/main/business-messaging-api_v23.0.yaml).
+
+Phone node reads retain their original default fields. Explicit `fields` additionally
+expose `status`, `code_verification_status`, `quality_rating`, `name_status`,
+`messaging_limit_tier`, `throughput`, and `platform_type`. Registration and verification
+are stateful; quality, approval, tier, and throughput are fixed emulator values.
+Local snapshots expose `phone_settings` without PIN values; `phone_changed` events
+update lifecycle and profile controls. The profile editor saves only edited fields
+and retains unsaved edits when unrelated live updates arrive.
+
+## Blocking and QR previews
+
+Block-list POST/DELETE use Paloma's request shape:
+`{"messaging_product":"whatsapp","block_users":[{"user":"+15551230001"}]}`.
+IDs are normalized to digits and deduplicated. Each request accepts 1–100 users,
+with at most 1,024 blocked users per phone. Batches validate atomically; partial
+Meta-style success/failure results are not simulated. Repeated block/unblock is
+idempotent. GET returns `data` entries containing `messaging_product` and `wa_id`.
+
+New sends to blocked users fail with `131026`; pending messages fail when their
+next lifecycle step evaluates the block. Already terminal messages remain unchanged.
+Blocked inbound messages appear locally without webhook capture or a service-window
+refresh. Unblocking affects future actions and never replays suppressed messages.
+Block lists survive deregistration and are cleared on reset.
+
+QR POST uses `{"prefilled_message":"Hello"}` to create or additionally `code` to
+update a record. Messages support at most 140 characters. GET lists newest first,
+optionally filters by `code`, and DELETE requires `code`; individual GET/DELETE
+routes are also supported. At most 64 records exist per emulator. Deleting or resetting
+invalidates preview links, and IDs are never reused within the process.
+
+`deep_link_url` deliberately points at the **local** simulator with `?qr=CODE`,
+rather than a live WhatsApp number. Opening it loads the saved message into simulated
+users' composers; the user must click send. Portal links always use the same-origin
+simulator. This is QR metadata management and a local preview flow: **PNG/SVG QR image
+rendering is not implemented**. Image generation/field requests return an explicit
+Graph error. Conversational automation and list pagination remain pending; block-list/QR paging parameters are rejected rather than ignored.
+
+## Media library
+
+The portal supports file upload, download, and deletion. API equivalents:
+
+```sh
+curl -H 'Authorization: Bearer EMULATOR_TOKEN' \
+  -F messaging_product=whatsapp -F 'file=@examples/sample.txt;type=text/plain' \
+  http://127.0.0.1:4590/v26.0/1000000000000201/media
+# Use the returned id:
+curl -H 'Authorization: Bearer EMULATOR_TOKEN' \
+  http://127.0.0.1:4590/v26.0/MEDIA_ID
+# Fetch the returned url with the same Authorization header for the original bytes.
+curl -X DELETE -H 'Authorization: Bearer EMULATOR_TOKEN' \
+  http://127.0.0.1:4590/v26.0/MEDIA_ID
+```
+
+Upload requires `messaging_product=whatsapp` and exactly one `file` with a filename.
+Specify its Content-Type or a `type` field; concrete declarations must agree.
+Metadata returns `id`, `messaging_product`, `url`, `mime_type`, hexadecimal `sha256`,
+and numeric `file_size`. GET supports `fields`; GET/DELETE optionally check
+`phone_number_id` ownership. Download URLs expire after five minutes and still
+require token authentication. Retrieve metadata again to refresh an expired URL.
+Downloads preserve bytes and use attachment/no-store/nosniff headers.
+
+| Formats | File limit |
+|---|---|
+| JPEG, PNG | 5 MiB |
+| WebP static / animated | 100 / 500 KiB |
+| AAC, AMR, MP3, MP4 audio, Ogg Opus; MP4 and 3GPP video | 16 MiB |
+| UTF-8 plain text, PDF, Word, Excel, PowerPoint (legacy and OpenXML) | 100 MiB |
+
+These limits follow the [supported media families](https://docs.aws.amazon.com/social-messaging/latest/userguide/supported-media-types.html).
+Palomar checks basic signatures, UTF-8 text, and an Ogg Opus marker. It does not
+fully decode containers, validate codecs, or enforce sticker dimensions. Signature
+fixtures deliberately exercise this subset; acceptance does not prove Meta acceptance.
+Outbound messages support uploaded IDs as described below. Inbound media, external
+URL fetching and Range requests are not implemented yet. Opt-in checkpoints retain media files across restarts (see Persistence).
+
+Storage is in memory: at most 128 files and 128 MiB total by default. Configure
+`--media-store-bytes` between 1 byte and 512 MiB. Full storage returns HTTP 429;
+delete files or reset state to recover. At most two uploads are processed at once,
+with a 100 MiB plus 64 KiB multipart envelope and the usual 30-second request deadline.
+Reset cancels pending uploads and clears files; IDs are not reused within a process.
+Snapshots, `GET /_emulator/media`, and live events contain metadata only.
+
+The isolated multipart decoder accepts browser FormData and curl's one-file subset:
+CRLF framing, up to eight parts, 8 KiB headers and scalar fields, no duplicate fields,
+transfer encodings, preamble, epilogue, or nested multipart. It is not a general
+multipart implementation; replacing it with `multer` remains a follow-up when that
+dependency is available. Malformed bodies return Graph error envelopes.
+
+Absolute download URLs use the configured listener origin, never the request Host
+header. For reverse proxies, set `PALOMAR_PUBLIC_URL=https://emulator.example`
+(an HTTP(S) origin without credentials, paths, queries, or fragments). Wildcard
+listeners use loopback in generated URLs unless overridden. The portal downloads
+through its same-origin API/proxy path and keeps tokens out of URLs.
+
+## Sending uploaded media
+
+The portal's **Media library → Send uploaded media** form selects an uploaded file,
+its owning business number, and a recipient. Captions are available for image,
+video, and document messages; only documents accept a filename override.
+API clients use Paloma's media envelope and Meta's [uploaded media ID shape](https://whatsapp.github.io/WhatsApp-Nodejs-SDK/api-reference/messages/document/):
+
+```sh
+curl -H 'Authorization: Bearer EMULATOR_TOKEN' -H 'Content-Type: application/json' \
+  http://127.0.0.1:4590/v26.0/1000000000000201/messages \
+  -d '{"messaging_product":"whatsapp","to":"15551230001","type":"document","document":{"id":"MEDIA_ID","caption":"Your document","filename":"report.txt"}}'
+```
+
+Use `type=image|document|audio|video|sticker` with a matching object. The uploaded ID
+must exist and belong to the sending phone. JPEG/PNG map to image, WebP to sticker,
+audio/video MIME families to their corresponding types, and the supported text/PDF/
+Office formats to document. MIME/type mismatches fail before accepting a message.
+Captions fit 1,024 characters (empty captions are allowed), with newline/tab allowed.
+Audio/sticker captions are rejected. Document filenames fit 1–255 bytes without
+path separators or control characters; otherwise the upload filename is retained.
+Links and unknown media fields are rejected; no external URLs are fetched. JSON
+and URL-encoded media objects are supported. Invalid references/options return
+Graph `131009` before message/session creation or fault consumption.
+
+Media sends share auth, registration, blocking, reply context, callback data,
+capacity limits, offline delivery, read receipts, and signed `messages` status
+webhooks with text. They use the free-form service window when enforcement is on;
+sending media does not open that window. Fault rules match the exact media kind.
+
+Acceptance atomically snapshots attachment ID, kind, filename, MIME, SHA-256, size,
+and caption. Snapshots/live events contain metadata only; file bytes remain solely
+in the budgeted media store. **Deleting an uploaded file frees its storage and makes
+attachments unavailable for preview/download, including in pending messages.**
+Already accepted messages still complete their lifecycle and retain metadata/captions;
+new sends using the deleted ID fail. Reset clears both messages and files.
+
+Simulator attachment cards escape captions and filenames. Use **Attachment access
+token** for strict-mode credentials; it defaults to `EMULATOR_TOKEN` and stays in
+memory. Previews load only after a click, using authenticated metadata retrieval and
+a fresh signed URL through the local API/proxy. Tokens never enter URLs. One global
+attachment preview is active at a time; closing/switching it, changing credentials,
+filtering it out, or deleting the file aborts pending reads and revokes its object URL.
+Images/stickers use image elements; audio/video use native controls; documents offer
+an explicit download rather than inline HTML/PDF rendering. Unsupported codecs show
+browser errors and remain downloadable. Image/video codec validation still has the
+upload limitations above, and downloads may load the full file (up to 100 MiB).
+
+## Fault injection
+
+Fail the next two text sends to Ana asynchronously:
+
+```sh
+curl -H 'Content-Type: application/json' http://127.0.0.1:4590/_emulator/faults \
+  -d '{"recipient":"15551230001","message_type":"text","mode":"async","code":131049,"count":2}'
+```
+
+`sync` faults return a Graph error before accepting a message; `async` faults return
+an accepted message and later emit a terminal failed-status webhook. Rules match
+the selected `message_type` (`text` by default, `template`, `image`, `document`,
+`audio`, `video`, or `sticker`), in creation order,
+optionally by recipient. Invalid input,
+inbound messages, and read actions do not consume a rule. Up to 64 rules are retained,
+with counts 1–1000 and codes 1–999999. Exhausted rules remain visible with zero remaining;
+delete a specific rule, clear them with `DELETE /_emulator/faults`, or reset state.
+
+## Live updates
+
+The initial transport is SSE rather than the planned WebSocket endpoint. It supports
+current server-to-browser events without additional WebSocket dependencies.
+WebSocket remains pending; `/_emulator/ws` is not implemented. The portal currently
+uses semantic React components; adoption of the planned OpenUI system is part of M6.
+
+Every connection starts with a `snapshot` event containing resources, settings, and
+recent requests, messages, and captured webhooks. Subsequent `request_recorded`,
+`state_reset`, `message_changed`, `session_changed`, `webhook_recorded`,
+`webhook_updated`, `subscriptions_changed`, `faults_changed`, `media_stored`,
+`media_deleted`, `phone_changed`, `blocklist_changed`, `qr_changed`,
+`qr_deleted`, `template_changed`, and `template_deleted` events have increasing IDs. The queue retains 128 events and allows 32 simultaneous streams per emulator.
+Slow consumers receive a new snapshot with a positive `missed_events` count and then
+resume from its sequence. Reconnect always sends fresh state, even if the browser
+supplies `Last-Event-ID`; this is not a durable event replay API.
+
+Heartbeats run every 15 seconds, and browsers retry disconnected streams after
+1.5 seconds. Both UIs show connection loss and retain the previous view while
+reconnecting. Shutdown cancels live streams before draining HTTP connections.
+
+## Simulator identities and multiple business numbers
+
+Create a simulated user with `POST /_emulator/sessions` and
+`{"wa_id":"+15551230003","name":"Carla","online":true}`. IDs normalize to digits;
+`online` defaults to true. Names contain 1–80 characters. Duplicate IDs are rejected,
+and the 128-user budget includes automatically created users. Use
+`PATCH /_emulator/sessions/{wa_id}` with either `{"name":"New name"}` or
+`{"online":false}`; update these independently. `DELETE` retains conversation history,
+clears service windows, and rejects deletion while outbound messages are accepted or
+sent. Bring an offline user online and let pending delivery finish before deletion.
+Open **Manage simulated users** in the simulator for create, rename, and delete controls.
+
+`POST /_emulator/phone_numbers` accepts a digits-only (optional `+`) number in
+`display_phone_number` and a 1–100-character `verified_name`. The emulator generates
+a numeric ID, rejects duplicate numbers, and allows 32 business numbers. New numbers
+start deregistered with no PIN; register them through the existing Graph lifecycle.
+They appear immediately in portal controls, Graph WABA reads, and simulator selectors.
+Reset restores the original seed.
+
+## Multiple businesses, WABAs, and account navigation
+
+Open `/portal/accounts` to create, rename, or select a WABA. The original WABA
+`1000000000000101`, app, catalog, and phone IDs remain stable. Create business owners
+on the same page and select one when creating a WABA.
+Omitted `business_id` still targets the seed business `1000000000000000`. Up to
+16 businesses and 64 WABAs share the existing global phone, media, history, and job
+budgets. Additional apps are not implemented; scoped local credentials are described below. Local controls
+and SSE remain instance-admin tooling;
+account selection does not grant tenant authorization.
+
+```sh
+curl -X POST http://127.0.0.1:4590/_emulator/wabas \
+  -H 'Content-Type: application/json' -d '{"name":"Store North"}'
+```
+
+To create an additional owner, `POST /_emulator/businesses` with `{"name":"North Group"}`,
+then pass its `data.id` as `business_id` in WABA creation. Business names use the same
+1–100-character validation as WABAs. Rename with `PATCH /_emulator/businesses/{id}`
+and `{"name":"New name"}`. Only `name` is accepted for business creation/rename.
+`DELETE /_emulator/businesses/{id}` rejects the original business and any business
+with WABAs or catalogs. Ownership transfers and cascading deletes are not supported.
+Business controls appear as instance-wide requests; SSE publishes business changes.
+Checkpoint version 2 already stores multiple businesses; no new migration is needed.
+
+Pass the WABA creation response’s `data.id` as `waba_id` when creating a phone or configuring a WABA
+callback through `PUT /_emulator/webhook`. Phone overrides derive ownership from
+`phone_number_id`; an explicit mismatching `waba_id` is rejected. Omitted phone
+creation ownership targets the original seed. Each WABA has independent subscription
+activation and overrides; the app callback and subscribed fields remain shared.
+Template names/languages can repeat across WABAs, and sends resolve from the sending
+phone's owner. Media, replies, reactions, and service windows remain phone-specific.
+
+Account fault rules accept `waba_id`; omission creates an instance-wide rule.
+`GET/DELETE /_emulator/faults?waba_id=ID` operates on that account's rules. A specific
+rule deletion can include the same query guard. Settings and reset affect the entire
+instance. Deletion permits only an empty nondefault WABA without resources, retained
+activity, configured callbacks/subscriptions, or scoped faults; it never cascades.
+
+Portal routes use `/portal/wabas/:id/overview` with sibling `phones`, `templates`,
+`media`, `webhooks`, `messages`, `api-log`, and `faults` pages. Settings live at
+`/portal/settings`. Account context survives navigation, refresh, and back/forward;
+unknown accounts display an unavailable state. The portal uses a persistent left
+sidebar, grouped into account tools, diagnostics, and instance controls. At narrow
+widths, a Menu button expands navigation above the content; Escape closes it and
+returns focus, and selecting a page closes it and focuses the content. A skip link
+provides direct keyboard access to the page. The simulator selects business numbers
+across WABAs and labels their owners. Conversation drafts are keyed by phone/user;
+template drafts by WABA/resource. Both stores retain at most 128 drafts in browser
+memory, prune removed resources, and guard against stale submission completions.
+
+The simulator phone screens follow a WhatsApp-style conversation layout: user identity
+and emulator controls outside the screen, a green business header, incoming white and
+outgoing green bubbles, timestamps/date separators from real message records, delivery
+ticks, and a rounded text composer. The back arrow opens the business chat list;
+selecting a business preserves each phone/user draft. The attachment icon opens the
+existing uploaded-media tools below the screen. Locations, contacts, online/offline,
+and explicit read controls remain available as simulator tools. Preview resources are
+released when switching conversations; unsupported calling/typing actions are not shown.
+
+## WABA-scoped local credentials
+
+Open `/portal/settings` to issue a token, select its WABA, and choose **Read only**
+or **Read and write**. Enable strict authentication in runtime settings to require
+configured or issued credentials. Lenient mode deliberately retains arbitrary-token
+admin access, so callers can bypass scope by using a nonreserved token.
+
+```sh
+curl -X POST http://127.0.0.1:4590/_emulator/credentials \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"SDK client","waba_id":"1000000000000101","access":"read_only"}'
+```
+
+Creation returns `data` metadata and an `access_token` exactly once. Copy it into the
+client's Bearer header. `GET /_emulator/credentials` returns metadata only;
+`DELETE /_emulator/credentials/{id}` revokes a credential. The instance permits
+64 active credentials, with validated 1–100-character names. Ownership and access
+cannot be edited; revoke and reissue instead. The UI keeps the new token only in
+memory until dismissal/navigation and guards against stale metadata responses.
+
+Scoped tokens allow only the selected WABA and its phones, templates, media, and
+QR records. Read-only permits supported GET/HEAD requests; read/write also permits
+implemented mutations. Shared app, business, and catalog nodes require admin access.
+Signed media downloads still require access to their owning phone. Invalid/revoked
+tokens return HTTP 401/code 190; scope/access denials return HTTP 403/code 200.
+Revocation affects subsequent authorization checks; already authorized work may finish.
+
+Tokens contain 256 bits of OS randomness. Only SHA-256 digests and metadata are kept
+server-side; secrets never enter snapshots, SSE, request logs, or checkpoints.
+Restart, global reset, and successful checkpoint restore invalidate issued tokens.
+Deleting an empty WABA revokes its tokens. Local controls and SSE remain unauthenticated
+instance-admin endpoints: these credentials model Graph client access in strict mode,
+and do not make the local administration surface suitable for tenant hosting.
+
+## Structured messages and inbound attachments
+
+Graph sends and `POST /_emulator/sessions/{wa_id}/messages` now accept `location`
+and `contacts` alongside text and uploaded-ID media. Inbound actions use the optional
+`phone_number_id` (seeded phone by default), require an online session and registered
+business number, and support reply context. Business templates and callback data are
+rejected for inbound messages. Unblocked inbound messages open the service window;
+blocked messages remain local without a webhook or window refresh.
+
+Location payloads require finite latitude (−90…90) and longitude (−180…180), as
+numbers or numeric strings; optional name/address labels allow 1–1000 characters.
+Contact messages accept 1–10 cards with a formatted name and a name component,
+optional phone/email/address/URL lists (up to 10 each), organization, and a valid
+`YYYY-MM-DD` birthday. Text fields are bounded; unknown fields are rejected. This
+emulator limits contact URLs to HTTP(S) and renders them as text without fetching.
+These payload shapes follow Meta's archived
+[location](https://whatsapp.github.io/WhatsApp-Nodejs-SDK/api-reference/messages/location/)
+and [contacts](https://whatsapp.github.io/WhatsApp-Nodejs-SDK/api-reference/messages/contacts/)
+SDK references; emulator bounds are intentionally explicit.
+
+```json
+{"messaging_product":"whatsapp","to":"15551230001","type":"location","location":{"latitude":19.4326,"longitude":-99.1332,"name":"Centro"}}
+```
+
+Inbound media uses an existing uploaded ID owned by the receiving business number.
+Choose an uploaded file in the simulator; no file is fetched from an external URL.
+Signed webhook attachments contain `id`, `mime_type`, and `sha256`, captions where
+supported, document filenames, and `animated:false` for the supported static sticker
+simulation. Bots retrieve fresh metadata and signed download URLs through Graph.
+Media deletion does not change previously captured webhook bytes or frozen messages.
+The portal and simulator also include location and basic contact-card composers.
+
+## Reply buttons and lists
+
+Send `type:"interactive"` with a button or list `interactive` object. Text body is
+required (1–1024 characters); optional text headers/footers allow 1–60 characters.
+Button messages support 1–3 `type:"reply"` buttons with unique IDs (up to 256
+characters) and titles (up to 20). List messages support at most 10 total rows across
+nonempty sections; multiple sections require titles. Row IDs allow 200 characters,
+titles 24, and optional descriptions 72. List button labels allow 20 characters.
+Unknown or mismatched action fields, duplicate IDs, media headers, and unsupported
+interactive families are rejected before acceptance. These sends use the normal
+free-form window, faults, offline queue, and monotonic status lifecycle.
+
+The portal builds basic buttons/lists; the simulator renders their header/footer
+and selectable choices. Choosing one sends `button_reply` or `list_reply` through
+the inbound control endpoint with `context.message_id`. The server verifies that
+the parent is a retained, delivered/read outbound message in the same conversation,
+and that the reply type, ID, title, and optional description match a frozen choice.
+The signed webhook contains `type:"interactive"`, the choice payload, and reply
+context. Offline users cannot select choices. Repeated selections create new inbound
+messages; no reply is sent merely by opening a list. The shape follows Meta's
+[interactive message reference](https://whatsapp.github.io/WhatsApp-Nodejs-SDK/api-reference/messages/interactive/).
+
+## Quoted replies and reactions
+
+Open **Message actions → Reply** on a simulator bubble to select a text reply.
+The composer displays the quoted message, preserves its draft/selection on failure,
+and clears selection after success or a business-number switch. **Cancel reply**
+keeps the draft. A selected message that disappears blocks submission until the
+selection is cancelled; no unquoted fallback is sent. Received replies render the
+original author and an escaped preview, with an unavailable marker for missing history.
+Webhook `context.from` identifies the original sender, including replies to the user's
+own messages.
+
+Both Graph sends and inbound simulator controls accept:
+
+```json
+{"messaging_product":"whatsapp","to":"15551230001","type":"reaction","reaction":{"message_id":"wamid.palomar.EXISTING_ID","emoji":"👍🏽"}}
+```
+
+Use `emoji:""` to remove that author's reaction. The portal provides business
+reaction controls; simulator message actions provide user controls. One current
+reaction per author appears on its target bubble. Replacements/removals retain
+immutable history and webhooks; reaction records are hidden as standalone chat bubbles.
+Pending/failed business reactions do not change badges. Live history is indexed once
+per conversation to avoid a history scan for every displayed message.
+
+Payloads require an ID of 1–256 bytes and an empty emoji or one non-ASCII Unicode
+grapheme of at most 128 bytes, without whitespace/control characters. Maintained
+Unicode segmentation handles modifiers, flags, keycaps, and joined emoji. This is
+structural validation; Palomar does not reproduce Meta's complete emoji repertoire.
+Reaction targets must be retained, delivered/read messages in the same user/business
+conversation, no more than 30 days old, and cannot be other reactions. Invalid
+outbound targets are accepted then fail with `131009`; invalid inbound targets fail
+synchronously. Targets are rechecked before delivery, including offline queue flushes. Lifecycle and
+injected failures retain their normal precedence.
+Use `reaction.message_id`, without a separate reply context. The request shape is
+listed in [Meta's reaction example](https://www.postman.com/meta/whatsapp-business-platform/request/st3lkd6/send-reply-with-reaction-message).
+
+Reactions share the normal auth, registration, blocking, capacity, fault, offline,
+service-window, and status rules. As with other unblocked inbound actions, inbound
+reactions refresh the emulator's service window; blocked actions remain local without
+forwarding or refreshing it. Signed inbound payloads contain `type:"reaction"` and
+`reaction:{message_id,emoji}`, with no text or fabricated reply context. Checkpoints
+preserve reaction history and captured bytes without replaying actions on restore.
+
+## Runtime settings and fault controls
+
+`GET /_emulator/settings` returns nonsecret runtime preferences. `PUT` applies a JSON
+partial update atomically, rejecting unknown keys, wrong types, or invalid ranges:
+
+- `auth_mode`: `lenient` or `strict`.
+- `sent_delay_ms`, `delivered_delay_ms`, `template_review_delay_ms`: 0–60000.
+- `enforce_window`, `auto_create_sessions`, `auto_review_templates`: booleans.
+- `webhook_timeout_ms`, `webhook_retry_delay_ms`: 1–10000.
+- `webhook_max_attempts`: 1–5.
+
+Changes affect future validation/scheduling. Existing scheduled deadlines and active
+webhook delivery runs retain their timing/retry settings. Enabling auto-review does
+not review existing pending templates; disabling it does not cancel already scheduled reviews.
+For an existing pending template, edit/resubmit it or review it manually.
+Reset preserves preferences; restart reloads CLI/environment defaults. Tokens, secrets,
+bind address, public URL, and media capacity remain startup configuration. Portal
+settings and fault panels provide the same controls; fault rules support each
+implemented outbound message type, including location, contacts, and interactive messages.
+
+## Persistence
+
+By default state is disposable. Enable local checkpoints with:
+
+```sh
+mkdir -p local
+cargo run -- --persist local/state.json
+```
+
+The parent directory must exist. Checkpoints run every five seconds and once during
+graceful shutdown, on a blocking worker with no overlapping writes. An OS-managed
+`state.json.lock` lease prevents concurrent Palomar processes using the same path;
+the file remains after exit but its lock releases automatically, including after a
+crash. The version-2 JSON manifest is bounded to 64 MiB. Media lives in the adjacent
+`state.json.media/` directory, named by SHA-256 and checked against the configured
+media budget. Keep the manifest and this directory together when copying checkpoints.
+
+A crash can lose changes since the last successful checkpoint, including allocations
+after that checkpoint; IDs issued only in that lost interval may be reused after a
+process restart. Do not treat checkpoints as a durable production message ledger.
+Files are staged, flushed, and renamed before the manifest commits. Obsolete media
+is collected after that commit; interrupted staging files can remain after a crash.
+Unix files/directories are created with modes 0600/0700. Checkpoints contain private
+conversation data, phone PINs, and callback query credentials in plaintext; keep them
+outside source control. Public snapshots, logs, and events continue to redact PINs
+and callback queries. Graph tokens, signing secrets, and runtime settings are not
+persisted; supply startup configuration again on restart.
+
+Missing manifests start with the seed. Corrupt/unsupported manifests, inconsistent
+references/counters, missing or corrupt media, and excessive storage fail startup
+before serving requests. Restored accepted/sent outbound messages become failed with
+local error `131000` (interrupted delivery); no recovery status webhook is fabricated.
+Active webhook runs become failed and require explicit redelivery. Delivered/read
+history, signed capture bytes, verified callback configuration, service windows,
+templates, checkpointed resource IDs, and phone state survive. QR links are rebuilt
+against the current configured origin. Pending template reviews remain
+pending for manual review or resubmission. No network work resumes automatically.
+
+Version-1 checkpoints migrate before live state changes. A valid migration creates
+an owner-only `state.json.v1.<sha256>.bak` copy before use. Loading preserves the
+original manifest and historical signed capture bytes; the next successful save
+writes version 2. Keep this backup and the media directory with the older binary
+when rolling back: older binaries cannot read version-2 manifests. Conflicting or
+missing owners fail validation without partially restoring state.
+
+## Containers and distribution
+
+```sh
+docker build -t palomar:local .
+docker run --rm -p 127.0.0.1:4590:4590 palomar:local
+sh scripts/container-smoke.sh palomar:local
+```
+
+The multi-stage build embeds the UI and runs as UID/GID 65532 in a distroless image.
+Only the container listens on all interfaces; publish on loopback for local use.
+Use `/_emulator/health` for orchestrator probes; it answers on any Host. Other
+routes accept loopback names or `PALOMAR_PUBLIC_URL`, so set it when other containers
+call Palomar by service name (for example `PALOMAR_PUBLIC_URL=http://palomar:4590`). To persist container state, mount a
+directory writable by UID 65532 and pass `--persist /your-mount/state.json`.
+Container CI builds and verifies health, embedded assets, and authenticated Graph reads.
+The manual **Distribution artifacts** workflow builds validated embedded binaries for
+Linux, macOS, and Windows and uploads workflow artifacts; it does not publish releases.
+
+## Implementation plan
+
+The [design](DESIGN.md) describes the target API, not current implementation coverage.
+The [multi-WABA and UI restructuring plan](docs/plans/multi-waba-ui.md) records the
+ownership model, implemented phases, and remaining validation limits.
+Build features in independently verifiable increments:
+
+| Increment | Scope and acceptance | Status |
+|---|---|---|
+| M1a: foundation | Pinned Rust, preflight/CI configuration, config, deterministic state, auth, bounded params/logs, Graph dispatch/errors, seed reads, health/reset; HTTP contract tests | Implemented locally |
+| M1b: live shell | Bounded event bus, reconnect/lag recovery, embedded portal/simulator shell, UI dev/build workflow | Implemented with SSE; WebSocket pending |
+| M2a: text round trip | Text send/reply/read, monotonic delivery states, offline queue, optional service window, signed local webhook capture | Implemented locally |
+| M2b: webhook reliability | Subscription verification, callback precedence, bounded HTTP retries/timeouts, redelivery, fault injection | Implemented locally |
+| M3a: media | Upload/download/delete round trips with size and MIME checks; portal library | Implemented locally; codec/dimension checks pending |
+| M3b: phone/WABA | Registration, verification/PIN, profiles, blocking, QR management | Implemented locally; QR images and conversational automation pending |
+| M3c: media messages | Uploaded-ID image/document/audio/video/sticker sends, portal controls, authenticated on-demand simulator previews | Implemented locally in both directions; external links pending |
+| M4a: template management | Text-template CRUD, filters/paging, review simulation, signed status webhooks, portal editor | Implemented locally |
+| M4b: template messages | Send approved text templates, validate parameters, render into conversations | Implemented locally for positional text templates |
+| M2c: structured messages | Typed location/contact messages in both directions, signed inbound payloads, portal/simulator forms | Implemented locally |
+| M2d: interactive messages | Reply-button/list sends, choice validation, signed replies, simulator controls | Implemented locally |
+| M5a: simulator management | Bounded user create/rename/delete, multi-number conversations, inbound attachments | Implemented locally |
+| M6d: scoped credentials | Ephemeral issue/revoke, WABA read/write permissions, media authorization, settings UI | Implemented locally; browser execution restricted |
+| M6c: business owners | Bounded business CRUD, explicit WABA owners, live UI, restart/isolation contracts | Implemented locally; browser execution restricted |
+| M6b: account workspace | Multi-WABA ownership, scoped subscriptions/resources, v1 migration, routed feature UI | Implemented locally; browser execution restricted |
+| M6a: portal controls | Add business numbers, runtime settings, fault-rule management | Implemented locally |
+| M5b: conversation actions | Quoted text replies, inbound/outbound reactions, replacement/removal badges | Implemented locally; browser execution restricted |
+| M5–M6: full UIs | Remaining interactive families, typing/automatic reads, OpenUI adoption | Remaining |
+| M7–M8: advanced API | Encrypted Flows, commerce, call signaling; contract fixtures | Planned |
+| M9a: persistence | Versioned atomic manifest, media checkpoints, exclusive process lease, conservative restart semantics | Implemented locally |
+| M9b: distribution | Container build/smoke CI and manual cross-platform artifact workflow | Added; container execution requires Docker access |
+| M9c: SDK compatibility | Official client integration matrix | Remaining |
+
+## Release validation
+
+Run `sh scripts/verify-release.sh` in a normal developer terminal with Docker and
+`cargo-deny` installed. It runs UI/dependency preflight, browser tests, real HTTP
+transport tests, embedded and container builds, and expanded container smoke checks.
+Review `ui/playwright-report/` and screenshots before creating a signed checkpoint.
+See [the release validation record](docs/validation/release-gate.md) for current
+results, prerequisites, and environment-dependent checks that remain outstanding.
+
+## Rust workspace
+
+Palomar uses two packages, with one distributable binary:
+
+```text
+Cargo.toml                    # Workspace policy and root palomar application package
+crates/palomar-domain/src/     # Resource values, validation, synchronous lifecycle rules
+src/                          # Server/runtime, Graph/control adapters, jobs, persistence
+ui/                           # React portal and simulator
+```
+
+The server depends on `palomar-domain`; the domain has no HTTP, Tokio, filesystem,
+application-state, or UI dependency. Phone transitions take explicit time and preserve
+private state behind commands. Domain validation maps to the same Graph errors and
+wire contracts as before. Root commands and `embed-ui` remain unchanged. Use
+`cargo test -p palomar-domain` for isolated domain feedback and the existing workspace
+preflight for full integration checks. See [the extraction plan](docs/plans/domain-workspace.md).
+
+## Development
+
+```sh
+sh scripts/preflight.sh
+cargo test --test contracts
+PALOMAR_CHECK_UI=1 sh scripts/preflight.sh
+sh scripts/build.sh
+```
+
+Preflight checks formatting, compilation, strict Clippy, and tests. The configured
+CI repeats it on Linux, macOS, and Windows using the current MSRV, Rust 1.94.
+`PALOMAR_CHECK_UI=1` also checks frontend formatting, TypeScript, unit tests,
+the production bundle, and Rust with embedded assets; run `npm ci --prefix ui` first.
+`scripts/build.sh` performs a frozen frontend install and builds the distribution
+binary at `target/release/palomar` with its UIs embedded.
+
+For hot reload, run `cargo run --locked` in one terminal and
+`npm run dev --prefix ui` in another. Vite serves `http://127.0.0.1:5173/portal` and
+proxies `/_emulator/*`, `/_media/*`, and versioned Graph routes to the API on port 4590. Branding and bundled fonts are copied from canonical
+`assets/` files before frontend builds and dev startup.
+
+Browser checks exercise the built UI against intercepted local API fixtures, without
+an external service or running Rust server. Install Chromium once, then run:
+
+```sh
+npx --prefix ui playwright install chromium
+npm run build --prefix ui
+npm run test:browser --prefix ui
+```
+
+These cover portal data, simulator filtering, mobile overflow, and the approved-template
+send form, media-ID sending, on-demand attachment previews, session creation, runtime settings/fault forms, inbound locations, interactive selection, quoted replies, and reaction removal. Form tests use
+stable snapshot fixtures; Rust's in-process stream tests
+separately cover the real SSE protocol. Browser checks require an environment that
+permits launching Chromium. Set `PALOMAR_BROWSER_PATH` to an existing compatible
+Chromium executable when the bundled browser is unavailable.
+
+`cargo test --test http_transport -- --ignored` exercises the production HTTP client
+against an ephemeral loopback receiver. It requires local socket permission and runs
+explicitly in CI. The normal suite uses injected HTTP receivers and paused timers
+for deterministic callback, retry, and cancellation tests.
+
+Supply-chain checks run separately in CI; locally, install `cargo-deny` and run
+`PALOMAR_CHECK_DEPS=1 sh scripts/preflight.sh` to include them. Keep `Cargo.lock`
+committed. See [CONTRIBUTING.md](CONTRIBUTING.md) for implementation and review rules.
+
+## Review remediation contracts
+
+Uploads authenticate Bearer/query credentials before reading bodies or reserving
+normal upload slots. Body-only `access_token` must occur in a scalar multipart
+preamble before the file, within 16 KiB and three seconds. File-before-token and
+oversized/slow unauthenticated preambles return authentication errors. Prefer a
+Bearer header for SDK compatibility. A supplied invalid query credential is rejected
+early even if a later multipart field would otherwise override it; authenticated
+header/query uploads retain normal file ordering and post-read revocation checks.
+
+The portal keeps a default credential and explicit WABA overrides only in mounted
+session memory. Navigation preserves them; reload clears them. Reset/restore clears
+invalidated issued credentials without substituting an admin credential. Attachment
+previews use the credential present when opened; reopen after editing it.
+
+Repeated incompatible live events stop automatic downloads after three failures and
+offer Retry. Recovery incidents can be dismissed. Only a focused simulated user's
+new business messages are announced; reconnect/reset history is not announced.
+Enter sends text, Shift+Enter inserts a newline, and IME composition never submits.
+
+Checkpoint restore checks present reply/media/template owners and conversations;
+deleted or evicted targets remain valid frozen history. Existing corrupt media fails
+closed on save/restore. Preserve the manifest and its `.media` directory for diagnosis,
+then restore a known-good pair or start with a new `--persist` path. Do not overwrite
+individual blobs or discard the only backup to force a save.
+
+Live wire fixtures and their regeneration command are documented in
+[tests/fixtures/README.md](tests/fixtures/README.md).
+
+## Webhook event console
+
+Open **Webhooks** for the selected WABA. Callback verification and app-wide field
+subscriptions are separate: verify/save a callback, select fields and versions in
+**Webhook fields**, then **Save field settings**. Field settings apply to every WABA;
+callback overrides and WABA activation retain their existing ownership and precedence.
+The portal preserves field settings when updating a callback. Legacy callback commands
+keep their previous field behavior unless `preserve_fields: true` is supplied.
+
+Each catalog row shows its support level, version, Test action, and subscription state.
+Only `v26.0` is currently implemented. Other versions are rejected rather than relabeled.
+`messages` and `message_template_status_update` have live producers and synthetic tests.
+The remaining catalog entries are explicitly **Not implemented**: subscriptions can
+be saved, but no natural or synthetic events are produced for those fields yet.
+
+**Test** opens a payload preview for an owned phone/account. Message scenarios include
+received text and sent/delivered/read/failed status; template scenarios include
+approved/rejected/paused/disabled. Sending uses the current verified effective callback,
+exact-body HMAC signing, bounded retry/capacity, reset cancellation, and the journal.
+A synthetic test may deliver while unsubscribed; it does not activate subscriptions,
+create simulated users/messages/templates, consume faults, or open service windows.
+Template tests use WABA/app callbacks; phone overrides apply to message tests only.
+
+The preview assigns placeholder IDs; Send assigns the capture's ID/timestamp. The
+journal preserves the actual signed bytes and labels synthetic provenance outside the
+payload. Redelivery preserves that provenance and uses current callback routing.
+Check the journal for success, retry exhaustion, or `queue_full`; accepting a test
+capture does not guarantee delivery.
+
+Control endpoints (local instance administration):
+
+- `GET /_emulator/webhook-fields`: server-owned catalog and available scenarios.
+- `PUT /_emulator/webhook-fields`: atomically replace app-wide fields/version settings.
+- `POST /_emulator/webhook-tests/preview`: validate/preview without a callback POST.
+- `POST /_emulator/webhook-tests`: capture a signed sample and schedule delivery.
+
+Example field settings:
+
+```json
+{"fields":["messages"],"versions":{"messages":"v26.0"}}
+```
+
+Example preview/send command:
+
+```json
+{"field":"messages","version":"v26.0","scenario":"received","waba_id":"1000000000000101","phone_number_id":"1000000000000201"}
+```
+
+Existing checkpoints without field versions default to `v26.0`; version overrides
+and test provenance persist in new checkpoints. Reset restores empty subscriptions.
+The Rust-generated catalog fixture is validated by TypeScript and regenerated with
+`sh scripts/update-protocol-fixtures.sh` alongside the event fixtures.
