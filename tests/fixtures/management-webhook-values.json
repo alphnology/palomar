@@ -1,0 +1,50 @@
+[
+  {
+    "field": "account_update",
+    "scenario": "account_deleted",
+    "value": {
+      "event": "ACCOUNT_DELETED"
+    }
+  },
+  {
+    "field": "account_update",
+    "scenario": "account_restriction",
+    "value": {
+      "event": "ACCOUNT_RESTRICTION",
+      "restriction_info": [
+        {
+          "restriction_type": "RESTRICTED_BIZ_INITIATED_MESSAGING",
+          "expiration": 1700000000
+        }
+      ]
+    }
+  },
+  {
+    "field": "account_update",
+    "scenario": "account_violation",
+    "value": {
+      "event": "ACCOUNT_VIOLATION",
+      "violation_info": {
+        "violation_type": "ADULT"
+      }
+    }
+  },
+  {
+    "field": "phone_number_quality_update",
+    "scenario": "onboarding",
+    "value": {
+      "display_phone_number": "15550100001",
+      "event": "ONBOARDING",
+      "max_daily_conversations_per_business": "TIER_NOT_SET"
+    }
+  },
+  {
+    "field": "phone_number_quality_update",
+    "scenario": "throughput_upgrade",
+    "value": {
+      "display_phone_number": "15550100001",
+      "event": "THROUGHPUT_UPGRADE",
+      "max_daily_conversations_per_business": "TIER_UNLIMITED"
+    }
+  }
+]

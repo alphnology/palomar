@@ -32,7 +32,7 @@ export function WebhookTestDialog({
     version,
     scenario,
     waba_id: owner,
-    ...(field.name === "messages" ? { phone_number_id: phone?.id ?? "" } : {}),
+    ...(field.requires_phone ? { phone_number_id: phone?.id ?? "" } : {}),
   };
   const serialized = JSON.stringify(payload);
   const routing = JSON.stringify(state.data.subscriptions);
@@ -84,6 +84,7 @@ export function WebhookTestDialog({
         Account: {state.data.wabas[owner]?.name} · <code>{owner}</code> ·{" "}
         {version}
       </p>
+      <p className="muted">{field.description}</p>
       <p className="muted">
         Synthetic test delivery does not create business resources or enable
         subscriptions. A test can be sent while unsubscribed.
@@ -101,11 +102,11 @@ export function WebhookTestDialog({
             ))}
           </select>
         </label>
-        {field.name === "messages" && (
+        {field.requires_phone && (
           <PhonePicker
             label="Test business number"
             phones={Object.values(state.data.phone_numbers)}
-            value={phone?.id}
+            value={phoneId}
             onChange={setPhoneId}
             disabled={busy || !connected}
           />
@@ -152,7 +153,7 @@ export function WebhookTestDialog({
             busy ||
             !connected ||
             !preview?.endpoint ||
-            (field.name === "messages" && !phone)
+            (field.requires_phone && !phone)
           }
           onClick={() => void send()}
         >

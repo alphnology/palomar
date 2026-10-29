@@ -329,7 +329,8 @@ async fn callback_routing_activation_and_template_capture_owners_are_independent
     assert_eq!(posts.len(), 3);
     assert_eq!(posts[0].0, "https://app.test/cb");
     assert_eq!(posts[1].0, "https://phone-b.test/cb");
-    assert_eq!(posts[2].0, "https://b.test/cb");
+    // Template webhooks ignore WABA overrides and always use the app callback.
+    assert_eq!(posts[2].0, "https://app.test/cb");
     for (index, (_, body)) in posts.iter().enumerate() {
         let body: Value = serde_json::from_str(body).unwrap();
         assert_eq!(body["entry"][0]["id"], if index == 0 { A } else { &b });

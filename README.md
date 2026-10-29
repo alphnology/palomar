@@ -238,8 +238,9 @@ curl -X POST -H 'Authorization: Bearer EMULATOR_TOKEN' \
 
 WABA registration accepts `override_callback_uri` plus `verify_token`. Phone overrides
 use `{"webhook_configuration":{"override_callback_uri":"...","verify_token":"..."}}`.
-Message delivery selects **phone override → WABA override → app callback**. Template
-status updates select **WABA override → app callback**, without a phone override.
+Message delivery selects **phone override → WABA override → app callback**. As on Meta,
+overrides apply only to override-capable fields; template status updates and the other
+implemented management fields always use the app callback.
 Each capture requires its own field subscription as well as WABA activation. Graph registration
 keeps app fields and WABA activation separate; deleting the WABA subscription disables
 forwarding for new captures. The [Meta collection](https://www.postman.com/meta/whatsapp-business-platform/request/13382743-1293399e-36eb-47a3-8b15-4a0fe8f2a9c4)
@@ -1046,8 +1047,9 @@ keep their previous field behavior unless `preserve_fields: true` is supplied.
 Each catalog row shows its support level, version, Test action, and subscription state.
 Only `v26.0` is currently implemented. Other versions are rejected rather than relabeled.
 `messages` and `message_template_status_update` have live producers and synthetic tests.
-The remaining catalog entries are explicitly **Not implemented**: subscriptions can
-be saved, but no natural or synthetic events are produced for those fields yet.
+`account_update` and `phone_number_quality_update` offer **Synthetic test only**
+scenarios. The remaining entries are explicitly **Not implemented**: subscriptions
+can be saved, but no events are produced for those fields yet.
 
 **Test** opens a payload preview for an owned phone/account. Message scenarios include
 received text and sent/delivered/read/failed status; template scenarios include
@@ -1055,7 +1057,18 @@ approved/rejected/paused/disabled. Sending uses the current verified effective c
 exact-body HMAC signing, bounded retry/capacity, reset cancellation, and the journal.
 A synthetic test may deliver while unsubscribed; it does not activate subscriptions,
 create simulated users/messages/templates, consume faults, or open service windows.
-Template tests use WABA/app callbacks; phone overrides apply to message tests only.
+Message tests follow override precedence; template, account, and phone-quality tests
+always use the app callback, matching Meta's override rules.
+
+Account scenarios are `account_deleted`, `account_restriction`, and
+`account_violation`; none changes or deletes the selected WABA. Phone scenarios are
+`onboarding` and `throughput_upgrade`, and require an owned business number. These
+samples use numeric entry timestamps and keep selected phone IDs in capture
+provenance, outside the signed management payload. Phone samples carry
+`max_daily_conversations_per_business`; Meta removed the deprecated `current_limit` and
+`old_limit` in February 2026. See
+[fixture provenance and compatibility limits](tests/fixtures/README.md#management-webhook-samples).
+Local provisioning, registration, or profile edits do not produce management events.
 
 The preview assigns placeholder IDs; Send assigns the capture's ID/timestamp. The
 journal preserves the actual signed bytes and labels synthetic provenance outside the

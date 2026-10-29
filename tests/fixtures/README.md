@@ -11,3 +11,26 @@ independent signature/HMAC evidence; keep signed-body fixtures separate.
 field/version/scenario catalog. UI contract tests consume it without a duplicate
 frontend catalog. Protocol samples include explicit field versions and synthetic
 capture provenance; legacy snapshots without those optional fields remain supported.
+
+## Management webhook samples
+
+`management-webhook-values.json` contains Palomar's small synthetic subset, derived
+from the user-saved official references inspected on 2026-10-28:
+
+- [account_update](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/account_update), updated 2026-10-02: deletion, restriction, violation.
+- [phone_number_quality_update](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/phone_number_quality_update), updated 2026-05-21: onboarding, throughput upgrade.
+
+IDs, phone numbers, and timestamps are emulator test values. Restriction uses one
+of the documented restriction entries. The phone page's parameter table removed
+`current_limit` and `old_limit` in February 2026 in favour of
+`max_daily_conversations_per_business`, which the samples use; the page's example
+still shows the removed field. These samples are synthetic only; they do not
+establish natural producers.
+
+Per Meta's [callback override reference](https://developers.facebook.com/docs/whatsapp/embedded-signup/webhooks/override), template and account-level webhooks,
+and any field not listed as override-capable, always use the app callback.
+
+Local HTML exports (ignored, including saved browser assets) have SHA-256 hashes:
+
+- `account_update webhook reference _ Developer Documentation.html`: `1b602cd62a0b25a9757c87bf0123074eba1d3beebd9c1ef32698ba2bc631ae9d`
+- `phone_number_quality_update webhook reference _ Developer Documentation.html`: `53dac961367008c00b56b8489bae23394c6ba5f03aba4307d2c06e78a00baae7`

@@ -11,6 +11,7 @@ pub(crate) struct Field {
     description: &'static str,
     versions: [&'static str; 1],
     live: bool,
+    requires_phone: bool,
     pub(super) scenarios: &'static [&'static str],
 }
 const fn field(
@@ -24,6 +25,10 @@ const fn field(
         description,
         versions: [VERSION],
         live,
+        requires_phone: matches!(
+            name.as_bytes(),
+            b"messages" | b"phone_number_quality_update"
+        ),
         scenarios,
     }
 }
@@ -60,9 +65,13 @@ pub(super) const FIELDS: &[Field] = &[
     ),
     field(
         "account_update",
-        "Account changes (not implemented)",
+        "Account lifecycle and policy samples; verified app callback required",
         false,
-        &[],
+        &[
+            "account_deleted",
+            "account_restriction",
+            "account_violation",
+        ],
     ),
     field(
         "automatic_events",
@@ -96,9 +105,9 @@ pub(super) const FIELDS: &[Field] = &[
     ),
     field(
         "phone_number_quality_update",
-        "Phone number quality changes (not implemented)",
+        "Phone onboarding and throughput samples; verified app callback required",
         false,
-        &[],
+        &["onboarding", "throughput_upgrade"],
     ),
     field("flows", "Flow events (not implemented)", false, &[]),
     field("calls", "Call events (not implemented)", false, &[]),

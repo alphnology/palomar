@@ -74,6 +74,7 @@ fn samples() -> Vec<EventKind> {
         field: "messages".into(),
         version: "v26.0".into(),
         scenario: "received".into(),
+        phone_number_id: None,
     });
     let fault = crate::faults::Fault {
         waba_id: Some(WABA_ID.into()),

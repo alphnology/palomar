@@ -63,17 +63,47 @@ pub(crate) enum WebhookField {
     #[default]
     Messages,
     TemplateStatus,
+    AccountUpdate,
+    PhoneQuality,
 }
 impl WebhookField {
+    /// Only fields with implemented payload builders are accepted as captures.
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "messages" => Some(Self::Messages),
+            "message_template_status_update" => Some(Self::TemplateStatus),
+            "account_update" => Some(Self::AccountUpdate),
+            "phone_number_quality_update" => Some(Self::PhoneQuality),
+            _ => None,
+        }
+    }
+
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Messages => "messages",
             Self::TemplateStatus => "message_template_status_update",
+            Self::AccountUpdate => "account_update",
+            Self::PhoneQuality => "phone_number_quality_update",
         }
     }
 }
 
 impl Webhook {
+    /// Meta applies phone/WABA callback overrides only to override-capable fields
+    /// (of those implemented here, `messages`). Template, account, and phone-quality
+    /// webhooks always use the app callback.
+    pub fn endpoint(
+        &self,
+        subscriptions: &crate::subscriptions::Subscriptions,
+    ) -> Option<crate::subscriptions::Endpoint> {
+        match self.field {
+            WebhookField::Messages => subscriptions.endpoint(&self.phone, &self.waba_id),
+            WebhookField::TemplateStatus
+            | WebhookField::AccountUpdate
+            | WebhookField::PhoneQuality => subscriptions.app.clone(),
+        }
+    }
+
     pub fn capture(
         id: String,
         timestamp: String,
@@ -100,7 +130,7 @@ impl Webhook {
         secret: &str,
     ) -> Result<Self, EngineError> {
         let mut envelope = json!({"object": "whatsapp_business_account", "entry": [{"id": waba_id, "changes": [{"field": field.as_str(), "value": value}]}]});
-        if matches!(field, WebhookField::TemplateStatus) {
+        if !matches!(field, WebhookField::Messages) {
             envelope["entry"][0]["time"] =
                 json!(timestamp.parse::<u64>().map_err(|_| EngineError::Signing)?);
         }

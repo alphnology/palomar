@@ -44,7 +44,7 @@ impl AppState {
     fn prepare_delivery(&self, db: &Db, webhook: &mut Webhook) -> Option<OwnedSemaphorePermit> {
         webhook.destination = None;
         webhook.endpoint = None;
-        let Some(endpoint) = db.subscriptions.endpoint(&webhook.phone, &webhook.waba_id) else {
+        let Some(endpoint) = webhook.endpoint(&db.subscriptions) else {
             webhook.status = CaptureStatus::NoEndpoint;
             return None;
         };

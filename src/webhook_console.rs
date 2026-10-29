@@ -74,7 +74,7 @@ pub(crate) async fn preview(
         )
         .map_err(|error| GraphError::engine(&trace, error))?;
     Ok(Json(
-        json!({"body":hook.body,"endpoint":db.subscriptions.endpoint(&hook.phone,&hook.waba_id).map(|endpoint|endpoint.display()),"subscribed":db.subscriptions.subscribed(&hook.waba_id) && db.subscriptions.fields.contains(&command.field)}),
+        json!({"body":hook.body,"endpoint":hook.endpoint(&db.subscriptions).map(|endpoint|endpoint.display()),"subscribed":db.subscriptions.subscribed(&hook.waba_id) && db.subscriptions.fields.contains(&command.field)}),
     ))
 }
 pub(crate) async fn send(
@@ -92,11 +92,7 @@ pub(crate) async fn send(
                 state.now().to_string(),
                 state.inner.config.app_secret(),
             )?;
-            if db
-                .subscriptions
-                .endpoint(&hook.phone, &hook.waba_id)
-                .is_none()
-            {
+            if hook.endpoint(&db.subscriptions).is_none() {
                 return Err(EngineError::Invalid(
                     "Configure and verify a callback before sending a test event.",
                 ));

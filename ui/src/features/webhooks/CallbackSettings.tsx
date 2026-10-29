@@ -65,8 +65,9 @@ export function CallbackSettings({
         <span className="tag">VERIFIED DELIVERY</span>
       </div>
       <p className="muted">
-        Phone overrides WABA; WABA overrides app. URL queries and verification
-        tokens are hidden from saved configuration views.
+        For message webhooks, phone overrides WABA and WABA overrides app.
+        Template and account webhooks always use the app callback. URL queries
+        and verification tokens are hidden from saved configuration views.
       </p>
       <dl className="callback-summary">
         <dt>App</dt>

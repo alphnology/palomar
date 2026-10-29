@@ -38,6 +38,12 @@ it("rejects malformed synthetic capture provenance and field-version maps", () =
   const hook = samples.find((event) => event.type === "webhook_recorded")!;
   for (const test of [
     true,
+    {
+      field: "phone_number_quality_update",
+      version: "v26.0",
+      scenario: "onboarding",
+      phone_number_id: 42,
+    },
     { field: "messages", version: 26, scenario: "received" },
     { field: {}, version: "v26.0", scenario: "received" },
   ]) {

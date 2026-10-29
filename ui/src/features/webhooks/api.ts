@@ -4,6 +4,7 @@ export interface WebhookField {
   description: string;
   versions: string[];
   live: boolean;
+  requires_phone: boolean;
   scenarios: string[];
 }
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -23,6 +24,7 @@ export function fieldCatalog(value: unknown): WebhookField[] {
         strings(field.versions) &&
         field.versions.length > 0 &&
         typeof field.live === "boolean" &&
+        typeof field.requires_phone === "boolean" &&
         strings(field.scenarios),
     )
   )

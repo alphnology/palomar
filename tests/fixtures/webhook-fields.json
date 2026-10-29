@@ -4,6 +4,7 @@
       "description": "Incoming messages and outgoing delivery statuses",
       "live": true,
       "name": "messages",
+      "requires_phone": true,
       "scenarios": [
         "received",
         "sent",
@@ -19,6 +20,7 @@
       "description": "Template review and lifecycle decisions",
       "live": true,
       "name": "message_template_status_update",
+      "requires_phone": false,
       "scenarios": [
         "approved",
         "rejected",
@@ -33,6 +35,7 @@
       "description": "Account alerts (not implemented)",
       "live": false,
       "name": "account_alerts",
+      "requires_phone": false,
       "scenarios": [],
       "versions": [
         "v26.0"
@@ -42,6 +45,7 @@
       "description": "Account review updates (not implemented)",
       "live": false,
       "name": "account_review_update",
+      "requires_phone": false,
       "scenarios": [],
       "versions": [
         "v26.0"
@@ -51,16 +55,22 @@
       "description": "Account settings updates (not implemented)",
       "live": false,
       "name": "account_settings_update",
+      "requires_phone": false,
       "scenarios": [],
       "versions": [
         "v26.0"
       ]
     },
     {
-      "description": "Account changes (not implemented)",
+      "description": "Account lifecycle and policy samples; verified app callback required",
       "live": false,
       "name": "account_update",
-      "scenarios": [],
+      "requires_phone": false,
+      "scenarios": [
+        "account_deleted",
+        "account_restriction",
+        "account_violation"
+      ],
       "versions": [
         "v26.0"
       ]
@@ -69,6 +79,7 @@
       "description": "Automatic events (not implemented)",
       "live": false,
       "name": "automatic_events",
+      "requires_phone": false,
       "scenarios": [],
       "versions": [
         "v26.0"
@@ -78,6 +89,7 @@
       "description": "Business capability updates (not implemented)",
       "live": false,
       "name": "business_capability_update",
+      "requires_phone": false,
       "scenarios": [],
       "versions": [
         "v26.0"
@@ -87,6 +99,7 @@
       "description": "Business status updates (not implemented)",
       "live": false,
       "name": "business_status_update",
+      "requires_phone": false,
       "scenarios": [],
       "versions": [
         "v26.0"
@@ -96,6 +109,7 @@
       "description": "Template quality changes (not implemented)",
       "live": false,
       "name": "message_template_quality_update",
+      "requires_phone": false,
       "scenarios": [],
       "versions": [
         "v26.0"
@@ -105,16 +119,21 @@
       "description": "Template category changes (not implemented)",
       "live": false,
       "name": "template_category_update",
+      "requires_phone": false,
       "scenarios": [],
       "versions": [
         "v26.0"
       ]
     },
     {
-      "description": "Phone number quality changes (not implemented)",
+      "description": "Phone onboarding and throughput samples; verified app callback required",
       "live": false,
       "name": "phone_number_quality_update",
-      "scenarios": [],
+      "requires_phone": true,
+      "scenarios": [
+        "onboarding",
+        "throughput_upgrade"
+      ],
       "versions": [
         "v26.0"
       ]
@@ -123,6 +142,7 @@
       "description": "Flow events (not implemented)",
       "live": false,
       "name": "flows",
+      "requires_phone": false,
       "scenarios": [],
       "versions": [
         "v26.0"
@@ -132,6 +152,7 @@
       "description": "Call events (not implemented)",
       "live": false,
       "name": "calls",
+      "requires_phone": false,
       "scenarios": [],
       "versions": [
         "v26.0"
@@ -141,6 +162,7 @@
       "description": "User preferences (not implemented)",
       "live": false,
       "name": "user_preferences",
+      "requires_phone": false,
       "scenarios": [],
       "versions": [
         "v26.0"
@@ -150,6 +172,7 @@
       "description": "Security events (not implemented)",
       "live": false,
       "name": "security",
+      "requires_phone": false,
       "scenarios": [],
       "versions": [
         "v26.0"

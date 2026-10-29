@@ -465,6 +465,11 @@ impl Checkpoint {
                 });
             }
         }
+        self.prepare_webhooks()
+    }
+
+    fn prepare_webhooks(&mut self) -> io::Result<()> {
+        let db = &mut self.data;
         for webhook in &mut db.webhooks {
             let body: serde_json::Value = serde_json::from_str(&webhook.body)
                 .map_err(|_| invalid("Invalid persisted webhook."))?;
@@ -472,11 +477,10 @@ impl Checkpoint {
                 return Err(invalid("Webhook ownership does not match signed envelope."));
             }
             let change = &body["entry"][0]["changes"][0];
-            webhook.field = match change["field"].as_str() {
-                Some("messages") => WebhookField::Messages,
-                Some("message_template_status_update") => WebhookField::TemplateStatus,
-                _ => return Err(invalid("Unsupported persisted webhook field.")),
-            };
+            webhook.field = change["field"]
+                .as_str()
+                .and_then(WebhookField::parse)
+                .ok_or_else(|| invalid("Unsupported persisted webhook field."))?;
             if webhook
                 .test
                 .as_ref()
@@ -498,7 +502,21 @@ impl Checkpoint {
                     "Webhook phone does not belong to its signed owner.",
                 ));
             }
-            webhook.destination = db.subscriptions.endpoint(&webhook.phone, &webhook.waba_id);
+            if matches!(webhook.field, WebhookField::PhoneQuality) {
+                let phone = webhook
+                    .test
+                    .as_ref()
+                    .and_then(|test| test.phone_number_id.as_ref());
+                if phone
+                    .and_then(|id| db.phone_numbers.get(id))
+                    .is_none_or(|phone| phone.waba_id != webhook.waba_id)
+                {
+                    return Err(invalid(
+                        "Phone-quality test phone does not belong to its owner.",
+                    ));
+                }
+            }
+            webhook.destination = webhook.endpoint(&db.subscriptions);
             if matches!(
                 webhook.status,
                 CaptureStatus::Pending | CaptureStatus::Sending | CaptureStatus::Retrying

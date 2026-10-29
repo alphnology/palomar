@@ -547,7 +547,7 @@ impl palomar::transport::WebhookTransport for Receiver {
 }
 
 #[tokio::test(start_paused = true)]
-async fn template_webhooks_use_their_subscription_and_waba_callback_without_phone_overrides() {
+async fn template_webhooks_use_their_subscription_and_the_app_callback_despite_overrides() {
     let matches = Config::command()
         .mut_args(|arg| arg.env(None::<&str>))
         .get_matches_from(["palomar", "--no-auto-review-templates"]);
@@ -601,7 +601,8 @@ async fn template_webhooks_use_their_subscription_and_waba_callback_without_phon
             .iter()
             .find(|request| request.method == palomar::transport::Method::Post)
             .unwrap();
-        assert_eq!(delivery.url.as_str(), "http://waba.test/cb");
+        // Meta never applies phone or WABA overrides to template webhooks.
+        assert_eq!(delivery.url.as_str(), "http://app.test/cb");
         assert_eq!(delivery.body, capture["body"]);
         assert_eq!(
             delivery.headers["X-Hub-Signature-256"],

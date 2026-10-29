@@ -236,6 +236,23 @@ async fn test_provenance_and_field_versions_survive_checkpoint_and_redelivery() 
         StatusCode::OK
     );
     tokio::task::yield_now().await;
+    for (field, scenario) in [
+        ("account_update", "account_violation"),
+        ("phone_number_quality_update", "throughput_upgrade"),
+    ] {
+        assert_eq!(
+            call(
+                &app,
+                "POST",
+                "/_emulator/webhook-tests",
+                command(field, scenario)
+            )
+            .await
+            .0,
+            StatusCode::OK
+        );
+    }
+    tokio::task::yield_now().await;
     let before = snapshot(&app).await;
     let path = std::env::temp_dir().join(format!(
         "palomar-test-console-{}-{}.json",
@@ -253,27 +270,33 @@ async fn test_provenance_and_field_versions_survive_checkpoint_and_redelivery() 
         before["data"]["subscriptions"],
         after["data"]["subscriptions"]
     );
-    assert_eq!(
-        before["data"]["webhooks"][0]["test"],
-        after["data"]["webhooks"][0]["test"]
-    );
-    let id = after["data"]["webhooks"][0]["id"].as_str().unwrap();
-    assert_eq!(
-        call(
-            &other,
-            "POST",
-            &format!("/_emulator/webhooks/{id}/redeliver"),
-            json!({})
-        )
-        .await
-        .0,
-        StatusCode::OK
-    );
-    tokio::task::yield_now().await;
-    assert_eq!(
-        snapshot(&other).await["data"]["webhooks"][0]["body"],
-        before["data"]["webhooks"][0]["body"]
-    );
+    for (index, hook) in after["data"]["webhooks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+    {
+        let previous = &before["data"]["webhooks"][index];
+        assert_eq!(previous["test"], hook["test"]);
+        let id = hook["id"].as_str().unwrap();
+        assert_eq!(
+            call(
+                &other,
+                "POST",
+                &format!("/_emulator/webhooks/{id}/redeliver"),
+                json!({})
+            )
+            .await
+            .0,
+            StatusCode::OK
+        );
+        tokio::task::yield_now().await;
+        let redelivered = snapshot(&other).await["data"]["webhooks"][index].clone();
+        assert_eq!(redelivered["body"], previous["body"]);
+        assert_eq!(redelivered["headers"], previous["headers"]);
+        assert_eq!(redelivered["status"], "delivered");
+        assert_eq!(redelivered["endpoint"], "http://receiver.test/cb");
+    }
     drop(restored);
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(format!("{}.lock", path.display()));
@@ -356,7 +379,7 @@ async fn every_catalogued_test_scenario_uses_the_selected_field_envelope() {
                 if field["name"] == "messages" {
                     "http://receiver.test/phone"
                 } else {
-                    "http://receiver.test/waba"
+                    "http://receiver.test/cb"
                 }
             );
             let body: Value = serde_json::from_str(preview.1["body"].as_str().unwrap()).unwrap();
@@ -391,4 +414,145 @@ async fn callback_only_changes_preserve_fields_and_test_phones_cannot_cross_acco
         StatusCode::BAD_REQUEST
     );
     assert_eq!(snapshot(&app).await["data"]["webhooks"], json!([]));
+}
+
+#[tokio::test]
+async fn management_samples_match_sourced_values_and_sign_without_mutating_resources() {
+    use hmac::{Hmac, Mac};
+    let samples: Vec<Value> =
+        serde_json::from_str(include_str!("fixtures/management-webhook-values.json")).unwrap();
+    let (app, _, receiver) = app();
+    configure(&app).await;
+    let before = snapshot(&app).await;
+    for sample in samples {
+        let field = sample["field"].as_str().unwrap();
+        let scenario = sample["scenario"].as_str().unwrap();
+        assert_eq!(
+            call(
+                &app,
+                "POST",
+                "/_emulator/webhook-tests",
+                command(field, scenario)
+            )
+            .await
+            .0,
+            StatusCode::OK
+        );
+        tokio::task::yield_now().await;
+        let after = snapshot(&app).await;
+        let hook = after["data"]["webhooks"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap();
+        let body = hook["body"].as_str().unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(body).unwrap(),
+            json!({"object":"whatsapp_business_account","entry":[{"id":"1000000000000101","time":1_700_000_000,"changes":[{"field":field,"value":sample["value"]}]}]})
+        );
+        assert_eq!(hook["status"], "delivered");
+        assert_eq!(hook["endpoint"], "http://receiver.test/cb");
+        let mut signer = Hmac::<sha2::Sha256>::new_from_slice(b"emulator-app-secret").unwrap();
+        signer.update(body.as_bytes());
+        assert_eq!(
+            hook["headers"]["X-Hub-Signature-256"],
+            format!("sha256={:x}", signer.finalize().into_bytes())
+        );
+        assert!(
+            receiver
+                .0
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|request| request.method == Method::Post && request.body == body)
+        );
+        for key in [
+            "wabas",
+            "phone_numbers",
+            "phone_settings",
+            "messages",
+            "templates",
+            "sessions",
+            "subscriptions",
+            "faults",
+        ] {
+            assert_eq!(before["data"][key], after["data"][key], "{key}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn management_tests_require_app_callback_and_owned_phone() {
+    let (app, _, _) = app();
+    assert_eq!(call(&app,"PUT","/_emulator/webhook",json!({"scope":"waba","callback_url":"http://receiver.test/override","verify_token":"verify"})).await.0,StatusCode::OK);
+    for field in ["account_update", "phone_number_quality_update"] {
+        let scenario = if field == "account_update" {
+            "account_deleted"
+        } else {
+            "onboarding"
+        };
+        let test = command(field, scenario);
+        let preview = call(
+            &app,
+            "POST",
+            "/_emulator/webhook-tests/preview",
+            test.clone(),
+        )
+        .await;
+        assert_eq!(preview.0, StatusCode::OK);
+        assert!(preview.1["endpoint"].is_null());
+        assert_eq!(
+            call(&app, "POST", "/_emulator/webhook-tests", test).await.0,
+            StatusCode::BAD_REQUEST
+        );
+    }
+    configure(&app).await;
+    let mut missing = command("phone_number_quality_update", "onboarding");
+    missing.as_object_mut().unwrap().remove("phone_number_id");
+    assert_eq!(
+        call(&app, "POST", "/_emulator/webhook-tests", missing)
+            .await
+            .0,
+        StatusCode::BAD_REQUEST
+    );
+    let owner = call(&app, "POST", "/_emulator/wabas", json!({"name":"Other"}))
+        .await
+        .1["data"]["id"]
+        .clone();
+    let mut mismatched = command("phone_number_quality_update", "throughput_upgrade");
+    mismatched["waba_id"] = owner.clone();
+    assert_eq!(
+        call(&app, "POST", "/_emulator/webhook-tests", mismatched)
+            .await
+            .0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(snapshot(&app).await["data"]["webhooks"], json!([]));
+    let phone = call(
+        &app,
+        "POST",
+        "/_emulator/phone_numbers",
+        json!({"waba_id":owner,"display_phone_number":"15550009999","verified_name":"Other phone"}),
+    )
+    .await
+    .1["data"]["id"]
+        .clone();
+    let mut valid = command("phone_number_quality_update", "onboarding");
+    valid["waba_id"] = owner.clone();
+    valid["phone_number_id"] = phone.clone();
+    assert_eq!(
+        call(&app, "POST", "/_emulator/webhook-tests", valid)
+            .await
+            .0,
+        StatusCode::OK
+    );
+    let capture = snapshot(&app).await["data"]["webhooks"][0].clone();
+    assert_eq!(capture["waba_id"], owner);
+    assert_eq!(capture["test"]["phone_number_id"], phone);
+    let body: Value = serde_json::from_str(capture["body"].as_str().unwrap()).unwrap();
+    assert_eq!(body["entry"][0]["id"], owner);
+    assert_eq!(
+        body["entry"][0]["changes"][0]["value"]["display_phone_number"],
+        "15550009999"
+    );
 }

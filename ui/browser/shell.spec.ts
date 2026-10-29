@@ -1694,3 +1694,53 @@ for (const replacement of ["state_reset", "snapshot"] as const) {
     await expect.poll(() => sent).toEqual(["/v26.0/1000000000000201/messages"]);
   });
 }
+
+for (const field of ["account_update", "phone_number_quality_update"]) {
+  test(`${field} offers synthetic tests with catalog-driven phone selection`, async ({
+    page,
+  }) => {
+    await useSnapshot(page, snapshot);
+    let sent = false;
+    await page.route("**/_emulator/webhook-tests/preview", async (route) => {
+      const body = route.request().postDataJSON();
+      expect(body.field).toBe(field);
+      expect(body.phone_number_id).toBe(
+        field === "phone_number_quality_update"
+          ? "1000000000000201"
+          : undefined,
+      );
+      await route.fulfill({
+        status: 200,
+        json: {
+          body: JSON.stringify({ field }),
+          endpoint: "http://receiver.test/app",
+          subscribed: false,
+        },
+      });
+    });
+    await page.route("**/_emulator/webhook-tests", async (route) => {
+      expect(route.request().postDataJSON().field).toBe(field);
+      sent = true;
+      await route.fulfill({ status: 200, json: { data: "management.test" } });
+    });
+    await page.goto("/portal/wabas/1000000000000101/webhooks");
+    await page
+      .getByRole("button", { name: `Test ${field}`, exact: true })
+      .click();
+    const dialog = page.getByRole("dialog", {
+      name: `Test ${field}`,
+      exact: true,
+    });
+    await expect(
+      dialog.getByText("Test business number", { exact: true }),
+    ).toHaveCount(field === "phone_number_quality_update" ? 1 : 0);
+    await expect(dialog.getByLabel("Test payload preview")).toContainText(
+      field,
+    );
+    await expect(dialog).toContainText("http://receiver.test/app");
+    await dialog
+      .getByRole("button", { name: "Send test event", exact: true })
+      .click();
+    await expect.poll(() => sent).toBe(true);
+  });
+}

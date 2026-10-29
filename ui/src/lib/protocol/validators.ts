@@ -262,7 +262,9 @@ function webhook(value: unknown): value is Webhook {
       (record(value.test) &&
         typeof value.test.field === "string" &&
         typeof value.test.version === "string" &&
-        typeof value.test.scenario === "string")) &&
+        typeof value.test.scenario === "string" &&
+        (value.test.phone_number_id === undefined ||
+          typeof value.test.phone_number_id === "string"))) &&
     (value.endpoint === null || typeof value.endpoint === "string") &&
     Array.isArray(value.attempts) &&
     value.attempts.every(attempt) &&

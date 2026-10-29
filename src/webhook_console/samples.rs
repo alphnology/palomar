@@ -13,10 +13,18 @@ pub(crate) struct TestEvent {
     pub field: String,
     pub version: String,
     pub scenario: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phone_number_id: Option<String>,
 }
 impl TestEvent {
     pub fn valid(&self) -> bool {
-        self.version == VERSION
+        (self.field != "phone_number_quality_update"
+            || self
+                .phone_number_id
+                .as_ref()
+                .is_some_and(|id| !id.is_empty()))
+            && WebhookField::parse(&self.field).is_some()
+            && self.version == VERSION
             && definition(&self.field)
                 .is_some_and(|field| field.scenarios.contains(&self.scenario.as_str()))
     }
@@ -42,6 +50,9 @@ impl TestCommand {
             field: self.field.clone(),
             version: self.version.clone(),
             scenario: self.scenario.clone(),
+            phone_number_id: (self.field == "phone_number_quality_update")
+                .then(|| self.phone_number_id.clone())
+                .flatten(),
         };
         if !test.valid() || !db.wabas.contains_key(&self.waba_id) {
             return Err(EngineError::Invalid(
@@ -56,29 +67,64 @@ impl TestCommand {
                 "The selected phone must belong to the test WABA.",
             ));
         }
-        let (field, value) = if self.field == "messages" {
-            let phone = self.phone_number_id.as_ref().ok_or(EngineError::Missing(
-                "Choose a business phone for message tests.",
-            ))?;
-            let mut value = json!({"messaging_product":"whatsapp", "metadata":crate::webhook::metadata(db,phone)});
-            if self.scenario == "received" {
-                value["contacts"] =
-                    json!([{"profile":{"name":"Palomar test user"},"wa_id":"15551230001"}]);
-                value["messages"] = json!([{"from":"15551230001","id":format!("wamid.test.{id}"),"timestamp":timestamp,"type":"text","text":{"body":"Hello from the Palomar webhook tester"}}]);
-            } else {
-                let mut status = json!({"id":format!("wamid.test.{id}"),"recipient_id":"15551230001","status":self.scenario,"timestamp":timestamp});
-                if self.scenario == "failed" {
-                    status["errors"] = json!([{"code":131_026,"title":"Message undeliverable","message":"Message undeliverable","error_data":{"details":"Synthetic test failure"}}]);
+        let field = WebhookField::parse(&self.field).ok_or(EngineError::Invalid(
+            "This webhook field has no verified payload builder yet.",
+        ))?;
+        let value = match field {
+            WebhookField::Messages => {
+                let phone = self.phone_number_id.as_ref().ok_or(EngineError::Missing(
+                    "Choose a business phone for message tests.",
+                ))?;
+                let mut value = json!({"messaging_product":"whatsapp", "metadata":crate::webhook::metadata(db,phone)});
+                if self.scenario == "received" {
+                    value["contacts"] =
+                        json!([{"profile":{"name":"Palomar test user"},"wa_id":"15551230001"}]);
+                    value["messages"] = json!([{"from":"15551230001","id":format!("wamid.test.{id}"),"timestamp":timestamp,"type":"text","text":{"body":"Hello from the Palomar webhook tester"}}]);
+                } else {
+                    let mut status = json!({"id":format!("wamid.test.{id}"),"recipient_id":"15551230001","status":self.scenario,"timestamp":timestamp});
+                    if self.scenario == "failed" {
+                        status["errors"] = json!([{"code":131_026,"title":"Message undeliverable","message":"Message undeliverable","error_data":{"details":"Synthetic test failure"}}]);
+                    }
+                    value["statuses"] = json!([status]);
                 }
-                value["statuses"] = json!([status]);
+                value
             }
-            (WebhookField::Messages, value)
-        } else {
-            let mut value = json!({"event":self.scenario.to_ascii_uppercase(),"message_template_id":900_000_000_000_001_u64,"message_template_name":"palomar_test_template","message_template_language":"en_US","message_template_category":"UTILITY","reason":"NONE"});
-            if self.scenario == "rejected" {
-                value["reason"] = json!("INCORRECT_CATEGORY");
+            WebhookField::AccountUpdate => match self.scenario.as_str() {
+                "account_restriction" => {
+                    json!({"event":"ACCOUNT_RESTRICTION","restriction_info":[{"restriction_type":"RESTRICTED_BIZ_INITIATED_MESSAGING","expiration":timestamp.parse::<u64>().map_err(|_| EngineError::Signing)?}]})
+                }
+                "account_violation" => {
+                    json!({"event":"ACCOUNT_VIOLATION","violation_info":{"violation_type":"ADULT"}})
+                }
+                "account_deleted" => json!({"event":"ACCOUNT_DELETED"}),
+                _ => return Err(EngineError::Invalid("Unsupported account test scenario.")),
+            },
+            WebhookField::PhoneQuality => {
+                let phone = self.phone_number_id.as_ref().ok_or(EngineError::Missing(
+                    "Choose a business phone for phone-quality tests.",
+                ))?;
+                // v26 uses the replacement field documented in the parameter table;
+                // the saved page's legacy current_limit example is deprecated.
+                let limit = match self.scenario.as_str() {
+                    "onboarding" => "TIER_NOT_SET",
+                    "throughput_upgrade" => "TIER_UNLIMITED",
+                    _ => {
+                        return Err(EngineError::Invalid(
+                            "Unsupported phone-quality test scenario.",
+                        ));
+                    }
+                };
+                json!({"display_phone_number":crate::webhook::metadata(db,phone)["display_phone_number"],
+                    "event":self.scenario.to_ascii_uppercase(),
+                    "max_daily_conversations_per_business":limit})
             }
-            (WebhookField::TemplateStatus, value)
+            WebhookField::TemplateStatus => {
+                let mut value = json!({"event":self.scenario.to_ascii_uppercase(),"message_template_id":900_000_000_000_001_u64,"message_template_name":"palomar_test_template","message_template_language":"en_US","message_template_category":"UTILITY","reason":"NONE"});
+                if self.scenario == "rejected" {
+                    value["reason"] = json!("INCORRECT_CATEGORY");
+                }
+                value
+            }
         };
         let mut capture =
             Webhook::capture_field(id, timestamp, &self.waba_id, field, &value, secret)?;

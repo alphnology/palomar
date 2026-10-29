@@ -196,7 +196,12 @@ export interface Attempt {
   error: "network" | "timeout" | "response_too_large" | "client" | null;
 }
 export interface Webhook {
-  test?: { field: string; version: string; scenario: string };
+  test?: {
+    field: string;
+    version: string;
+    scenario: string;
+    phone_number_id?: string;
+  };
   waba_id?: string;
   id: string;
   timestamp: string;
