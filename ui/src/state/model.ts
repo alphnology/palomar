@@ -14,14 +14,24 @@ export interface LiveModel {
   snapshotVersion: number;
 }
 export const MESSAGE_CAPACITY = 1024;
-// Mirrors the server: full history drops its oldest delivered, read, or failed message.
+// Mirrors server eviction, including targets pinned by pending or incoming reactions.
 export function appendMessage(
   messages: Message[],
   message: Message,
 ): Message[] {
   if (messages.length < MESSAGE_CAPACITY) return [...messages, message];
-  const settled = messages.findIndex((retained) =>
-    ["delivered", "read", "failed"].includes(retained.status),
+  const target = (entry: Message) =>
+    entry.rich?.type === "reaction" ? entry.rich.data.message_id : undefined;
+  const protectedTargets = new Set(
+    messages
+      .filter((entry) => ["accepted", "sent"].includes(entry.status))
+      .map(target),
+  );
+  protectedTargets.add(target(message));
+  const settled = messages.findIndex(
+    (retained) =>
+      ["delivered", "read", "failed"].includes(retained.status) &&
+      !protectedTargets.has(retained.id),
   );
   const index = settled === -1 ? 0 : settled;
   return [...messages.slice(0, index), ...messages.slice(index + 1), message];

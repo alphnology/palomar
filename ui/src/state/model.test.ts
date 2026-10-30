@@ -26,3 +26,39 @@ it("drops the oldest settled message when history is full, like the server", () 
   expect(next.at(-1)!.id).toBe(`wamid.${MESSAGE_CAPACITY}`);
   expect(appendMessage([], message(1, "accepted"))).toHaveLength(1);
 });
+
+it("pins incoming and pending reaction targets, then releases them after settlement", () => {
+  const full = Array.from({ length: MESSAGE_CAPACITY }, (_, index) =>
+    message(index, "delivered"),
+  );
+  const reaction: Message = {
+    ...message(MESSAGE_CAPACITY, "accepted"),
+    direction: "outbound",
+    rich: { type: "reaction", data: { message_id: "wamid.0", emoji: "👍" } },
+  };
+  const accepted = appendMessage(full, reaction);
+  expect(accepted[0]!.id).toBe("wamid.0");
+  expect(accepted.some((entry) => entry.id === "wamid.1")).toBe(false);
+  for (const status of ["accepted", "sent"] as const) {
+    const pending = accepted.map((entry) =>
+      entry.id === reaction.id ? { ...entry, status } : entry,
+    );
+    const next = appendMessage(
+      pending,
+      message(MESSAGE_CAPACITY + 1, "delivered"),
+    );
+    expect(next).toHaveLength(MESSAGE_CAPACITY);
+    expect(next[0]!.id).toBe("wamid.0");
+    expect(next.some((entry) => entry.id === "wamid.2")).toBe(false);
+  }
+  for (const status of ["delivered", "failed"] as const) {
+    const settled = accepted.map((entry) =>
+      entry.id === reaction.id ? { ...entry, status } : entry,
+    );
+    const next = appendMessage(
+      settled,
+      message(MESSAGE_CAPACITY + 1, "delivered"),
+    );
+    expect(next.some((entry) => entry.id === "wamid.0")).toBe(false);
+  }
+});

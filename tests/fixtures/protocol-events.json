@@ -264,7 +264,7 @@
       "error": {
         "code": 131026,
         "details": "Unable to deliver message.",
-        "message": "(#131026) Injected error"
+        "message": "(#131026) Message undeliverable"
       },
       "id": "palomar-fixture",
       "method": "GET",

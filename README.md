@@ -192,9 +192,10 @@ data is echoed in outbound status events.
 Text is limited to 4096 Unicode characters, callback data to 512, simulated users to
 128, retained messages to 1024, and pending lifecycle tasks to 256. Like Meta, sends
 never fail because history is full: the oldest delivered, read, or failed message is
-dropped instead, and pending messages stay until their delivery finishes. Replies and
-reactions can then no longer target a dropped message. More than 256 pending messages
-returns Meta's throughput error, code `130429` "Rate limit hit", with HTTP 429 (Meta
+dropped instead, and pending messages stay until their delivery finishes. Incoming
+reactions and accepted/sent reactions protect their targets from eviction until those
+reactions settle. Replies and new reactions cannot target a message already dropped.
+More than 256 pending messages returns Meta's throughput error, code `130429` "Rate limit hit", with HTTP 429 (Meta
 does not document the status). Other emulator capacity errors return code `4` with
 HTTP 429. Reset clears message history. The webhook journal retains the latest
 256 captures, evicting its oldest entries without deleting conversation messages.
@@ -594,9 +595,11 @@ delete a specific rule, clear them with `DELETE /_emulator/faults`, or reset sta
 
 Injected errors carry Meta's documented description for the code as
 `error_data.details` (for example `131026` gives "Unable to deliver message."); codes Meta
-does not list keep "Fault injected by emulator.". Meta does not publish titles for most
-codes, so the title stays "Injected error". The portal's API log shows the Graph error of
-every failed request, and send forms show the returned message or media ID.
+does not list keep "Fault injected by emulator.". The title reuses the one Palomar already
+returns for that code (for example `131026` "Message undeliverable" and `130429` "Rate limit
+hit"); other codes keep "Injected error", because Meta does not publish titles for most
+codes. The portal's API log shows the Graph error of each failed Graph request, and send
+forms show the returned message or media ID.
 
 ## Live updates
 
@@ -860,8 +863,10 @@ cargo run -- --persist local/state.json
 
 The parent directory must exist. A checkpoint is written once changes pause for half a
 second, at most five seconds after the first unsaved change under steady activity, and
-once during graceful shutdown, on a blocking worker with no overlapping writes. An idle
-emulator writes nothing: a manifest identical to the one last written is skipped unless
+once during graceful shutdown, on a blocking worker with no overlapping writes. Failed
+saves retry even without new changes: backoff starts at half a second, doubles up to
+five seconds, and resets after success. Shutdown bypasses backoff for a final save. An
+idle emulator writes nothing: a manifest identical to the one last written is skipped unless
 the file was removed or replaced. Media is verified on the next changed save and on
 restore. An OS-managed
 `state.json.lock` lease prevents concurrent Palomar processes using the same path;

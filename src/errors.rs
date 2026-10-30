@@ -68,7 +68,7 @@ impl GraphError {
                     StatusCode::BAD_REQUEST
                 },
                 code,
-                "Injected error",
+                palomar_domain::error_codes::injected_title(code),
                 palomar_domain::error_codes::description(code)
                     .unwrap_or("Fault injected by emulator."),
             ),

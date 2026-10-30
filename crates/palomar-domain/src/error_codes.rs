@@ -2,7 +2,8 @@
 //!
 //! Source: <https://developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes>,
 //! checked 2026-10-29. Meta publishes a description for each code but titles for only a
-//! few, so injected faults reuse these descriptions as `error_data.details`.
+//! few, so injected faults reuse these descriptions as `error_data.details` and take their
+//! titles from [`title`].
 
 /// The documented description for `code`, if Meta lists it.
 #[must_use]
@@ -85,6 +86,44 @@ pub const fn description(code: u32) -> Option<&'static str> {
     })
 }
 
+/// The title Palomar already returns for `code` from its own validation paths, so an
+/// injected fault reads like the real error. Meta documents only some of these titles
+/// (for example 130429 "Rate limit hit"); unlisted codes fall back to "Injected error".
+#[must_use]
+pub const fn title(code: u32) -> Option<&'static str> {
+    Some(match code {
+        4 => "Application request limit reached",
+        100 => "Invalid parameter",
+        190 => "Invalid OAuth access token",
+        200 => "Permission denied",
+        130_429 => "Rate limit hit",
+        131_008 => "Required parameter is missing",
+        131_009 => "Parameter value is not valid",
+        131_026 => "Message undeliverable",
+        131_047 => "Re-engagement message",
+        131_051 => "Unsupported message type",
+        131_053 => "Media upload error",
+        132_000 => "Template parameter count mismatch",
+        132_001 => "Template unavailable",
+        132_005 => "Template text too long",
+        132_012 => "Template parameter format mismatch",
+        132_015 => "Template paused",
+        132_016 => "Template disabled",
+        133_010 => "Phone number is not registered",
+        135_000 => "Generic user error",
+        _ => return None,
+    })
+}
+
+/// Injected faults read like the real error for codes Palomar already titles.
+#[must_use]
+pub const fn injected_title(code: u32) -> &'static str {
+    match title(code) {
+        Some(title) => title,
+        None => "Injected error",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -94,5 +133,12 @@ mod tests {
             Some("Unable to deliver message.")
         );
         assert_eq!(super::description(42), None);
+    }
+
+    #[test]
+    fn titles_reuse_the_emulator_titles_and_unknown_codes_have_none() {
+        assert_eq!(super::title(131_026), Some("Message undeliverable"));
+        assert_eq!(super::title(130_429), Some("Rate limit hit"));
+        assert_eq!(super::title(131_049), None);
     }
 }

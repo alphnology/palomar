@@ -106,7 +106,7 @@ fn samples() -> Vec<EventKind> {
             edge: Some("messages".into()),
             error: Some(crate::state::LoggedError {
                 code: 131_026,
-                message: "(#131026) Injected error".into(),
+                message: "(#131026) Message undeliverable".into(),
                 details: "Unable to deliver message.",
             }),
         }),

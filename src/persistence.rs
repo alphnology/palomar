@@ -748,7 +748,8 @@ impl Persistence {
     }
 
     /// Checkpoint after changes settle for [`QUIET`], at most [`MAX_DELAY`] after the first
-    /// unsaved change, then once after cancellation, without blocking Tokio workers.
+    /// unsaved change. Failed saves retry with exponential backoff capped at [`MAX_DELAY`].
+    /// Cancellation triggers a final save immediately, without blocking Tokio workers.
     ///
     /// # Errors
     /// Returns the final checkpoint failure or a worker join error.
@@ -758,11 +759,23 @@ impl Persistence {
         stop: tokio_util::sync::CancellationToken,
     ) -> io::Result<()> {
         let file = std::sync::Arc::new(self);
+        let mut retry_delay = None;
         loop {
-            let final_save = tokio::select! {
-                biased;
-                () = stop.cancelled() => true,
-                () = state.inner.changed.notified() => settle(&state, &stop).await,
+            // A failed save remains dirty even when no further mutations arrive.
+            // Changes during backoff are included in the next snapshot; they must
+            // not postpone retries indefinitely. Shutdown bypasses the backoff.
+            let final_save = if let Some(delay) = retry_delay {
+                tokio::select! {
+                    biased;
+                    () = stop.cancelled() => true,
+                    () = tokio::time::sleep(delay) => false,
+                }
+            } else {
+                tokio::select! {
+                    biased;
+                    () = stop.cancelled() => true,
+                    () = state.inner.changed.notified() => settle(&state, &stop).await,
+                }
             };
             let file = file.clone();
             let state = state.clone();
@@ -773,7 +786,10 @@ impl Persistence {
                 return result;
             }
             if let Err(error) = result {
-                tracing::error!(%error, "checkpoint failed");
+                retry_delay = Some(retry_delay.map_or(QUIET, |delay| (delay * 2).min(MAX_DELAY)));
+                tracing::error!(%error, "checkpoint failed; retry scheduled");
+            } else {
+                retry_delay = None;
             }
         }
     }

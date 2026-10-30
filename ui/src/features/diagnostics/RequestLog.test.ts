@@ -16,7 +16,7 @@ const failed = {
   timestamp: "1700000000",
   error: {
     code: 131026,
-    message: "(#131026) Injected error",
+    message: "(#131026) Message undeliverable",
     details: "Unable to deliver message.",
   },
 };
@@ -29,7 +29,7 @@ it("shows readable routes and the Graph error of failed requests", () => {
     }),
   );
   expect(html).toContain("/{version}/{id}/messages");
-  expect(html).toContain("(#131026) Injected error");
+  expect(html).toContain("(#131026) Message undeliverable");
   expect(html).toContain("Unable to deliver message.");
   expect(html).toContain("Failed requests only");
 });

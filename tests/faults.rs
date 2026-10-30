@@ -74,7 +74,12 @@ async fn sync_faults_match_recipients_and_do_not_consume_on_invalid_input() {
     let (status, error) = call(&app, Method::POST, SEND, Some(text("15551230001"))).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     assert_eq!(error["error"]["code"], 190);
-    // Injected faults use Meta's documented description, and the API log keeps the error.
+    // Injected faults reuse the emulator's title and Meta's documented description, and the
+    // API log keeps the error.
+    assert_eq!(
+        error["error"]["message"],
+        "(#190) Invalid OAuth access token"
+    );
     assert_eq!(
         error["error"]["error_data"]["details"],
         "Your access token has expired."
@@ -126,6 +131,8 @@ async fn async_faults_emit_terminal_failure_webhooks_then_allow_normal_delivery(
         history["data"][0]["error"]["error_data"]["details"],
         "This message was not delivered to maintain healthy ecosystem engagement."
     );
+    // 131049 has no title elsewhere in Palomar, so it keeps the fallback.
+    assert_eq!(history["data"][0]["error"]["title"], "Injected error");
     let (_, journal) = call(&app, Method::GET, "/_emulator/webhooks", None).await;
     let body: Value = serde_json::from_str(journal["data"][0]["body"].as_str().unwrap()).unwrap();
     assert_eq!(

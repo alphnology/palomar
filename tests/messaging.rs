@@ -466,3 +466,86 @@ async fn full_history_drops_the_oldest_settled_message_instead_of_rejecting_send
     assert!(messages(&app).await.as_array().unwrap().is_empty());
     assert!(webhooks(&app).await.as_array().unwrap().is_empty());
 }
+
+#[tokio::test(start_paused = true)]
+async fn full_history_preserves_incoming_and_pending_reaction_targets_until_settled() {
+    let (app, state, _) = application(&[]);
+    let mut target = Value::Null;
+    let mut next_oldest = Value::Null;
+    for index in 0..1024 {
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            INBOUND,
+            Some(json!({"text":{"body":"History"}})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        match index {
+            0 => target = body["data"]["id"].clone(),
+            1 => next_oldest = body["data"]["id"].clone(),
+            _ => {}
+        }
+    }
+    let (status, response) = call(&app, Method::POST, SEND, Some(json!({"messaging_product":"whatsapp","to":USER,"type":"reaction","reaction":{"message_id":target,"emoji":"👍"}}))).await;
+    assert_eq!(status, StatusCode::OK);
+    let history = messages(&app).await;
+    assert!(
+        history
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["id"] == target)
+    );
+    assert!(
+        history
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|item| item["id"] != next_oldest)
+    );
+    // A subsequent inbound message must also respect an accepted reaction's pin.
+    call(
+        &app,
+        Method::POST,
+        INBOUND,
+        Some(json!({"text":{"body":"While accepted"}})),
+    )
+    .await;
+    tick(100).await;
+    call(
+        &app,
+        Method::POST,
+        INBOUND,
+        Some(json!({"text":{"body":"While sent"}})),
+    )
+    .await;
+    tick(100).await;
+    let history = messages(&app).await;
+    let history = history.as_array().unwrap();
+    assert_eq!(history.len(), 1024);
+    assert!(history.iter().any(|item| item["id"] == target));
+    let reaction = history
+        .iter()
+        .find(|item| item["id"] == response["messages"][0]["id"])
+        .unwrap();
+    assert_eq!(reaction["status"], "delivered");
+    // Settled reactions no longer pin their targets forever.
+    call(
+        &app,
+        Method::POST,
+        INBOUND,
+        Some(json!({"text":{"body":"After delivery"}})),
+    )
+    .await;
+    assert!(
+        messages(&app)
+            .await
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|item| item["id"] != target)
+    );
+    state.shutdown();
+    state.wait_for_shutdown().await;
+}

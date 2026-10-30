@@ -33,7 +33,7 @@ it("keeps the Graph code and title alongside details", async () => {
       Response.json(
         {
           error: {
-            message: "(#131026) Injected error",
+            message: "(#131026) Message undeliverable",
             code: 131026,
             error_data: { details: "Unable to deliver message." },
           },
@@ -41,7 +41,9 @@ it("keeps the Graph code and title alongside details", async () => {
         { status: 400 },
       ),
     ),
-  ).rejects.toThrow("(#131026) Injected error: Unable to deliver message.");
+  ).rejects.toThrow(
+    "(#131026) Message undeliverable: Unable to deliver message.",
+  );
 });
 it("handles empty successes and sanitizes invalid JSON", async () => {
   expect(await readJson(new Response(null, { status: 204 }))).toBeNull();

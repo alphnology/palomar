@@ -99,8 +99,8 @@ impl DeliveryError {
     pub const fn injected(code: u32) -> Self {
         Self {
             code,
-            title: Cow::Borrowed("Injected error"),
-            message: Cow::Borrowed("Injected error"),
+            title: Cow::Borrowed(crate::error_codes::injected_title(code)),
+            message: Cow::Borrowed(crate::error_codes::injected_title(code)),
             error_data: DeliveryErrorData {
                 details: Cow::Borrowed(match crate::error_codes::description(code) {
                     Some(details) => details,

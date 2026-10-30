@@ -1,6 +1,6 @@
 //! Domain operations commit state and events together; bounded, cancellable tasks drive delays.
 
-use std::{sync::Arc, time::Duration};
+use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use parking_lot::Mutex;
 use tokio::sync::Semaphore;
@@ -138,13 +138,13 @@ impl AppState {
             })?;
         let (message, epoch) = self.mutate(|db, events| {
             self.ensure_running()?;
-            ensure_room(db)?;
             validate_phone(db, phone)?;
             validate_reply(db, input.context.reply_to.as_deref(), phone, recipient)?;
             if crate::contacts::is_blocked(db, phone, recipient) {
                 return Err(EngineError::Blocked);
             }
             let content = input.content.resolve(db, phone)?;
+            let eviction = ensure_room(db, &content)?;
             let waba = db.phone_waba(phone)?.to_owned();
             if let Some(code) = crate::faults::consume(
                 db,
@@ -178,7 +178,7 @@ impl AppState {
                 Direction::Outbound,
                 content,
             );
-            make_room(db);
+            make_room(db, eviction);
             db.messages.push_back(message.clone());
             events.publish(EventKind::MessageChanged(message.clone()));
             Ok((message, self.inner.engine.epoch.lock().clone()))
@@ -316,7 +316,6 @@ impl AppState {
     ) -> Result<Message, EngineError> {
         self.mutate(|db, events| {
             self.ensure_running()?;
-            ensure_room(db)?;
             validate_phone(db, phone)?;
             if !db
                 .sessions
@@ -338,10 +337,11 @@ impl AppState {
                     return Err(EngineError::Invalid("Reaction target must be a retained, delivered message in this conversation within 30 days, and cannot be another reaction."));
                 }
             let content = input.content.resolve(db, phone)?;
+            let eviction = ensure_room(db, &content)?;
             let message =
                 self.new_message(db.phone_waba(phone)?, phone, recipient, input.context, Direction::Inbound, content);
             if crate::contacts::is_blocked(db, phone, recipient) {
-                make_room(db);
+                make_room(db, eviction);
                 db.messages.push_back(message.clone());
                 events.publish(EventKind::MessageChanged(message.clone()));
                 return Ok(message);
@@ -353,7 +353,7 @@ impl AppState {
             )?;
             db.windows
                 .insert((phone.into(), recipient.into()), self.now());
-            make_room(db);
+            make_room(db, eviction);
             db.messages.push_back(message.clone());
             events.publish(EventKind::MessageChanged(message.clone()));
             self.record_webhook(db, events, webhook);
@@ -569,35 +569,47 @@ fn deliver_if_ready(
     Ok(())
 }
 
-/// Meta keeps no history limit, so full local history drops its oldest settled message
-/// instead of rejecting a send. Pending messages stay until their delivery finishes; the UI
-/// reducer applies the same rule, and restore accepts references to dropped messages.
-fn evictable(db: &Db) -> Option<usize> {
+/// A pending reaction still needs its target for asynchronous validation. Protect
+/// the new reaction's target too, before the message is inserted into history.
+fn reaction_target(content: &MessageContent) -> Option<&str> {
+    match content {
+        MessageContent::Rich {
+            rich: crate::rich_messages::RichContent::Reaction(reaction),
+            ..
+        } => Some(&reaction.message_id),
+        _ => None,
+    }
+}
+
+/// Choose an eviction before side effects; pending reactions pin their targets.
+/// The UI reducer mirrors this rule when consuming a new-message event.
+fn ensure_room(db: &Db, incoming: &MessageContent) -> Result<Option<usize>, EngineError> {
     if db.messages.len() < MESSAGE_CAPACITY {
-        return None;
+        return Ok(None);
     }
+    let protected: BTreeSet<_> = db
+        .messages
+        .iter()
+        .filter(|message| {
+            matches!(
+                message.status,
+                MessageStatus::Accepted | MessageStatus::Sent
+            )
+        })
+        .filter_map(|message| reaction_target(&message.content))
+        .chain(reaction_target(incoming))
+        .collect();
     db.messages.iter().position(|message| {
-        matches!(
-            message.status,
-            MessageStatus::Delivered | MessageStatus::Read | MessageStatus::Failed
-        )
-    })
+        matches!(message.status, MessageStatus::Delivered | MessageStatus::Read | MessageStatus::Failed)
+            && !protected.contains(message.id.as_str())
+    }).map(Some).ok_or(EngineError::Throughput(
+        "Retained messages are pending or needed by pending reactions; retry after delivery progresses.",
+    ))
 }
 
-/// Checked before any side effect, so a rejected send changes nothing.
-fn ensure_room(db: &Db) -> Result<(), EngineError> {
-    if db.messages.len() < MESSAGE_CAPACITY || evictable(db).is_some() {
-        Ok(())
-    } else {
-        Err(EngineError::Throughput(
-            "Every retained message is still pending; retry after delivery progresses.",
-        ))
-    }
-}
-
-/// Call only after [`ensure_room`] succeeded within the same mutation.
-fn make_room(db: &mut Db) {
-    if let Some(index) = evictable(db) {
+/// Apply the eviction selected in the same mutation, after validation succeeds.
+fn make_room(db: &mut Db, eviction: Option<usize>) {
+    if let Some(index) = eviction {
         db.messages.remove(index);
     }
 }

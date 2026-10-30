@@ -941,3 +941,119 @@ async fn prepare_reference_checkpoint(app: &Router) -> (String, String, String, 
         .to_owned();
     (file, template, waba, phone, other)
 }
+
+/// Observe completed failure logs so filesystem recovery happens after a failed
+/// attempt, rather than racing the blocking checkpoint writer.
+struct CheckpointFailureLog {
+    message: String,
+    failures: tokio::sync::mpsc::Sender<tokio::time::Instant>,
+}
+impl std::io::Write for CheckpointFailureLog {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.message.push_str(&String::from_utf8_lossy(bytes));
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+impl Drop for CheckpointFailureLog {
+    fn drop(&mut self) {
+        if self.message.contains("checkpoint failed") {
+            let _ = self.failures.try_send(tokio::time::Instant::now());
+        }
+    }
+}
+fn checkpoint_failures() -> (
+    tracing::Dispatch,
+    tokio::sync::mpsc::Receiver<tokio::time::Instant>,
+) {
+    let (sender, receiver) = tokio::sync::mpsc::channel(8);
+    let subscriber = tracing_subscriber::fmt()
+        .without_time()
+        .with_writer(move || CheckpointFailureLog {
+            message: String::new(),
+            failures: sender.clone(),
+        })
+        .finish();
+    (tracing::Dispatch::new(subscriber), receiver)
+}
+
+async fn next_checkpoint_failure(
+    failures: &mut tokio::sync::mpsc::Receiver<tokio::time::Instant>,
+) -> tokio::time::Instant {
+    tokio::time::timeout(palomar::persistence::MAX_DELAY * 2, failures.recv())
+        .await
+        .expect("checkpoint failure or retry did not arrive")
+        .expect("checkpoint failure observer closed")
+}
+
+#[tokio::test(start_paused = true)]
+async fn failed_autosaves_retry_with_capped_backoff_and_recover_without_new_changes() {
+    let (dispatch, mut failures) = checkpoint_failures();
+    let _guard = tracing::dispatcher::set_default(&dispatch);
+    let workspace = Workspace::new();
+    let lease = palomar::persistence::Persistence::open(workspace.file()).unwrap();
+    let root = workspace.0.join("state.json.media");
+    std::fs::write(&root, b"temporary obstruction").unwrap();
+    let (app, state) = application(&[]);
+    let stop = tokio_util::sync::CancellationToken::new();
+    let worker = tokio::spawn(lease.run(state, stop.clone()));
+    assert_eq!(
+        call(
+            &app,
+            Method::PATCH,
+            "/_emulator/sessions/15551230001",
+            Some(json!({"name":"Saved after recovery"}))
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    let mut previous = next_checkpoint_failure(&mut failures).await;
+    for delay in [500, 1000, 2000, 4000, 5000, 5000] {
+        let next = next_checkpoint_failure(&mut failures).await;
+        assert_eq!(next - previous, std::time::Duration::from_millis(delay));
+        previous = next;
+    }
+    std::fs::remove_file(root).unwrap();
+    let started = tokio::time::Instant::now();
+    while !workspace.file().is_file() {
+        assert!(started.elapsed() <= palomar::persistence::MAX_DELAY * 2);
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let saved: Value = serde_json::from_slice(&std::fs::read(workspace.file()).unwrap()).unwrap();
+    assert_eq!(
+        saved["data"]["sessions"]["15551230001"]["name"],
+        "Saved after recovery"
+    );
+    stop.cancel();
+    worker.await.unwrap().unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn shutdown_bypasses_autosave_retry_backoff() {
+    let (dispatch, mut failures) = checkpoint_failures();
+    let _guard = tracing::dispatcher::set_default(&dispatch);
+    let workspace = Workspace::new();
+    let lease = palomar::persistence::Persistence::open(workspace.file()).unwrap();
+    let root = workspace.0.join("state.json.media");
+    std::fs::write(&root, b"temporary obstruction").unwrap();
+    let (app, state) = application(&[]);
+    let stop = tokio_util::sync::CancellationToken::new();
+    let worker = tokio::spawn(lease.run(state, stop.clone()));
+    call(
+        &app,
+        Method::PATCH,
+        "/_emulator/sessions/15551230001",
+        Some(json!({"name":"Final save"})),
+    )
+    .await;
+    next_checkpoint_failure(&mut failures).await;
+    std::fs::remove_file(root).unwrap();
+    let stopped_at = tokio::time::Instant::now();
+    stop.cancel();
+    worker.await.unwrap().unwrap();
+    assert_eq!(tokio::time::Instant::now(), stopped_at);
+    assert!(workspace.file().is_file());
+}
