@@ -291,3 +291,96 @@ async fn stalled_body_returns_a_graph_error_when_the_deadline_expires() {
     assert_eq!(value["error"]["fbtrace_id"], id);
     assert_eq!(value["error"]["code"], 100);
 }
+
+#[tokio::test]
+async fn palomar_controls_replace_legacy_paths_without_changing_graph_or_resetting_state() {
+    let application = app(&[]);
+    let (_, _, created) = call(
+        &application,
+        Method::POST,
+        "/_palomar/sessions",
+        None,
+        Some((
+            "application/json",
+            r#"{"wa_id":"15559990000","name":"Keep this user"}"#,
+        )),
+    )
+    .await;
+    assert_eq!(created["data"]["wa_id"], "15559990000");
+    let before = call(&application, Method::GET, "/_palomar/state", None, None)
+        .await
+        .2;
+    for suffix in [
+        "health",
+        "state",
+        "settings",
+        "requests",
+        "sessions",
+        "conversations",
+        "webhooks",
+        "webhook",
+        "webhook-fields",
+    ] {
+        assert_eq!(
+            call(
+                &application,
+                Method::GET,
+                &format!("/_palomar/{suffix}"),
+                None,
+                None
+            )
+            .await
+            .0,
+            StatusCode::OK,
+            "{suffix}"
+        );
+    }
+    // Inspect statuses without collecting bodies: an accidental legacy SSE alias
+    // must fail immediately rather than waiting for the stream to finish.
+    for (method, path) in [
+        (Method::GET, "/_emulator/health"),
+        (Method::GET, "/_emulator/state"),
+        (Method::GET, "/_emulator/events"),
+        (Method::GET, "/_emulator/settings"),
+        (Method::GET, "/_emulator/sessions"),
+        (Method::GET, "/_emulator/webhooks"),
+        (Method::GET, "/_emulator/webhook"),
+        (Method::POST, "/_emulator/reset"),
+        (Method::POST, "/_emulator/sessions/15551230001/messages"),
+    ] {
+        let response = application
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(method.clone())
+                    .uri(path)
+                    .header("host", "localhost:4590")
+                    .header("authorization", "Bearer local-test")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"text":{"body":"Must not be sent"}}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert!(
+            response.status().is_client_error(),
+            "{method} {path}: {}",
+            response.status()
+        );
+    }
+    let after = call(&application, Method::GET, "/_palomar/state", None, None)
+        .await
+        .2;
+    assert_eq!(before["data"], after["data"]);
+    assert_eq!(before["settings"], after["settings"]);
+    let graph = call(
+        &application,
+        Method::GET,
+        PHONE,
+        Some("Bearer local-test"),
+        None,
+    )
+    .await;
+    assert_eq!(graph.0, StatusCode::OK);
+    assert_eq!(graph.2["id"], "1000000000000201");
+}

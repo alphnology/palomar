@@ -1,0 +1,60 @@
+name: Paloma client compatibility
+# Fixture replay is part of normal cargo test/CI. Live client tests are dispatched
+# against an explicit published client commit, never a moving branch or latest tag.
+on:
+  workflow_dispatch:
+    inputs:
+      paloma_ref:
+        description: Full published 40-character commit SHA in hectorvent/paloma
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  paloma:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate immutable client reference
+        env:
+          PALOMA_REF: ${{ inputs.paloma_ref }}
+        run: '[[ "$PALOMA_REF" =~ ^[0-9a-f]{40}$ ]]'
+      - uses: actions/checkout@v4
+        with:
+          repository: hectorvent/paloma
+          ref: ${{ inputs.paloma_ref }}
+          path: local/paloma-source
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.94"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --locked
+      - run: cargo build --manifest-path local/paloma-source/Cargo.toml --locked -p paloma-cli
+      - name: Replay client requests and check harness safety
+        run: |
+          cargo test --locked --test client_compatibility
+          node --test compat/paloma/safety.test.mjs compat/paloma/report.test.mjs
+      - name: Verify client request drift and run live matrix
+        env:
+          PALOMAR_PALOMA_BIN: ${{ github.workspace }}/local/paloma-source/target/debug/paloma
+          PALOMAR_BIN: ${{ github.workspace }}/target/debug/palomar
+          PALOMAR_PALOMA_REF: ${{ inputs.paloma_ref }}
+        run: |
+          node scripts/update-client-fixtures.mjs --check > local/client-fixture-check.log 2>&1
+          node compat/paloma/live.mjs > local/client-live.log 2>&1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: paloma-client-compatibility
+          path: |
+            local/client-*.log
+            local/client-compatibility-result.json
+          if-no-files-found: ignore
+          retention-days: 7

@@ -24,7 +24,12 @@ async function useSnapshot(page: Page, state: Snapshot) {
             data: (event as CustomEvent<string>).detail,
           }),
         );
-      constructor() {
+      constructor(url: string | URL) {
+        if (
+          new URL(String(url), window.location.href).pathname !==
+          "/_palomar/events"
+        )
+          throw new Error("The UI must connect to /_palomar/events.");
         window.addEventListener("palomar:fixture-event", this.receive);
         setTimeout(() => {
           this.onopen?.(new Event("open"));
@@ -49,6 +54,12 @@ async function useSnapshot(page: Page, state: Snapshot) {
 }
 
 test.beforeEach(async ({ page }) => {
+  page.on("request", (request) => {
+    expect(
+      new URL(request.url()).pathname.startsWith("/_emulator/"),
+      "UI requests must use the new control namespace",
+    ).toBe(false);
+  });
   const dist = resolve("dist");
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
@@ -1798,3 +1809,186 @@ test("redelivery marks the attempts it started and headers can be copied", async
   await expect(rows.nth(0)).not.toContainText("New");
   await expect(rows.nth(1)).toContainText("New");
 });
+
+for (const scope of ["app", "waba", "phone"]) {
+  test(`saved ${scope} callback verification uses the new path without replacing configuration`, async ({
+    page,
+  }) => {
+    const data = structuredClone(snapshot);
+    data.data.subscriptions.app_callback = "http://receiver.test/app";
+    data.data.subscriptions.bindings = [
+      {
+        app_id: data.data.app_id,
+        waba_id: data.data.waba_id,
+        subscribed: true,
+        callback: "http://receiver.test/waba",
+      },
+    ];
+    data.data.subscriptions.phone_callbacks = {
+      "1000000000000201": "http://receiver.test/phone",
+    };
+    await useSnapshot(page, data);
+    let verifications = 0;
+    let writes = 0;
+    await page.route("**/_palomar/webhook", async (route) => {
+      writes++;
+      await route.fulfill({
+        status: 500,
+        json: {
+          error: { message: "Verification must not save configuration" },
+        },
+      });
+    });
+    await page.route("**/_palomar/webhook/verify", async (route) => {
+      expect(route.request().method()).toBe("POST");
+      expect(route.request().postDataJSON()).toEqual({
+        scope,
+        waba_id: data.data.waba_id,
+        phone_number_id: "1000000000000201",
+        verify_token: "fresh-token",
+      });
+      verifications++;
+      await route.fulfill(
+        verifications === 1
+          ? { status: 200, json: { success: true } }
+          : {
+              status: 400,
+              json: {
+                error: {
+                  message: "(#100) Invalid parameter",
+                  error_data: { details: "Callback verification failed" },
+                },
+              },
+            },
+      );
+    });
+    await page.goto("/portal/wabas/1000000000000101/webhooks");
+    await page
+      .getByRole("combobox", { name: "Callback scope", exact: true })
+      .selectOption(scope);
+    await page
+      .getByLabel("Verification token", { exact: true })
+      .fill("fresh-token");
+    const verify = page.getByRole("button", {
+      name: "Verify again",
+      exact: true,
+    });
+    await expect(verify).toBeEnabled();
+    const configured = await page
+      .locator(".callback-summary dt, .callback-summary dd")
+      .allTextContents();
+    await verify.click();
+    await expect(
+      page.getByRole("status").filter({
+        hasText: "Saved callback answered the verification challenge",
+      }),
+    ).toBeVisible();
+    await expect(page.getByLabel("Callback URL", { exact: true })).toHaveValue(
+      "",
+    );
+    await verify.click();
+    await expect(
+      page
+        .getByRole("alert")
+        .filter({ hasText: "Callback verification failed" }),
+    ).toBeVisible();
+    await expect(
+      page.locator(".callback-summary dt, .callback-summary dd"),
+    ).toHaveText(configured);
+    expect(verifications).toBe(2);
+    expect(writes).toBe(0);
+  });
+}
+
+for (const clipboard of ["missing", "denied", "success"]) {
+  test(`API log expands with private request details and handles ${clipboard} clipboard`, async ({
+    page,
+  }) => {
+    const request = {
+      id: "palomar.review.1",
+      waba_id: snapshot.data.waba_id,
+      method: "POST",
+      route: "/{version}/{id}/{edge}",
+      edge: "messages",
+      status: 400,
+      timestamp: "1700000000",
+      error: {
+        code: 131026,
+        message: "(#131026) Message undeliverable",
+        details: "Unable to deliver message.",
+      },
+    };
+    await useSnapshot(page, { ...snapshot, requests: [request] });
+    await page.addInitScript((mode) => {
+      const writes: string[] = [];
+      Object.defineProperty(window, "reviewClipboardWrites", { value: writes });
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value:
+          mode === "missing"
+            ? undefined
+            : {
+                writeText: async (value: string) => {
+                  if (mode === "denied") throw new Error("Clipboard denied");
+                  writes.push(value);
+                },
+              },
+      });
+    }, clipboard);
+    await page.goto("/portal/wabas/1000000000000101/api-log");
+    const toggle = page.getByRole("button", {
+      name: `Details for POST /{version}/{phone}/messages, ${request.id}`,
+      exact: true,
+    });
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(page.locator(".request-details")).toHaveCount(0);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const details = page.locator(".request-details");
+    await expect(details).toContainText(
+      "POST /{version}/{phone}/messages → 400",
+    );
+    await expect(details).toContainText(request.waba_id);
+    await expect(details).toContainText("fbtrace_id");
+    await details
+      .getByRole("button", { name: "Copy request ID", exact: true })
+      .click();
+    if (clipboard === "success") {
+      await expect(
+        details.getByRole("button", { name: "Copied", exact: true }),
+      ).toBeVisible();
+      expect(
+        await page.evaluate(
+          () =>
+            (window as unknown as { reviewClipboardWrites: string[] })
+              .reviewClipboardWrites,
+        ),
+      ).toEqual([request.id]);
+    } else {
+      const fallback = details.getByRole("textbox", {
+        name: "Copy request ID: select the text and copy it",
+        exact: true,
+      });
+      await expect(fallback).toHaveValue(request.id);
+      expect(
+        await fallback.evaluate((element: HTMLTextAreaElement) => [
+          element.readOnly,
+          element.selectionStart,
+          element.selectionEnd,
+        ]),
+      ).toEqual([true, 0, request.id.length]);
+      await details
+        .getByRole("button", { name: "Copy error", exact: true })
+        .click();
+      await expect(
+        details.getByRole("textbox", {
+          name: "Copy error: select the text and copy it",
+          exact: true,
+        }),
+      ).toHaveValue(JSON.stringify(request.error, null, 2));
+    }
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(details).toHaveCount(0);
+  });
+}

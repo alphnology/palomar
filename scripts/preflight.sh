@@ -10,6 +10,10 @@ if [ "${PALOMAR_CHECK_UI:-0}" = "1" ]; then
     npm run format:check --prefix ui
     npm run build --prefix ui
     npm test --prefix ui
+    node --check compat/paloma/live.mjs
+    node --check compat/paloma/server.mjs
+    node --check scripts/update-client-fixtures.mjs
+    node --test compat/paloma/safety.test.mjs compat/paloma/report.test.mjs
     cargo clippy --workspace --all-targets --features embed-ui --locked -- -D warnings
     cargo test --workspace --features embed-ui --locked
 fi

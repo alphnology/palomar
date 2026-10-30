@@ -22,6 +22,13 @@ PALOMAR_CHECK_UI=1 PALOMAR_CHECK_DEPS=1 sh scripts/preflight.sh
 npm exec --prefix ui -- playwright install chromium
 npm run test:browser --prefix ui
 cargo test --locked --test http_transport -- --ignored
+if [ -n "${PALOMAR_PALOMA_BIN:-}" ]; then
+    cargo build --locked
+    node scripts/update-client-fixtures.mjs --check
+    node compat/paloma/live.mjs
+else
+    echo 'Paloma client integration not requested; set PALOMAR_PALOMA_BIN to opt in.'
+fi
 cargo build --release --features embed-ui --locked
 docker build --tag palomar:validation .
 sh scripts/container-smoke.sh palomar:validation

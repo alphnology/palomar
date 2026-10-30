@@ -22,6 +22,9 @@ WebSocket, OpenUI adoption, Git hooks, and release automation are pending.
   in `ui/package.json`. Use `npm ci --prefix ui` for a frozen frontend install.
 - Document clean-checkout setup, configuration defaults, and the shortest command
   that starts a usable emulator. Use port `4590` and the `PALOMAR_*` environment prefix.
+- Use `/_palomar/*` for local control routes and SSE in code, examples, tests, and
+  probes. See the [control API migration](docs/api-path-migration.md) when upgrading
+  scripts written for the previous namespace.
 - Run `npm run dev --prefix ui` alongside `cargo run --locked` for hot reload.
   Vite proxies emulator controls/events to port 4590. Plain Rust checks need no
   frontend bundle. Use `sh scripts/build.sh` for a distribution with embedded UIs.
@@ -104,6 +107,19 @@ Document configuration, wire-format, and persistence compatibility changes and a
 migration path. Mark breaking changes with `!` or a `BREAKING CHANGE:` footer.
 Keep docs and behavior in the same change. Establish release automation before
 delegating version and changelog updates to it.
+
+## Client compatibility
+
+Run `cargo test --locked --test client_compatibility` for captured Paloma producer
+contracts. UI-enabled preflight also checks the Node harness safety rules. See
+[the versioned client matrix](docs/plans/sdk-compatibility.md) before extending SDK
+claims. Refresh fixtures with a real client binary and review producer/version
+changes; do not synthesize third-party request bodies to make tests pass.
+
+`PALOMAR_PALOMA_BIN=/path/to/paloma sh scripts/verify-release.sh` opts into request
+drift and live client checks. Normal release checks explicitly report when that
+optional client gate is not requested. A live pass requires real loopback sockets;
+fixture replay alone is not client transport validation.
 
 ## Messaging changes
 

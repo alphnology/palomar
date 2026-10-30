@@ -102,6 +102,9 @@ reused within a process, including across resets.
 
 ## Implemented API
 
+Local administration and SSE use `/_palomar/*`. Scripts written for the former
+`/_emulator/*` paths need the [migration guide](docs/api-path-migration.md).
+
 - `GET /` and `GET /_palomar/health`: service health/version.
 - `GET /_palomar/state`: seeded resource data and auth mode, without credentials.
 - `POST /_palomar/reset`: restore seeded resources.
@@ -956,7 +959,29 @@ Build features in independently verifiable increments:
 | M7–M8: advanced API | Encrypted Flows, commerce, call signaling; contract fixtures | Planned |
 | M9a: persistence | Versioned atomic manifest, media checkpoints, exclusive process lease, conservative restart semantics | Implemented locally |
 | M9b: distribution | Container build/smoke CI and manual cross-platform artifact workflow | Added; container execution requires Docker access |
-| M9c: SDK compatibility | Official client integration matrix | Remaining |
+| M9c: SDK compatibility | Versioned client integration matrix | Paloma 0.1.0 captured requests and live runner pass; other SDKs pending |
+
+## Client compatibility
+
+The [client/SDK matrix](docs/plans/sdk-compatibility.md) tracks tested subsets and
+producer versions. Ordinary Rust tests replay nine requests emitted by Paloma 0.1.0;
+no sibling checkout or client install is needed. An opt-in live runner executes the
+actual Paloma HTTP, multipart, response/error, and webhook flows against a fresh
+strict-mode instance. Run it with:
+
+```sh
+cargo build --locked
+PALOMAR_PALOMA_BIN=/absolute/path/to/paloma node compat/paloma/live.mjs
+```
+
+The live run passes locally against Paloma 0.1.0. The manual **Paloma client
+compatibility** workflow accepts a published immutable client commit and can run
+once both projects are on GitHub. A second gate for **Pywa 4.5.0** is available with
+`sh scripts/verify-pywa.sh` (Python 3.10+ and package-index access). It runs the real
+SDK through a bounded, socket-free adapter into Palomar's router. The local gate
+passes with HTTPX 0.28.1; this does not claim native HTTP or webhook compatibility. The dedicated
+CI workflow retains its JSON result and logs. Meta's archived Node SDK is not claimed
+as tested. See the matrix for supported subsets and release-gate commands.
 
 ## Release validation
 

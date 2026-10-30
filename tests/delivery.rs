@@ -689,3 +689,78 @@ async fn saved_callbacks_reverify_with_their_hidden_query_and_stay_unchanged() {
         "No callback is saved for this scope."
     );
 }
+
+#[tokio::test]
+async fn waba_and_phone_callbacks_reverify_the_selected_scope_without_configuration_changes() {
+    let (app, state, receiver) = application(&[]);
+    for scope in ["app", "waba", "phone"] {
+        let command = json!({
+            "scope": scope,
+            "waba_id": "1000000000000101",
+            "phone_number_id": "1000000000000201",
+            "callback_url": format!("http://receiver.test/{scope}?key=hidden-{scope}"),
+            "verify_token": "initial",
+            "preserve_fields": true,
+        });
+        assert_eq!(
+            call(&app, Method::PUT, "/_palomar/webhook", Some(command))
+                .await
+                .0,
+            StatusCode::OK
+        );
+    }
+    let saved = call(&app, Method::GET, "/_palomar/webhook", None).await.1;
+    for scope in ["waba", "phone"] {
+        let command = json!({
+            "scope": scope,
+            "waba_id": "1000000000000101",
+            "phone_number_id": "1000000000000201",
+            "verify_token": "fresh",
+        });
+        let calls_before = receiver.calls.lock().unwrap().len();
+        let response = call(
+            &app,
+            Method::POST,
+            "/_palomar/webhook/verify",
+            Some(command.clone()),
+        )
+        .await;
+        assert_eq!(response.0, StatusCode::OK);
+        assert_eq!(response.1, json!({"success":true}));
+        {
+            let calls = receiver.calls.lock().unwrap();
+            assert_eq!(calls.len(), calls_before + 1);
+            let verification = calls.last().unwrap();
+            assert_eq!(verification.method, OutgoingMethod::Get);
+            assert_eq!(verification.url.path(), format!("/{scope}"));
+            let query: std::collections::BTreeMap<_, _> = verification.url.query_pairs().collect();
+            assert_eq!(query.get("key").unwrap(), &format!("hidden-{scope}"));
+            assert_eq!(query.get("hub.verify_token").unwrap(), "fresh");
+            assert_eq!(query.get("hub.mode").unwrap(), "subscribe");
+            assert!(!query.get("hub.challenge").unwrap().is_empty());
+        }
+        assert_eq!(
+            call(&app, Method::GET, "/_palomar/webhook", None).await.1,
+            saved
+        );
+        *receiver.bad_verification.lock().unwrap() = true;
+        assert_eq!(
+            call(
+                &app,
+                Method::POST,
+                "/_palomar/webhook/verify",
+                Some(command)
+            )
+            .await
+            .0,
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            call(&app, Method::GET, "/_palomar/webhook", None).await.1,
+            saved
+        );
+        *receiver.bad_verification.lock().unwrap() = false;
+    }
+    state.shutdown();
+    state.wait_for_shutdown().await;
+}

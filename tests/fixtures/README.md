@@ -34,3 +34,25 @@ Local HTML exports (ignored, including saved browser assets) have SHA-256 hashes
 
 - `account_update webhook reference _ Developer Documentation.html`: `1b602cd62a0b25a9757c87bf0123074eba1d3beebd9c1ef32698ba2bc631ae9d`
 - `phone_number_quality_update webhook reference _ Developer Documentation.html`: `53dac961367008c00b56b8489bae23394c6ba5f03aba4307d2c06e78a00baae7`
+
+## Paloma producer requests
+
+`paloma-requests.json` was emitted by the actual Paloma 0.1.0 CLI using synthetic
+inputs and `--dry-run --output json`. The producer binary SHA-256 and inspected
+checkout reference are recorded in the file. The reference is context; the binary
+hash is the executable identity. No real credentials or account data were captured.
+
+Regenerate with a real client binary:
+
+```sh
+PALOMAR_PALOMA_BIN=/path/to/paloma PALOMAR_PALOMA_REF=FULL_SOURCE_COMMIT node scripts/update-client-fixtures.mjs
+```
+
+Add `--check` to compare without writing. The generator supplies an isolated config,
+synthetic context, and a loopback base URL. Do not hand-author SDK request bodies.
+
+Rust tests replay captured JSON/query contracts. `media-placeholder` and the seed
+phone ID can be substituted with resources created inside a test, matching runtime
+client context. Offline media setup uses the independent browser multipart fixture;
+only the live runner exercises Paloma's actual upload/download transport. This is
+producer-contract evidence, not a live SDK run or an independent Meta reference.
