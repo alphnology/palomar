@@ -122,3 +122,111 @@
 .portal-app :is(.disclosure, .disclosure > form) > .ui-button {
   margin-bottom: 16px;
 }
+
+/* API log: failed requests carry their Graph error on a second line. */
+.portal-app .request-panel tr.has-error td {
+  border-bottom: 0;
+}
+.portal-app .request-panel tr.request-error td {
+  padding-top: 0;
+  color: #9f1d1d;
+  font-size: 12px;
+  white-space: normal;
+}
+
+/* Result notices show the returned ID with a copy action. */
+.portal-app .result-id {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 6px;
+}
+.portal-app .result-id .ui-button {
+  padding: 2px 8px;
+  font-size: 11px;
+}
+
+/* Webhook journal: rows name the field and event; the inspector offers copy actions. */
+.portal-app .journal-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.portal-app .row-select .capture-field {
+  display: block;
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 12px;
+  font-weight: 600;
+}
+.portal-app .row-select small {
+  display: block;
+}
+.portal-app .row-select .capture-id {
+  color: #8a8f98;
+  font-size: 10px;
+}
+.portal-app .copy-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.portal-app .request-panel .checkbox-label {
+  align-self: end;
+  min-height: 38px;
+  font-size: 13px;
+}
+
+/* Top-bar WABA finder: a search popover beside the switcher for long lists. */
+.waba-finder {
+  position: relative;
+}
+.waba-finder > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.waba-finder > summary::-webkit-details-marker {
+  display: none;
+}
+.waba-finder-panel {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 6px);
+  left: 0;
+  width: min(360px, 90vw);
+  padding: 10px;
+  border: 1px solid #dededb;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgb(24 24 27 / 12%);
+}
+.waba-finder-panel input {
+  width: 100%;
+}
+.waba-finder-panel ul {
+  max-height: 320px;
+  margin: 8px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.waba-finder-panel a {
+  display: block;
+  padding: 8px 10px;
+  border-radius: 6px;
+  color: var(--navy);
+  text-decoration: none;
+}
+.waba-finder-panel a:hover,
+.waba-finder-panel a:focus-visible {
+  background: #f4f4f3;
+}
+.waba-finder-panel small {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+}

@@ -5,7 +5,10 @@ import {
   FileDropzone,
   FormActions,
   FormGrid,
+  ResultNotice,
 } from "../../components/ui/Primitives";
+import { readJson } from "../../lib/api/client";
+import { resultId } from "../../lib/api/messages";
 import { useCredential } from "../../state/credentials";
 import { request as fetch } from "../../lib/api/client";
 import { fetchMediaBlob } from "../../lib/api/media";
@@ -26,16 +29,21 @@ export function MediaPanel({
   const [file, setFile] = useState<File | null>(null);
   const [mime, setMime] = useState("");
   const [pending, setPending] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ text: string; id?: string } | null>(
+    null,
+  );
   const [error, setError] = useState<string | null>(null);
   const [phoneId, setPhoneId] = useState<string | null>(null);
   const phone = resolvePhone(state?.data.phone_numbers ?? {}, phoneId);
-  async function action(work: () => Promise<string>) {
+  async function action(
+    work: () => Promise<string | { text: string; id?: string }>,
+  ) {
     setPending(true);
     setError(null);
     setNotice(null);
     try {
-      setNotice(await work());
+      const result = await work();
+      setNotice(typeof result === "string" ? { text: result } : result);
     } catch (error) {
       setError(
         error instanceof Error
@@ -64,10 +72,16 @@ export function MediaPanel({
       body.set("messaging_product", "whatsapp");
       body.set("file", file);
       if (mime.trim()) body.set("type", mime.trim());
-      await request(`/v26.0/${phone.id}/media`, { method: "POST", body });
+      const response = await request(`/v26.0/${phone.id}/media`, {
+        method: "POST",
+        body,
+      });
       setFile(null);
       setMime("");
-      return "Media uploaded. Files are retained until deletion or reset.";
+      return {
+        text: "Media uploaded. Use this media ID in Graph sends; files are kept until deletion or reset.",
+        id: resultId(await readJson(response)),
+      };
     });
   }
   async function download(media: Media) {
@@ -150,12 +164,15 @@ export function MediaPanel({
         disabled={disabled}
         send={(phone, body) =>
           action(async () => {
-            await request(`/v26.0/${phone}/messages`, {
+            const response = await request(`/v26.0/${phone}/messages`, {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify(body),
             });
-            return "Media message accepted. Watch delivery in the simulator and webhook journal.";
+            return {
+              text: "Media message accepted. Watch delivery in the simulator and webhook journal.",
+              id: resultId(await readJson(response)),
+            };
           })
         }
       />
@@ -164,11 +181,7 @@ export function MediaPanel({
           {error}
         </p>
       )}
-      {notice && (
-        <p className="notice" role="status">
-          {notice}
-        </p>
-      )}
+      {notice && <ResultNotice {...notice} />}
       <div className="table-scroll">
         <table>
           <caption className="sr-only">Uploaded media files</caption>

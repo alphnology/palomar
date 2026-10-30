@@ -14,7 +14,7 @@ it("prefers actionable Graph details and safely handles non-JSON failures", asyn
         { status: 400 },
       ),
     ),
-  ).rejects.toThrow("Choose an owning WABA.");
+  ).rejects.toThrow("Generic: Choose an owning WABA.");
   await expect(
     checked(new Response("<html>secret proxy page</html>", { status: 502 })),
   ).rejects.toThrow("The emulator rejected this request (HTTP 502).");
@@ -26,6 +26,22 @@ it("prefers actionable Graph details and safely handles non-JSON failures", asyn
       ),
     ),
   ).rejects.toThrow("Missing permission");
+});
+it("keeps the Graph code and title alongside details", async () => {
+  await expect(
+    checked(
+      Response.json(
+        {
+          error: {
+            message: "(#131026) Injected error",
+            code: 131026,
+            error_data: { details: "Unable to deliver message." },
+          },
+        },
+        { status: 400 },
+      ),
+    ),
+  ).rejects.toThrow("(#131026) Injected error: Unable to deliver message.");
 });
 it("handles empty successes and sanitizes invalid JSON", async () => {
   expect(await readJson(new Response(null, { status: 204 }))).toBeNull();

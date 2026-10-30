@@ -22,6 +22,12 @@ export function TemplateCard({
     (component) => component.type === "BODY",
   );
   const examples = body?.example?.body_text[0] ?? [];
+  const header = template.components.find(
+    (component) => component.type === "HEADER",
+  );
+  const footer = template.components.find(
+    (component) => component.type === "FOOTER",
+  );
   function review(status: TemplateStatus) {
     return run(`/_emulator/templates/${template.id}/review`, "POST", {
       status,
@@ -39,9 +45,22 @@ export function TemplateCard({
       <p className="muted">
         {template.language} · {template.category} · <code>{template.id}</code>
       </p>
-      <p className="template-preview">
-        {templatePreview(body?.text ?? "", examples)}
-      </p>
+      <div className="template-preview" aria-label={`${template.name} preview`}>
+        {header && (
+          <strong className="template-preview-header">
+            {templatePreview(
+              header.text,
+              header.type === "HEADER"
+                ? (header.example?.header_text ?? [])
+                : [],
+            )}
+          </strong>
+        )}
+        <p>{templatePreview(body?.text ?? "", examples)}</p>
+        {footer && (
+          <small className="template-preview-footer">{footer.text}</small>
+        )}
+      </div>
       {template.rejected_reason && (
         <p className="notice error">{template.rejected_reason}</p>
       )}

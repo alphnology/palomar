@@ -1,5 +1,6 @@
+import { resultId } from "../../lib/api/messages";
 import { PhonePicker, resolvePhone } from "../phones/PhonePicker";
-import { Button } from "../../components/ui/Primitives";
+import { Button, ResultNotice } from "../../components/ui/Primitives";
 import { useCredential } from "../../state/credentials";
 import { InteractiveComposer } from "./InteractiveMessage";
 import { useState } from "react";
@@ -179,7 +180,9 @@ export function StructuredPanel({
   const [token, setToken] = useCredential(state?.data.waba_id);
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ text: string; id?: string } | null>(
+    null,
+  );
   const phone = resolvePhone(state?.data.phone_numbers ?? {}, phoneId);
   async function send(body: object) {
     if (!phone) return;
@@ -187,15 +190,20 @@ export function StructuredPanel({
     setIssue(null);
     setNotice(null);
     try {
-      await controlRequest(`/v26.0/${phone.id}/messages`, "POST", {
-        ...body,
-        to,
-        messaging_product: "whatsapp",
-        access_token: token,
-      });
-      setNotice(
-        "Message accepted. Inspect delivery in the simulator and webhook journal.",
+      const result = await controlRequest(
+        `/v26.0/${phone.id}/messages`,
+        "POST",
+        {
+          ...body,
+          to,
+          messaging_product: "whatsapp",
+          access_token: token,
+        },
       );
+      setNotice({
+        text: "Message accepted. Inspect delivery in the simulator and webhook journal.",
+        id: resultId(result),
+      });
     } catch (error) {
       setIssue(error instanceof Error ? error.message : "Send failed.");
     } finally {
@@ -243,11 +251,7 @@ export function StructuredPanel({
           {issue}
         </p>
       )}
-      {notice && (
-        <p role="status" className="notice">
-          {notice}
-        </p>
-      )}
+      {notice && <ResultNotice {...notice} />}
     </section>
   );
 }

@@ -74,6 +74,20 @@ async fn sync_faults_match_recipients_and_do_not_consume_on_invalid_input() {
     let (status, error) = call(&app, Method::POST, SEND, Some(text("15551230001"))).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     assert_eq!(error["error"]["code"], 190);
+    // Injected faults use Meta's documented description, and the API log keeps the error.
+    assert_eq!(
+        error["error"]["error_data"]["details"],
+        "Your access token has expired."
+    );
+    let (_, log) = call(&app, Method::GET, "/_emulator/requests", None).await;
+    let logged = log["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["id"] == error["error"]["fbtrace_id"])
+        .unwrap();
+    assert_eq!(logged["error"]["code"], 190);
+    assert_eq!(logged["error"]["details"], "Your access token has expired.");
     assert_eq!(
         call(&app, Method::POST, SEND, Some(text("15551230001")))
             .await
@@ -108,6 +122,10 @@ async fn async_faults_emit_terminal_failure_webhooks_then_allow_normal_delivery(
     let (_, history) = call(&app, Method::GET, "/_emulator/conversations", None).await;
     assert_eq!(history["data"][0]["status"], "failed");
     assert_eq!(history["data"][0]["error"]["code"], 131_049);
+    assert_eq!(
+        history["data"][0]["error"]["error_data"]["details"],
+        "This message was not delivered to maintain healthy ecosystem engagement."
+    );
     let (_, journal) = call(&app, Method::GET, "/_emulator/webhooks", None).await;
     let body: Value = serde_json::from_str(journal["data"][0]["body"].as_str().unwrap()).unwrap();
     assert_eq!(

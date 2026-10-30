@@ -1,10 +1,10 @@
 import { PhonePicker, resolvePhone } from "../phones/PhonePicker";
-import { Button } from "../../components/ui/Primitives";
+import { Button, ResultNotice } from "../../components/ui/Primitives";
 import { useCredential } from "../../state/credentials";
 import { useState } from "react";
 import type { FormEvent } from "react";
 import type { Snapshot } from "../../protocol";
-import { sendJson, failure } from "../../lib/api/messages";
+import { sendJson, failure, resultId } from "../../lib/api/messages";
 export function QuickSend({
   state,
   connected,
@@ -16,7 +16,9 @@ export function QuickSend({
   const [body, setBody] = useState("");
   const [token, setToken] = useCredential(state?.data.waba_id);
   const [pending, setPending] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ text: string; id?: string } | null>(
+    null,
+  );
   const [error, setError] = useState<string | null>(null);
   const [phoneId, setPhoneId] = useState<string | null>(null);
   const phones = Object.values(state?.data.phone_numbers ?? {});
@@ -28,16 +30,17 @@ export function QuickSend({
     setError(null);
     try {
       if (!phone) throw new Error("Wait for a business number before sending.");
-      await sendJson(
+      const result = await sendJson(
         `/v26.0/${phone.id}/messages`,
         "POST",
         { messaging_product: "whatsapp", to, type: "text", text: { body } },
         token,
       );
       setBody("");
-      setNotice(
-        "Message accepted. Watch the simulator and webhook journal for delivery or failure.",
-      );
+      setNotice({
+        text: "Message accepted. Watch the simulator and webhook journal for delivery.",
+        id: resultId(result),
+      });
     } catch (error) {
       setError(failure(error));
     } finally {
@@ -106,11 +109,7 @@ export function QuickSend({
           </Button>
         </div>
       </form>
-      {notice && (
-        <p className="action-notice" role="status">
-          {notice}
-        </p>
-      )}
+      {notice && <ResultNotice className="action-notice" {...notice} />}
       {error && (
         <p className="action-error" role="alert">
           {error}

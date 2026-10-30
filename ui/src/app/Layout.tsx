@@ -1,4 +1,5 @@
 import { DEFAULT_WABA } from "../state/accounts";
+import { WabaFinder } from "./WabaFinder";
 import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { PortalNavigation } from "./PortalNavigation";
@@ -91,15 +92,25 @@ export function Layout({
                 <option value="" disabled>
                   Choose WABA
                 </option>
-                {Object.values(data?.wabas ?? {}).map((waba) => (
-                  <option key={waba.id} value={waba.id}>
-                    {data?.businesses[waba.business_id]?.name === waba.name
-                      ? waba.name
-                      : `${data?.businesses[waba.business_id]?.name ?? waba.business_id} / ${waba.name}`}{" "}
-                    · {waba.id.slice(-4)}
-                  </option>
-                ))}
+                {/* Group by business so each option shows only the WABA itself. */}
+                {Object.values(data?.businesses ?? {}).map((business) => {
+                  const owned = Object.values(data?.wabas ?? {}).filter(
+                    (waba) => waba.business_id === business.id,
+                  );
+                  return owned.length === 0 ? null : (
+                    <optgroup key={business.id} label={business.name}>
+                      {owned.map((waba) => (
+                        <option key={waba.id} value={waba.id}>
+                          {waba.name} · {waba.id.slice(-4)}
+                        </option>
+                      ))}
+                    </optgroup>
+                  );
+                })}
               </select>
+              {data && route.page && (
+                <WabaFinder data={data} page={route.page} />
+              )}
             </>
           ) : (
             <strong>User simulator</strong>

@@ -2,7 +2,6 @@ import { Button, DeleteButton } from "../../components/ui/Primitives";
 import { useState } from "react";
 import type { Business, Snapshot } from "../../lib/protocol";
 import { Card } from "../../components/ui/Primitives";
-import { Link, portalHref } from "../../app/router";
 import { controlRequest } from "../../lib/api/client";
 type Action = (work: () => Promise<unknown>, message: string) => Promise<void>;
 export function BusinessesPanel({
@@ -46,14 +45,14 @@ export function BusinessesPanel({
         <div key={business.id} className="account-business">
           <strong>{business.name}</strong>
           <code>{business.id}</code>
-          {Object.values(state?.data.wabas ?? {})
-            .filter((waba) => waba.business_id === business.id)
-            .map((waba) => (
-              <Link key={waba.id} href={portalHref(waba.id, "overview")}>
-                {waba.name}
-                <small>{waba.id}</small>
-              </Link>
-            ))}
+          <span className="muted">
+            {(() => {
+              const count = Object.values(state?.data.wabas ?? {}).filter(
+                (waba) => waba.business_id === business.id,
+              ).length;
+              return `${count} ${count === 1 ? "WABA" : "WABAs"}`;
+            })()}
+          </span>
           <ManageBusiness
             key={`${business.id}:${business.name}`}
             business={business}

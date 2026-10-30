@@ -29,8 +29,25 @@ export function CallbackSettings({
   const [error, setError] = useState<string | null>(null);
   const [phoneId, setPhoneId] = useState<string | null>(null);
   const phone = resolvePhone(state?.data.phone_numbers ?? {}, phoneId);
-  async function save(event: FormEvent) {
+  const configured =
+    scope === "app"
+      ? state?.data.subscriptions.app_callback
+      : scope === "waba"
+        ? state?.data.subscriptions.waba_callback
+        : phone
+          ? state?.data.subscriptions.phone_callbacks[phone.id]
+          : undefined;
+  const scopeName =
+    scope === "app"
+      ? "app"
+      : scope === "waba"
+        ? "WABA override"
+        : "phone override";
+  function save(event: FormEvent) {
     event.preventDefault();
+    void apply(url);
+  }
+  async function apply(url: string) {
     setPending(true);
     setNotice(null);
     setError(null);
@@ -119,26 +136,39 @@ export function CallbackSettings({
             type="url"
             value={url}
             onChange={(event) => setUrl(event.target.value)}
-            placeholder="http://127.0.0.1:3000/webhook"
+            placeholder="Receiver URL, e.g. http://127.0.0.1:3000/webhook"
             maxLength={2048}
           />
         </label>
-        <div className="send-footer">
+        {configured && !url && (
+          <small className="field-hint">
+            Saved: {configured}. Enter the full URL again to re-verify it; saved
+            views hide query strings.
+          </small>
+        )}
+        <div className="form-actions">
           <Button
             variant="primary"
             disabled={
               !connected ||
               pending ||
-              (scope === "phone" && !phone) ||
-              (!!url && !token)
+              !url ||
+              !token ||
+              (scope === "phone" && !phone)
             }
           >
-            {pending
-              ? "Verifying…"
-              : url
-                ? "Verify and save callback"
-                : "Clear callback for scope"}
+            {pending ? "Verifying…" : "Verify and save callback"}
           </Button>
+          {configured && (
+            <Button
+              type="button"
+              variant="danger"
+              disabled={!connected || pending}
+              onClick={() => void apply("")}
+            >
+              Clear {scopeName} callback
+            </Button>
+          )}
         </div>
       </form>
       {notice && (
@@ -164,15 +194,18 @@ export function DeliveryDetails({
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [started, setStarted] = useState<string | null>(null);
   const active = ["pending", "sending", "retrying"].includes(webhook.status);
   async function redeliver() {
     setPending(true);
     setError(null);
+    setStarted(null);
     try {
       await fetch(
         `/_emulator/webhooks/${encodeURIComponent(webhook.id)}/redeliver`,
         { method: "POST", signal: AbortSignal.timeout(10000) },
       );
+      setStarted(webhook.id);
     } catch (error) {
       setError(
         error instanceof Error
@@ -225,6 +258,12 @@ export function DeliveryDetails({
             </tbody>
           </table>
         </div>
+      )}
+      {started === webhook.id && !error && (
+        <p className="action-notice" role="status">
+          Redelivery started with the same signed bytes. New attempts appear
+          above.
+        </p>
       )}
       {error && (
         <p className="action-error" role="alert">

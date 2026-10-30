@@ -240,7 +240,10 @@ test("portal sends approved templates with positional parameters", async ({
     });
   });
   await page.goto("/portal/wabas/1000000000000101/templates");
-  await page.getByText("Send an approved template", { exact: true }).click();
+  // The send section opens on its own once an approved template exists.
+  await expect(
+    page.getByLabel("Body variable 1", { exact: true }),
+  ).toBeVisible();
   await page.getByLabel("Body variable 1", { exact: true }).fill("<Ana>");
   await expect(page.getByLabel("Template send preview")).toContainText(
     "Hello <Ana>",
@@ -250,8 +253,7 @@ test("portal sends approved templates with positional parameters", async ({
     .click();
   await expect(
     page.getByText(
-      "Action completed. Watch the live status, simulator, and webhook journal for the result.",
-      { exact: true },
+      "Template message accepted. Watch the simulator and webhook journal for delivery.",
     ),
   ).toBeVisible();
   expect(submitted).toBe(true);
@@ -312,7 +314,6 @@ test("portal sends uploaded media IDs with captions and document filenames", asy
   await expect(
     page.getByText(
       "Media message accepted. Watch delivery in the simulator and webhook journal.",
-      { exact: true },
     ),
   ).toBeVisible();
   expect(submitted).toBe(true);
@@ -367,8 +368,7 @@ test("portal media upload accepts a dropped file and prefills its type", async (
   await upload.click();
   await expect(
     page.getByText(
-      "Media uploaded. Files are retained until deletion or reset.",
-      { exact: true },
+      "Media uploaded. Use this media ID in Graph sends; files are kept until deletion or reset.",
     ),
   ).toBeVisible();
   expect(uploaded).toBe(true);

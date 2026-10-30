@@ -90,6 +90,7 @@ export interface RequestLog {
   method: string;
   route: string;
   status: number;
+  error?: { code: number; message: string; details: string };
 }
 export type MessageStatus =
   "accepted" | "sent" | "delivered" | "read" | "failed";

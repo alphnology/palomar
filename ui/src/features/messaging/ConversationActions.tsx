@@ -1,4 +1,5 @@
-import { Button, Choices } from "../../components/ui/Primitives";
+import { Button, Choices, ResultNotice } from "../../components/ui/Primitives";
+import { resultId } from "../../lib/api/messages";
 import { useCredential } from "../../state/credentials";
 import { useState } from "react";
 import type { Message, Snapshot } from "../../protocol";
@@ -145,7 +146,9 @@ export function ReactionPanel({
   const [token, setToken] = useCredential(state?.data.waba_id);
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ text: string; id?: string } | null>(
+    null,
+  );
   const eligible =
     state?.data.messages.filter(
       (message) =>
@@ -178,10 +181,11 @@ export function ReactionPanel({
               reaction: { message_id: target.id, emoji },
             },
           )
-            .then(() =>
-              setNotice(
-                "Reaction accepted. Check delivery status in the webhook journal.",
-              ),
+            .then((result) =>
+              setNotice({
+                text: "Reaction accepted. Check delivery status in the webhook journal.",
+                id: resultId(result),
+              }),
             )
             .catch((error: unknown) =>
               setIssue(
@@ -245,11 +249,7 @@ export function ReactionPanel({
           {issue}
         </p>
       )}
-      {notice && (
-        <p role="status" className="notice">
-          {notice}
-        </p>
-      )}
+      {notice && <ResultNotice {...notice} />}
     </section>
   );
 }

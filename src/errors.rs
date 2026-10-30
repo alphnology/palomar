@@ -69,7 +69,8 @@ impl GraphError {
                 },
                 code,
                 "Injected error",
-                "Fault injected by emulator.",
+                palomar_domain::error_codes::description(code)
+                    .unwrap_or("Fault injected by emulator."),
             ),
             EngineError::Template(error) => {
                 let (code, title, details) = error.contract();
@@ -190,7 +191,14 @@ impl GraphError {
 
 impl IntoResponse for GraphError {
     fn into_response(self) -> Response {
-        (self.status, Json(self.body)).into_response()
+        let logged = crate::state::LoggedError {
+            code: self.body.error.code,
+            message: self.body.error.message.clone(),
+            details: self.body.error.error_data.details,
+        };
+        let mut response = (self.status, Json(self.body)).into_response();
+        response.extensions_mut().insert(logged);
+        response
     }
 }
 

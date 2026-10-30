@@ -65,7 +65,8 @@ export function TemplateSender({
     ? approved.find((template) => template.id === selected)
     : approved[0];
   return (
-    <details className="disclosure">
+    // Sending is the next step once a template is approved, so open it then.
+    <details className="disclosure" open={approved.length > 0}>
       <summary>Send an approved template</summary>
       <p className="muted">
         Approved templates can start a conversation outside the 24-hour window.

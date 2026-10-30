@@ -70,6 +70,16 @@ pub(crate) struct RequestLog {
     pub route: String,
     pub status: u16,
     pub waba_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<LoggedError>,
+}
+
+/// The Graph error a request returned; details are fixed strings, never request data.
+#[derive(Clone, Debug, Serialize)]
+pub(crate) struct LoggedError {
+    pub code: u32,
+    pub message: String,
+    pub details: &'static str,
 }
 
 impl AppState {

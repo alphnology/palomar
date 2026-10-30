@@ -301,19 +301,20 @@
   }
 }
 
-/* Chromium's customizable select themes the open menu; other browsers keep the native one. */
+/* Chromium's customizable select themes the open menu in the portal and simulator; other
+   browsers keep the native one. */
 @supports (appearance: base-select) {
-  .portal-app select,
-  .portal-app ::picker(select) {
+  .workspace-app select,
+  .workspace-app ::picker(select) {
     appearance: base-select;
   }
-  .portal-app select {
+  .workspace-app select {
     display: flex;
     align-items: center;
     gap: 10px;
     font-size: 13px;
   }
-  .portal-app select::picker-icon {
+  .workspace-app select::picker-icon {
     content: "";
     width: 6px;
     height: 6px;
@@ -323,14 +324,14 @@
     rotate: 45deg;
     transition: rotate 120ms ease;
   }
-  .portal-app select:open::picker-icon {
+  .workspace-app select:open::picker-icon {
     rotate: 225deg;
     margin-bottom: -3px;
   }
-  .portal-app .webhook-fields td select {
+  .workspace-app .webhook-fields td select {
     width: max-content;
   }
-  .portal-app ::picker(select) {
+  .workspace-app ::picker(select) {
     margin-top: 4px;
     padding: 4px;
     border: 1px solid #dededb;
@@ -338,24 +339,30 @@
     background: #fff;
     box-shadow: 0 8px 24px rgb(24 24 27 / 12%);
   }
-  .portal-app select option {
+  .workspace-app select option {
     padding: 8px 10px;
     border-radius: 6px;
     font-size: 13px;
     color: var(--navy);
   }
-  .portal-app select option:hover,
-  .portal-app select option:focus-visible {
+  .workspace-app select option:hover,
+  .workspace-app select option:focus-visible {
     background: #f4f4f3;
   }
-  .portal-app select option:checked {
+  .workspace-app select option:checked {
     background: #f0f7fb;
     font-weight: 600;
   }
-  .portal-app select option::checkmark {
+  .workspace-app select option::checkmark {
     color: #027eb5;
   }
-  .portal-app select option:disabled {
+  .workspace-app select option:disabled {
     color: var(--muted);
   }
+}
+
+/* Placeholders read as hints, never as entered values. */
+.workspace-app :is(input, textarea)::placeholder {
+  color: #9aa0a6;
+  opacity: 1;
 }

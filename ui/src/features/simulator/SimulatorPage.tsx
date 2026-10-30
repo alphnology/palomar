@@ -1,5 +1,10 @@
 import { useCredential } from "../../state/credentials";
 import { useState } from "react";
+import { Button } from "../../components/ui/Primitives";
+
+/** Side-by-side phones stop being useful past a few users; focus the first instead. */
+export const SIDE_BY_SIDE_LIMIT = 3;
+const SEARCH_THRESHOLD = 6;
 import { ChatPhone } from "../messaging/ChatPhone";
 import { SessionManager } from "./SessionManager";
 import type { LiveModel } from "../../state/model";
@@ -19,9 +24,22 @@ export function Simulator({
       ? null
       : new URLSearchParams(window.location.search).get("qr");
   const qr = requestedQr ? state?.data.qr_codes[requestedQr] : undefined;
+  // null follows the default view; "all" is an explicit side-by-side choice.
   const [selected, setSelected] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
   const activeSelected =
-    selected && state?.data.sessions[selected] ? selected : null;
+    selected && selected !== "all" && state?.data.sessions[selected]
+      ? selected
+      : selected !== "all" && sessions.length > SIDE_BY_SIDE_LIMIT
+        ? (sessions[0]?.wa_id ?? null)
+        : null;
+  const query = search.trim().toLowerCase();
+  const listed = sessions.filter(
+    (session) =>
+      !query ||
+      session.name.toLowerCase().includes(query) ||
+      session.wa_id.includes(query.replace(/\D/g, "") || query),
+  );
   const [mediaToken, setMediaToken] = useCredential();
   const [previewMessage, setPreviewMessage] = useState<string | null>(null);
   return (
@@ -45,7 +63,7 @@ export function Simulator({
       )}
       {state?.data.messages.some((message) => message.media) && (
         <section className="panel quick-send media-preview-settings">
-          <details>
+          <details className="simulator-fold">
             <summary>Attachment preview access</summary>
             <label>
               Attachment access token
@@ -61,15 +79,14 @@ export function Simulator({
               credentials stay out of URLs.
             </p>
           </details>
-          <button
-            disabled={!previewMessage}
-            onClick={() => setPreviewMessage(null)}
-          >
-            Close attachment preview
-          </button>
+          {previewMessage && (
+            <Button onClick={() => setPreviewMessage(null)}>
+              Close attachment preview
+            </Button>
+          )}
         </section>
       )}
-      <details className="panel simulator-settings">
+      <details className="panel simulator-settings simulator-fold">
         <summary>Manage simulated users</summary>
         <SessionManager state={state} connected={connected} />
       </details>
@@ -77,14 +94,25 @@ export function Simulator({
         <aside className="panel session-rail">
           <h2>Simulated users</h2>
           <p className="muted">Choose a user, or see them side by side.</p>
+          {sessions.length > SEARCH_THRESHOLD && (
+            <label className="session-search">
+              <span className="sr-only">Search simulated users</span>
+              <input
+                type="search"
+                placeholder="Search name or number"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            </label>
+          )}
           <button
             className={`session-choice ${activeSelected === null ? "selected" : ""}`}
-            onClick={() => setSelected(null)}
+            onClick={() => setSelected("all")}
             aria-pressed={activeSelected === null}
           >
             All users <span>{sessions.length}</span>
           </button>
-          {sessions.map((session) => (
+          {listed.map((session) => (
             <button
               key={session.wa_id}
               className={`session-choice ${activeSelected === session.wa_id ? "selected" : ""}`}
@@ -102,6 +130,9 @@ export function Simulator({
               />
             </button>
           ))}
+          {query && listed.length === 0 && (
+            <p className="muted">No users match “{search.trim()}”.</p>
+          )}
           <p className="rail-note">
             Toggle users online or offline. Delivery waits while a simulated
             user is offline.
@@ -112,9 +143,7 @@ export function Simulator({
             sessions
               .filter(
                 (session) =>
-                  selected === null ||
-                  !state.data.sessions[selected] ||
-                  activeSelected === session.wa_id,
+                  activeSelected === null || activeSelected === session.wa_id,
               )
               .map((session) => (
                 <ChatPhone

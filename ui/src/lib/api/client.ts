@@ -14,12 +14,15 @@ export async function checked(response: Response): Promise<Response> {
   const error = object(value) && object(value.error) ? value.error : null;
   const details =
     error && object(error.error_data) ? error.error_data.details : null;
+  // Keep Meta's "(#code) title" so the portal shows what an SDK would see.
+  const title = typeof error?.message === "string" ? error.message : null;
+  const detail = typeof details === "string" && details.trim() ? details : null;
   const message =
-    typeof details === "string" && details.trim()
-      ? details
-      : typeof error?.message === "string"
-        ? error.message
-        : `The emulator rejected this request (HTTP ${response.status}).`;
+    title && detail
+      ? `${title}: ${detail}`
+      : (title ??
+        detail ??
+        `The emulator rejected this request (HTTP ${response.status}).`);
   throw new ApiError(message, response.status);
 }
 export async function request(
@@ -57,10 +60,12 @@ export async function controlRequest(
   path: string,
   method: string,
   body?: unknown,
-) {
-  await request(path, {
-    method,
-    headers: { "Content-Type": "application/json" },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
+): Promise<unknown> {
+  return readJson(
+    await request(path, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    }),
+  );
 }

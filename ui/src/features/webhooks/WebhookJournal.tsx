@@ -1,6 +1,58 @@
 import { useState } from "react";
 import type { Snapshot } from "../../lib/protocol";
+import type { Webhook } from "../../lib/protocol/types";
+import { CopyButton } from "../../components/ui/Primitives";
 import { DeliveryDetails } from "./CallbackSettings";
+
+type Json = Record<string, unknown>;
+const object = (value: unknown): Json =>
+  typeof value === "object" && value !== null ? (value as Json) : {};
+const text = (value: unknown) => (typeof value === "string" ? value : "");
+
+/** The field and a one-line description of a capture, read from its signed body. */
+export function captureSummary(webhook: Webhook): {
+  field: string;
+  summary: string;
+} {
+  let change: Json = {};
+  try {
+    const entry = object(
+      (object(JSON.parse(webhook.body)).entry as unknown[])?.[0],
+    );
+    change = object((entry.changes as unknown[])?.[0]);
+  } catch {
+    return { field: "unknown", summary: "Unreadable body" };
+  }
+  const field = text(change.field) || "unknown";
+  const value = object(change.value);
+  const status = object((value.statuses as unknown[] | undefined)?.[0]);
+  const message = object((value.messages as unknown[] | undefined)?.[0]);
+  if (text(status.status))
+    return {
+      field,
+      summary: `Status ${text(status.status)} · to ${text(status.recipient_id)}`,
+    };
+  if (text(message.type))
+    return {
+      field,
+      summary: `Inbound ${text(message.type)} · from ${text(message.from)}`,
+    };
+  const event = text(value.event);
+  const name = text(value.message_template_name);
+  return {
+    field,
+    summary: [event, name].filter(Boolean).join(" · ") || "Event",
+  };
+}
+
+/** A curl command that replays the exact signed bytes against a local receiver. */
+export function curlCommand(webhook: Webhook): string {
+  const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+  const headers = Object.entries(webhook.headers)
+    .map(([key, value]) => ` \\\n  -H ${quote(`${key}: ${value}`)}`)
+    .join("");
+  return `curl -X POST ${quote(webhook.endpoint ?? "http://127.0.0.1:3000/webhook")}${headers} \\\n  --data-binary ${quote(webhook.body)}`;
+}
 export function WebhookJournal({
   state,
   connected = false,
@@ -9,11 +61,17 @@ export function WebhookJournal({
   connected?: boolean;
 }) {
   const [selected, setSelected] = useState<string | null>(null);
-  const [pretty, setPretty] = useState(false);
+  const [raw, setRaw] = useState(false);
   const [filter, setFilter] = useState("all");
+  const [fieldFilter, setFieldFilter] = useState("all");
   const webhooks = [...(state?.data.webhooks ?? [])].reverse();
+  const fields = [
+    ...new Set(webhooks.map((hook) => captureSummary(hook).field)),
+  ].sort();
   const visible = webhooks.filter(
-    (hook) => filter === "all" || hook.status === filter,
+    (hook) =>
+      (filter === "all" || hook.status === filter) &&
+      (fieldFilter === "all" || captureSummary(hook).field === fieldFilter),
   );
   const current = selected
     ? webhooks.find((hook) => hook.id === selected)
@@ -28,30 +86,47 @@ export function WebhookJournal({
             redelivery
           </p>
         </div>
-        <label>
-          Status
-          <select
-            value={filter}
-            onChange={(event) => {
-              setFilter(event.target.value);
-              setSelected(null);
-            }}
-          >
-            <option value="all">All captures</option>
-            {[
-              "delivered",
-              "failed",
-              "no_endpoint",
-              "not_subscribed",
-              "pending",
-              "sending",
-              "retrying",
-              "queue_full",
-            ].map((status) => (
-              <option key={status}>{status}</option>
-            ))}
-          </select>
-        </label>
+        <div className="journal-filters">
+          <label>
+            Field
+            <select
+              value={fieldFilter}
+              onChange={(event) => {
+                setFieldFilter(event.target.value);
+                setSelected(null);
+              }}
+            >
+              <option value="all">All fields</option>
+              {fields.map((field) => (
+                <option key={field}>{field}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Status
+            <select
+              value={filter}
+              onChange={(event) => {
+                setFilter(event.target.value);
+                setSelected(null);
+              }}
+            >
+              <option value="all">All captures</option>
+              {[
+                "delivered",
+                "failed",
+                "no_endpoint",
+                "not_subscribed",
+                "pending",
+                "sending",
+                "retrying",
+                "queue_full",
+              ].map((status) => (
+                <option key={status}>{status}</option>
+              ))}
+            </select>
+          </label>
+        </div>
       </div>
       {webhooks.length === 0 ? (
         <p className="empty">
@@ -81,12 +156,16 @@ export function WebhookJournal({
                         onClick={() => setSelected(hook.id)}
                         aria-pressed={current?.id === hook.id}
                       >
-                        {hook.id}
-                        {hook.test && (
-                          <small>
-                            Test · {hook.test.field} · {hook.test.scenario}
-                          </small>
-                        )}
+                        <span className="capture-field">
+                          {captureSummary(hook).field}
+                          {hook.test && " · test"}
+                        </span>
+                        <small>
+                          {hook.test
+                            ? hook.test.scenario
+                            : captureSummary(hook).summary}
+                        </small>
+                        <small className="capture-id">{hook.id}</small>
                       </button>
                     </td>
                     <td>
@@ -115,26 +194,43 @@ export function WebhookJournal({
                   The signature covers the exact UTF-8 bytes of the body below.
                 </p>
                 <DeliveryDetails webhook={current} connected={connected} />
-                <h3>Headers</h3>
+                <div className="table-heading">
+                  <h3>Headers</h3>
+                  <span className="copy-actions">
+                    {current.headers["X-Hub-Signature-256"] && (
+                      <CopyButton
+                        value={current.headers["X-Hub-Signature-256"]}
+                        label="Copy signature"
+                      />
+                    )}
+                    <CopyButton
+                      value={curlCommand(current)}
+                      label="Copy as curl"
+                    />
+                  </span>
+                </div>
                 <pre className="webhook-headers">
                   {Object.entries(current.headers)
                     .map(([key, value]) => `${key}: ${value}`)
                     .join("\n")}
                 </pre>
-                <h3>Payload</h3>
+                <div className="table-heading">
+                  <h3>Payload</h3>
+                  <CopyButton value={current.body} label="Copy raw body" />
+                </div>
                 <label className="checkbox-row">
                   <input
                     type="checkbox"
-                    checked={pretty}
-                    onChange={(event) => setPretty(event.target.checked)}
+                    checked={raw}
+                    onChange={(event) => setRaw(event.target.checked)}
                   />
-                  Format JSON for reading (raw bytes unchanged)
+                  Show the exact signed bytes (formatted view is for reading)
                 </label>
                 <pre
                   className="webhook-body"
                   aria-label={`Body of ${current.id}`}
                 >
-                  {pretty
+                  {!raw
                     ? (() => {
                         try {
                           return JSON.stringify(

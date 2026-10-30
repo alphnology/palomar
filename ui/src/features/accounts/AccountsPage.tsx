@@ -18,6 +18,14 @@ export function AccountsPage({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const query = search.trim().toLowerCase();
+  const wabas = Object.values(state?.data.wabas ?? {});
+  const listed = wabas.filter((waba) =>
+    `${waba.name} ${waba.id} ${state?.data.businesses[waba.business_id]?.name ?? ""}`
+      .toLowerCase()
+      .includes(query),
+  );
   async function action(work: () => Promise<unknown>, message: string) {
     setBusy(true);
     setError(null);
@@ -113,26 +121,56 @@ export function AccountsPage({
               Create WABA
             </Button>
           </form>
-          <div className="account-cards">
-            {Object.values(state?.data.wabas ?? {}).map((waba) => (
-              <Account
-                key={waba.id}
-                id={waba.id}
-                name={waba.name}
-                business={
-                  state?.data.businesses[waba.business_id]?.name ??
-                  waba.business_id
-                }
-                phones={
-                  Object.values(state?.data.phone_numbers ?? {}).filter(
-                    (phone) => phone.waba_id === waba.id,
-                  ).length
-                }
-                busy={busy || !connected}
-                action={action}
-              />
-            ))}
+          <label className="account-search">
+            Filter WABAs
+            <input
+              type="search"
+              placeholder="Name, ID, or business"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          </label>
+          <div className="table-scroll">
+            <table className="account-table">
+              <caption className="sr-only">WhatsApp Business Accounts</caption>
+              <thead>
+                <tr>
+                  <th>WABA</th>
+                  <th>Business</th>
+                  <th>Phone numbers</th>
+                  <th>Manage</th>
+                </tr>
+              </thead>
+              <tbody>
+                {listed.map((waba) => (
+                  <Account
+                    key={waba.id}
+                    id={waba.id}
+                    name={waba.name}
+                    business={
+                      state?.data.businesses[waba.business_id]?.name ??
+                      waba.business_id
+                    }
+                    phones={
+                      Object.values(state?.data.phone_numbers ?? {}).filter(
+                        (phone) => phone.waba_id === waba.id,
+                      ).length
+                    }
+                    busy={busy || !connected}
+                    action={action}
+                  />
+                ))}
+              </tbody>
+            </table>
           </div>
+          {wabas.length > 0 && listed.length === 0 && (
+            <p className="empty">No WABAs match “{search.trim()}”.</p>
+          )}
+          <p className="table-footer muted">
+            {listed.length === wabas.length
+              ? `${wabas.length} ${wabas.length === 1 ? "WABA" : "WABAs"}`
+              : `${listed.length} of ${wabas.length} WABAs`}
+          </p>
         </Card>
       </div>
     </>
@@ -155,61 +193,63 @@ function Account({
 }) {
   const [draft, setDraft] = useState(name);
   return (
-    <article className="account-card">
-      <div>
+    <tr>
+      <td>
         <Link href={portalHref(id, "overview")}>
           <strong>{name}</strong>
         </Link>
-        <code>{id}</code>
-        <span className="muted">{business}</span>
-        <span className="tag">
-          {phones} {phones === 1 ? "phone number" : "phone numbers"}
-        </span>
-      </div>
-      <details className="disclosure">
-        <summary>Manage account</summary>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            void action(
-              () =>
-                controlRequest(`/_emulator/wabas/${id}`, "PATCH", {
-                  name: draft,
-                }),
-              "WABA renamed.",
-            );
-          }}
-        >
-          <label>
-            Account name
-            <input
-              value={draft}
-              maxLength={100}
-              required
-              onChange={(event) => setDraft(event.target.value)}
-              disabled={busy}
-            />
-          </label>
-          <Button disabled={busy || draft.trim() === name}>
-            Rename account
-          </Button>
-        </form>
-        <p className="muted">
-          Deletion is allowed only for an empty account. The default account is
-          retained for compatibility.
-        </p>
-        <DeleteButton
-          name="account"
-          disabled={busy || id === "1000000000000101"}
-          description={`Delete ${name} (${id})? Only an empty WABA can be removed. Its issued credentials will be revoked.`}
-          remove={() =>
-            action(
-              () => controlRequest(`/_emulator/wabas/${id}`, "DELETE"),
-              "Empty WABA deleted.",
-            )
-          }
-        />
-      </details>
-    </article>
+        <small>
+          <code>{id}</code>
+        </small>
+      </td>
+      <td className="muted">{business}</td>
+      <td>{phones}</td>
+      <td>
+        <details className="row-manage">
+          <summary aria-label={`Manage ${name}`}>Manage</summary>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void action(
+                () =>
+                  controlRequest(`/_emulator/wabas/${id}`, "PATCH", {
+                    name: draft,
+                  }),
+                "WABA renamed.",
+              );
+            }}
+          >
+            <label>
+              Account name
+              <input
+                value={draft}
+                maxLength={100}
+                required
+                onChange={(event) => setDraft(event.target.value)}
+                disabled={busy}
+              />
+            </label>
+            <Button disabled={busy || draft.trim() === name}>
+              Rename account
+            </Button>
+          </form>
+          <p className="muted">
+            Deletion is allowed only for an empty account. The default account
+            is retained for compatibility.
+          </p>
+          <DeleteButton
+            name="account"
+            disabled={busy || id === "1000000000000101"}
+            description={`Delete ${name} (${id})? Only an empty WABA can be removed. Its issued credentials will be revoked.`}
+            remove={() =>
+              action(
+                () => controlRequest(`/_emulator/wabas/${id}`, "DELETE"),
+                "Empty WABA deleted.",
+              )
+            }
+          />
+        </details>
+      </td>
+    </tr>
   );
 }

@@ -103,6 +103,9 @@ it("offers approved templates only and disables sending while disconnected", () 
   );
   expect(html).toContain("order_update");
   expect(html).not.toContain("not_approved");
+  expect(html).toMatch(
+    /<details class="disclosure" open="">\s*<summary>Send an approved template/,
+  );
   for (const label of [
     "Header variable 1",
     "Body variable 1",
@@ -119,6 +122,7 @@ it("offers approved templates only and disables sending while disconnected", () 
     }),
   );
   expect(empty).toContain("No approved templates");
+  expect(empty).not.toContain('open=""');
   expect(empty).not.toContain('type="radio"');
 });
 

@@ -1,6 +1,7 @@
-import { Field } from "../../components/ui/Primitives";
+import { Field, ResultNotice } from "../../components/ui/Primitives";
 import { useCredential } from "../../state/credentials";
-import { request as fetch } from "../../lib/api/client";
+import { request as fetch, readJson } from "../../lib/api/client";
+import { resultId } from "../../lib/api/messages";
 export { templatePreview } from "./preview";
 import { TemplateSender } from "./TemplateSender";
 import { useState } from "react";
@@ -9,6 +10,17 @@ import type { Snapshot } from "../../protocol";
 export { templateComponents } from "./form";
 import { TemplateEditor } from "./TemplateEditor";
 import { TemplateCard } from "./TemplateCard";
+
+/** Names what a template request did, so the notice is specific. */
+export function templateOutcome(path: string, method: string): string {
+  if (method === "DELETE") return "Template deleted.";
+  if (path.endsWith("/messages"))
+    return "Template message accepted. Watch the simulator and webhook journal for delivery.";
+  if (path.endsWith("/review")) return "Review decision recorded.";
+  if (path.endsWith("/message_templates"))
+    return "Template created and submitted for review.";
+  return "Template edit submitted for review.";
+}
 
 export function TemplatePanel({
   state,
@@ -23,13 +35,15 @@ export function TemplatePanel({
   const [status, setStatus] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ text: string; id?: string } | null>(
+    null,
+  );
   async function run(path: string, method: string, body?: unknown) {
     setPending(true);
     setError(null);
     setNotice(null);
     try {
-      await fetch(path, {
+      const response = await fetch(path, {
         method,
         headers: {
           Authorization: `Bearer ${token}`,
@@ -38,9 +52,10 @@ export function TemplatePanel({
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         signal: AbortSignal.timeout(10000),
       });
-      setNotice(
-        "Action completed. Watch the live status, simulator, and webhook journal for the result.",
-      );
+      setNotice({
+        text: templateOutcome(path, method),
+        id: resultId(await readJson(response)),
+      });
       return true;
     } catch (error) {
       setError(
@@ -81,7 +96,11 @@ export function TemplatePanel({
           disabled={disabled}
         />
       </Field>
-      <details className="disclosure">
+      {/* Open the main action while this WABA has no templates yet. */}
+      <details
+        className="disclosure"
+        open={Object.keys(state?.data.templates ?? {}).length === 0}
+      >
         <summary>Create a template</summary>
         <TemplateEditor
           wabaId={state?.data.waba_id ?? ""}
@@ -101,11 +120,7 @@ export function TemplatePanel({
           {error}
         </p>
       )}
-      {notice && (
-        <p className="notice success" role="status">
-          {notice}
-        </p>
-      )}
+      {notice && <ResultNotice className="notice success" {...notice} />}
       <div className="send-fields">
         <label>
           Filter template names

@@ -37,7 +37,12 @@ function request(value: unknown): value is RequestLog {
     typeof value.route === "string" &&
     integer(value.status) &&
     value.status >= 100 &&
-    value.status <= 599
+    value.status <= 599 &&
+    (value.error === undefined ||
+      (record(value.error) &&
+        integer(value.error.code) &&
+        typeof value.error.message === "string" &&
+        typeof value.error.details === "string"))
   );
 }
 function templateComponent(value: unknown): value is TemplateComponent {

@@ -592,6 +592,12 @@ inbound messages, and read actions do not consume a rule. Up to 64 rules are ret
 with counts 1–1000 and codes 1–999999. Exhausted rules remain visible with zero remaining;
 delete a specific rule, clear them with `DELETE /_emulator/faults`, or reset state.
 
+Injected errors carry Meta's documented description for the code as
+`error_data.details` (for example `131026` gives "Unable to deliver message."); codes Meta
+does not list keep "Fault injected by emulator.". Meta does not publish titles for most
+codes, so the title stays "Injected error". The portal's API log shows the Graph error of
+every failed request, and send forms show the returned message or media ID.
+
 ## Live updates
 
 The initial transport is SSE rather than the planned WebSocket endpoint. It supports

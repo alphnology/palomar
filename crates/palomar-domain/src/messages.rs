@@ -102,7 +102,10 @@ impl DeliveryError {
             title: Cow::Borrowed("Injected error"),
             message: Cow::Borrowed("Injected error"),
             error_data: DeliveryErrorData {
-                details: Cow::Borrowed("Fault injected by emulator."),
+                details: Cow::Borrowed(match crate::error_codes::description(code) {
+                    Some(details) => details,
+                    None => "Fault injected by emulator.",
+                }),
             },
         }
     }

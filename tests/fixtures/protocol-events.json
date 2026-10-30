@@ -261,10 +261,15 @@
   {
     "data": {
       "edge": "messages",
+      "error": {
+        "code": 131026,
+        "details": "Unable to deliver message.",
+        "message": "(#131026) Injected error"
+      },
       "id": "palomar-fixture",
       "method": "GET",
       "route": "/{version}/{id}/{edge}",
-      "status": 200,
+      "status": 400,
       "timestamp": "1700000000",
       "waba_id": "1000000000000101"
     },

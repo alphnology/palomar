@@ -520,3 +520,40 @@
   padding: 6px 10px;
   font-size: 11px;
 }
+
+/* Simulator fold-outs use the portal's chevron instead of the native triangle. */
+.simulator-app
+  :is(.simulator-fold, .simulator-message-tools > details)
+  > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  list-style: none;
+}
+.simulator-app
+  :is(.simulator-fold, .simulator-message-tools > details)
+  > summary::-webkit-details-marker {
+  display: none;
+}
+.simulator-app
+  :is(.simulator-fold, .simulator-message-tools > details)
+  > summary::before {
+  content: "";
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  margin: 0 2px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 120ms ease;
+}
+.simulator-app
+  :is(.simulator-fold, .simulator-message-tools > details)[open]
+  > summary::before {
+  transform: rotate(45deg);
+}
+.simulator-app .session-search input {
+  width: 100%;
+  margin-bottom: 8px;
+}

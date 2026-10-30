@@ -327,3 +327,50 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Accounts: one compact, searchable row per WABA. */
+.account-search {
+  display: block;
+  max-width: 360px;
+  margin: 16px 0 8px;
+}
+.account-table td {
+  vertical-align: top;
+}
+.account-table td small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.account-table .row-manage > summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+.account-table .row-manage[open] {
+  min-width: 280px;
+}
+.account-table .row-manage form {
+  margin-top: 8px;
+}
+.account-table .row-manage > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  list-style: none;
+}
+.account-table .row-manage > summary::-webkit-details-marker {
+  display: none;
+}
+.account-table .row-manage > summary::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+}
+.account-table .row-manage[open] > summary::before {
+  transform: rotate(45deg);
+}

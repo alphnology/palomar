@@ -102,6 +102,56 @@ export function Button({
   );
 }
 
+export function CopyButton({
+  value,
+  label = "Copy",
+  className = "",
+}: {
+  value: string;
+  label?: string;
+  className?: string;
+}) {
+  const [copied, setCopied] = useState<boolean | null>(null);
+  return (
+    <Button
+      type="button"
+      className={className}
+      aria-label={`${label}: ${value}`}
+      onClick={() =>
+        void navigator.clipboard
+          ?.writeText(value)
+          .then(() => setCopied(true))
+          .catch(() => setCopied(false))
+      }
+    >
+      {copied === null ? label : copied ? "Copied" : "Select to copy"}
+    </Button>
+  );
+}
+
+/** A success notice that shows the ID the API returned, ready to copy into code. */
+export function ResultNotice({
+  text,
+  id,
+  className = "notice",
+}: {
+  text: string;
+  id?: string;
+  className?: string;
+}) {
+  return (
+    <p className={className} role="status">
+      {text}
+      {id && (
+        <span className="result-id">
+          <code>{id}</code>
+          <CopyButton value={id} label="Copy ID" />
+        </span>
+      )}
+    </p>
+  );
+}
+
 export function DeleteButton({
   name,
   disabled,
