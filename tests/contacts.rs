@@ -64,7 +64,10 @@ async fn blocks_normalize_deduplicate_and_unblock_idempotently() {
     );
     assert_eq!(
         blocked(&app).await,
-        json!({"data":[{"messaging_product":"whatsapp","wa_id":"15551230001"},{"messaging_product":"whatsapp","wa_id":"15551230002"}]})
+        json!({"data":[
+            {"messaging_product":"whatsapp","wa_id":"15551230001","user_id":"US.01002758161833993199"},
+            {"messaging_product":"whatsapp","wa_id":"15551230002","user_id":"US.01002759261345621410"}
+        ]})
     );
     assert_eq!(
         block(&app, Method::POST, &["15551230001"]).await.0,

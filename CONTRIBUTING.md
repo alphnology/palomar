@@ -121,6 +121,11 @@ drift and live client checks. Normal release checks explicitly report when that
 optional client gate is not requested. A live pass requires real loopback sockets;
 fixture replay alone is not client transport validation.
 
+`sh scripts/verify-pywa.sh` runs the pinned Pywa SDK over loopback HTTP and needs
+Python 3.10+ and package-index access; the release script always runs it. Run it after
+changing Graph envelopes or webhook payloads: SDKs that follow Meta's current wire
+format (such as BSUID fields) catch gaps that Palomar's own fixtures cannot.
+
 ## Messaging changes
 
 Commit domain changes and live events through `AppState::mutate`; lock the event bus

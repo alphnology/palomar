@@ -207,6 +207,43 @@ HTTP 429. Reset clears message history. The webhook journal retains the latest
 Timers are bounded to 0–60000 ms; lifecycle tasks are tracked and cancelled on reset
 or shutdown.
 
+## Business-scoped user IDs
+
+Palomar follows Meta's [business-scoped user ID](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids/)
+(BSUID) changes for the APIs it implements. Every simulated user has a BSUID such as
+`US.01002758161833993199`: the ISO country of their phone number, a period, and
+20 digits. IDs are scoped to the WABA's business portfolio, so all WABAs of one
+business see the same ID and other businesses see a different one.
+
+- **Sending:** set `recipient` to a BSUID instead of `to`. If both are present, `to`
+  wins, as on Meta. The response echoes the identifier used:
+  `{"input":"US.…","user_id":"US.…"}` for a BSUID, `{"input":…,"wa_id":…}` for a phone number.
+- **Incoming messages:** `contacts[].user_id` and `messages[].from_user_id` carry the BSUID.
+- **Statuses:** `sent`, `delivered`, and `read` webhooks include a `contacts` block
+  (`profile.name`, `wa_id`, `user_id`) and `statuses[].recipient_user_id`. `failed`
+  webhooks omit `contacts`, and include `recipient_user_id` only when the message was
+  sent to the BSUID.
+- **Blocking:** block-list entries accept `user_id` in place of `user`; GET adds `user_id`.
+
+Simulated users have no usernames, so phone numbers are always included (`wa_id`,
+`from`, `recipient_id`). Creating a user, or sending to a new number with
+auto-creation on, fails with `131009` when the number's calling code has no ISO
+country (for example `+800`). Numbers that match no region of their calling code,
+such as the fictional `555` numbers, use that code's main region (`US` for `+1`).
+
+Known limits, since Meta documents the format but not these cases:
+
+- Meta does not publish how BSUIDs are generated, so the 20 digits are Palomar's own
+  stable hash of the portfolio and phone number.
+- A well-formed BSUID that matches no simulated user in the sender's portfolio returns
+  `131009`; Meta only says such sends fail.
+- WABAs whose business is unknown scope IDs to the WABA itself.
+- A checkpoint saved before this change may hold a simulated user whose number has
+  no country. Their webhooks carry no BSUID fields, although Meta includes a BSUID
+  in every messages webhook. Delete such users; they cannot be recreated.
+- Usernames, parent BSUIDs (`US.ENT.…`, rejected with `131009`), the contact book,
+  and the `131062` authentication-template restriction are not emulated.
+
 ## Webhook delivery
 
 Start the included local receiver in a separate terminal:
@@ -455,7 +492,9 @@ Block-list POST/DELETE use Paloma's request shape:
 IDs are normalized to digits and deduplicated. Each request accepts 1–100 users,
 with at most 1,024 blocked users per phone. Batches validate atomically; partial
 Meta-style success/failure results are not simulated. Repeated block/unblock is
-idempotent. GET returns `data` entries containing `messaging_product` and `wa_id`.
+idempotent. Entries may name a user by BSUID with `{"user_id":"US.…"}` instead; `user`
+wins when both are present, and the response echoes `user_id` rather than `wa_id`.
+GET returns `data` entries containing `messaging_product`, `wa_id`, and `user_id`.
 
 New sends to blocked users fail with `131026`; pending messages fail when their
 next lifecycle step evaluates the block. Already terminal messages remain unchanged.
@@ -976,12 +1015,12 @@ PALOMAR_PALOMA_BIN=/absolute/path/to/paloma node compat/paloma/live.mjs
 
 The live run passes locally against Paloma 0.1.0. The manual **Paloma client
 compatibility** workflow accepts a published immutable client commit and can run
-once both projects are on GitHub. A second gate for **Pywa 4.5.0** is available with
-`sh scripts/verify-pywa.sh` (Python 3.10+ and package-index access). It runs the real
-SDK through a bounded, socket-free adapter into Palomar's router. The local gate
-passes with HTTPX 0.28.1; this does not claim native HTTP or webhook compatibility. The dedicated
-CI workflow retains its JSON result and logs. Meta's archived Node SDK is not claimed
-as tested. See the matrix for supported subsets and release-gate commands.
+once both projects are on GitHub. A second gate for **Pywa 4.5.0** runs with
+`sh scripts/verify-pywa.sh` (Python 3.10+ and package-index access). It drives the
+real SDK over loopback HTTP against a fresh Palomar process, and Pywa's own handlers
+verify, check signatures on, and parse the webhooks it receives. The gate passes
+locally and is part of `scripts/verify-release.sh`. Meta's archived Node SDK is not
+claimed as tested. See the matrix for supported subsets and release-gate commands.
 
 ## Release validation
 

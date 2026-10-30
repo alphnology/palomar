@@ -21,12 +21,19 @@ pub(super) fn dispatch(
             ));
         }
         let db = state.inner.db.read();
+        let waba = db.phone_waba(phone)?;
         let users = db
             .blocked_users
             .get(phone)
             .into_iter()
             .flatten()
-            .map(|id| json!({"messaging_product":"whatsapp","wa_id":id}))
+            .map(|id| {
+                let mut user = json!({"messaging_product":"whatsapp","wa_id":id});
+                if let Some(user_id) = db.user_id(waba, id) {
+                    user["user_id"] = json!(user_id);
+                }
+                user
+            })
             .collect::<Vec<_>>();
         return Ok(json!({"data":users}));
     }
@@ -38,10 +45,17 @@ pub(super) fn dispatch(
     if params.required("messaging_product")? != "whatsapp" {
         return Err(EngineError::Invalid("messaging_product must be whatsapp."));
     }
-    let users = parse_users(params)?;
+    let users = {
+        let db = state.inner.db.read();
+        let waba = db.phone_waba(phone)?;
+        parse_users(params, |value| db.resolve_user(waba, value))?
+    };
     state.change_blocks(
         phone,
-        &users.iter().map(|(_, id)| id.clone()).collect::<Vec<_>>(),
+        &users
+            .iter()
+            .map(|user| user.wa_id.clone())
+            .collect::<Vec<_>>(),
         action,
     )?;
     let key = if *method == Method::POST {
@@ -50,13 +64,32 @@ pub(super) fn dispatch(
         "removed_users"
     };
     Ok(
-        json!({"messaging_product":"whatsapp","block_users":{key:users.into_iter().map(|(input,id)|json!({"input":input,"wa_id":id})).collect::<Vec<_>>()}}),
+        json!({"messaging_product":"whatsapp","block_users":{key:users.into_iter().map(BlockUser::response).collect::<Vec<_>>()}}),
     )
 }
 
+pub(crate) struct BlockUser {
+    input: String,
+    wa_id: String,
+    by_user_id: bool,
+}
+
+impl BlockUser {
+    // Meta echoes the identifier used: wa_id for phone entries, user_id for BSUID entries.
+    fn response(self) -> Value {
+        if self.by_user_id {
+            json!({"input": self.input, "user_id": self.input})
+        } else {
+            json!({"input": self.input, "wa_id": self.wa_id})
+        }
+    }
+}
+
+/// Entries name a user by phone (`user`) or BSUID (`user_id`); `user` wins when both appear.
 pub(crate) fn parse_users(
     params: &crate::params::Params,
-) -> Result<Vec<(String, String)>, EngineError> {
+    resolve: impl Fn(&str) -> Result<String, EngineError>,
+) -> Result<Vec<BlockUser>, EngineError> {
     let value = params
         .value("block_users")
         .ok_or(EngineError::Missing("block_users is required."))?;
@@ -77,15 +110,26 @@ pub(crate) fn parse_users(
     let mut seen = BTreeSet::new();
     let mut users = Vec::new();
     for entry in entries {
-        let input = entry
-            .get("user")
-            .and_then(serde_json::Value::as_str)
-            .ok_or(EngineError::Invalid(
-                "Each block_users entry requires a user string.",
-            ))?;
-        let id = crate::params::wa_id(input)?;
-        if seen.insert(id.to_owned()) {
-            users.push((input.into(), id.into()));
+        let field = |key| entry.get(key).and_then(serde_json::Value::as_str);
+        let user = match (field("user"), field("user_id")) {
+            (Some(input), _) => BlockUser {
+                input: input.into(),
+                wa_id: crate::params::wa_id(input)?.into(),
+                by_user_id: false,
+            },
+            (None, Some(input)) => BlockUser {
+                input: input.into(),
+                wa_id: resolve(input)?,
+                by_user_id: true,
+            },
+            (None, None) => {
+                return Err(EngineError::Invalid(
+                    "Each block_users entry requires a user or user_id string.",
+                ));
+            }
+        };
+        if seen.insert(user.wa_id.clone()) {
+            users.push(user);
         }
     }
     Ok(users)

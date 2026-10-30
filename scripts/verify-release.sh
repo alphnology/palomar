@@ -22,6 +22,7 @@ PALOMAR_CHECK_UI=1 PALOMAR_CHECK_DEPS=1 sh scripts/preflight.sh
 npm exec --prefix ui -- playwright install chromium
 npm run test:browser --prefix ui
 cargo test --locked --test http_transport -- --ignored
+sh scripts/verify-pywa.sh
 if [ -n "${PALOMAR_PALOMA_BIN:-}" ]; then
     cargo build --locked
     node scripts/update-client-fixtures.mjs --check

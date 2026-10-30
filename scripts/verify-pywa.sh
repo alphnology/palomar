@@ -1,5 +1,6 @@
 #!/bin/sh
-# Separate opt-in SDK gate: no Python package dependency in ordinary cargo tests.
+# Opt-in SDK gate: no Python package dependency in ordinary cargo tests.
+# Runs the pinned Pywa SDK over real loopback HTTP against a fresh Palomar process.
 set -eu
 cd "$(dirname "$0")/.."
 mkdir -p local
@@ -7,7 +8,7 @@ fail() {
     python3 compat/pywa/run.py --setup-failed "$1"
     exit 1
 }
-cargo build --locked --example compat_bridge || fail build
+cargo build --locked || fail build
 python3 -m unittest discover -s compat/pywa -p 'test_*.py' || fail harness
 python3 -m venv local/pywa-venv || fail dependencies
 local/pywa-venv/bin/python -m pip install --disable-pip-version-check \

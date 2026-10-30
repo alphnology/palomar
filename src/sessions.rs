@@ -30,6 +30,7 @@ impl AppState {
                     "A session with this wa_id already exists.",
                 ));
             }
+            crate::users::validate(recipient)?;
             if db.sessions.len() >= CAPACITY {
                 return Err(EngineError::Capacity(
                     "Session limit reached; delete an unused session.",

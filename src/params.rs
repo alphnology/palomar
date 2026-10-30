@@ -283,6 +283,7 @@ impl Params {
         Ok(MessageContext {
             reply_to,
             callback_data,
+            to_user_id: false,
         })
     }
 }

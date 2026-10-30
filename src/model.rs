@@ -187,6 +187,9 @@ pub(crate) struct Message {
     pub error: Option<DeliveryError>,
     pub callback_data: Option<String>,
     pub reply_to: Option<String>,
+    /// Status webhooks differ when a message was sent to a BSUID; absent in older checkpoints.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub to_user_id: bool,
     #[serde(skip)]
     pub delivery_due: Option<tokio::time::Instant>,
 }

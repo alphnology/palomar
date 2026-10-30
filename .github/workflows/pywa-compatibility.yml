@@ -4,7 +4,6 @@ on:
   pull_request:
     paths:
       - "compat/pywa/**"
-      - "examples/compat_bridge.rs"
       - "scripts/verify-pywa.sh"
       - "src/**"
       - "crates/**"
@@ -27,7 +26,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Run pinned SDK and router bridge checks
+      - name: Run the pinned SDK over loopback HTTP
         run: |
           mkdir -p local
           sh scripts/verify-pywa.sh 2>&1 | tee local/pywa-compatibility.log

@@ -1,6 +1,11 @@
 [advisories]
 version = 2
 yanked = "deny"
+ignore = [
+    # Unmaintained, not vulnerable: reached only through phonenumber's build-time
+    # metadata encoding (postcard -> heapless); nothing from it runs in Palomar.
+    { id = "RUSTSEC-2023-0089", reason = "build-only dependency of phonenumber" },
+]
 
 [licenses]
 version = 2

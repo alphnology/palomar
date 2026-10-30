@@ -535,6 +535,30 @@ async fn checkpoint_round_trips_reaction_history_without_replaying_reactions() {
     );
 }
 
+#[tokio::test(start_paused = true)]
+async fn checkpoints_keep_whether_a_message_was_sent_to_a_bsuid() {
+    let workspace = Workspace::new();
+    let (app, state) = application(&[]);
+    let user_id = "US.01002758161833993199";
+    for addressing in [json!({"to":"15551230002"}), json!({"recipient":user_id})] {
+        let mut body = addressing;
+        body["messaging_product"] = json!("whatsapp");
+        body["type"] = json!("text");
+        body["text"] = json!({"body":"Saved"});
+        assert_eq!(send(&app, body).await.0, StatusCode::OK);
+    }
+    state.save_checkpoint(&workspace.file()).unwrap();
+    let (other, restored) = application(&[]);
+    restored.restore_checkpoint(&workspace.file()).unwrap();
+    let messages = call(&other, Method::GET, "/_palomar/conversations", None)
+        .await
+        .1["data"]
+        .clone();
+    assert!(messages[0].get("to_user_id").is_none());
+    assert_eq!(messages[1]["to_user_id"], true);
+    assert_eq!(messages[1]["wa_id"], "15551230001");
+}
+
 #[tokio::test]
 async fn version_one_fixture_from_the_original_binary_migrates_owners_and_preserves_signed_history()
 {

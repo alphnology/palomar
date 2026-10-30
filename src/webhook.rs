@@ -9,7 +9,7 @@ use sha2::Sha256;
 
 use crate::{
     engine::EngineError,
-    model::{Db, Direction, Message, MessageContent},
+    model::{Db, Direction, Message, MessageContent, MessageStatus},
 };
 
 pub(crate) const WEBHOOK_CAPACITY: usize = 256;
@@ -164,23 +164,47 @@ impl Webhook {
     }
 }
 
+/// Meta's BSUID rules: failed statuses omit `contacts`, and carry `recipient_user_id` only
+/// when the message was sent to the BSUID. Simulated users have no usernames, so their
+/// phone number is always shared.
 pub(crate) fn status_value(db: &Db, message: &Message, timestamp: &str) -> Value {
+    let user_id = db.user_id(&message.waba_id, &message.wa_id);
+    let failed = message.status == MessageStatus::Failed;
     let mut status = json!({"id": message.id, "recipient_id": message.wa_id, "status": message.status, "timestamp": timestamp});
+    if let Some(user_id) = user_id.as_ref().filter(|_| !failed || message.to_user_id) {
+        status["recipient_user_id"] = json!(user_id);
+    }
     if let Some(callback) = &message.callback_data {
         status["biz_opaque_callback_data"] = json!(callback);
     }
     if let Some(error) = &message.error {
         status["errors"] = json!([error]);
     }
-    json!({"messaging_product": "whatsapp", "metadata": metadata(db, &message.phone_number_id), "statuses": [status]})
+    let mut value = json!({"messaging_product": "whatsapp", "metadata": metadata(db, &message.phone_number_id), "statuses": [status]});
+    if !failed {
+        value["contacts"] = json!([contact(db, message, user_id)]);
+    }
+    value
 }
 
-pub(crate) fn inbound_value(db: &Db, message: &Message) -> Value {
+fn contact(db: &Db, message: &Message, user_id: Option<String>) -> Value {
     let name = db
         .sessions
         .get(&message.wa_id)
         .map_or("Simulated user", |session| session.name.as_str());
+    let mut contact = json!({"profile": {"name": name}, "wa_id": message.wa_id});
+    if let Some(user_id) = user_id {
+        contact["user_id"] = json!(user_id);
+    }
+    contact
+}
+
+pub(crate) fn inbound_value(db: &Db, message: &Message) -> Value {
+    let user_id = db.user_id(&message.waba_id, &message.wa_id);
     let mut inbound = json!({"from": message.wa_id, "id": message.id, "timestamp": message.timestamp, "type": "text", "text": {"body": message.content.body()}});
+    if let Some(user_id) = &user_id {
+        inbound["from_user_id"] = json!(user_id);
+    }
     if let MessageContent::Rich { rich, .. } = &message.content {
         let (kind, value) = rich.webhook();
         if let Some(object) = inbound.as_object_mut() {
@@ -224,7 +248,7 @@ pub(crate) fn inbound_value(db: &Db, message: &Message) -> Value {
             );
         inbound["context"] = json!({"from": from, "id": reply});
     }
-    json!({"messaging_product": "whatsapp", "metadata": metadata(db, &message.phone_number_id), "contacts": [{"profile": {"name": name}, "wa_id": message.wa_id, "user_id": format!("bsuid.{}", message.wa_id)}], "messages": [inbound]})
+    json!({"messaging_product": "whatsapp", "metadata": metadata(db, &message.phone_number_id), "contacts": [contact(db, message, user_id)], "messages": [inbound]})
 }
 
 pub(crate) fn metadata(db: &Db, phone_id: &str) -> Value {

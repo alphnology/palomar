@@ -7,6 +7,8 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+
+const TEST_USER: &str = "15551230001";
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TestEvent {
@@ -76,14 +78,20 @@ impl TestCommand {
                     "Choose a business phone for message tests.",
                 ))?;
                 let mut value = json!({"messaging_product":"whatsapp", "metadata":crate::webhook::metadata(db,phone)});
+                // Same BSUID rules as live webhooks: a failed status to a phone number
+                // carries neither contacts nor recipient_user_id.
+                let user_id = db.user_id(&self.waba_id, TEST_USER);
+                let contacts = json!([{"profile":{"name":"Palomar test user"},"wa_id":TEST_USER,"user_id":user_id}]);
                 if self.scenario == "received" {
-                    value["contacts"] =
-                        json!([{"profile":{"name":"Palomar test user"},"wa_id":"15551230001"}]);
-                    value["messages"] = json!([{"from":"15551230001","id":format!("wamid.test.{id}"),"timestamp":timestamp,"type":"text","text":{"body":"Hello from the Palomar webhook tester"}}]);
+                    value["contacts"] = contacts;
+                    value["messages"] = json!([{"from":TEST_USER,"from_user_id":user_id,"id":format!("wamid.test.{id}"),"timestamp":timestamp,"type":"text","text":{"body":"Hello from the Palomar webhook tester"}}]);
                 } else {
-                    let mut status = json!({"id":format!("wamid.test.{id}"),"recipient_id":"15551230001","status":self.scenario,"timestamp":timestamp});
+                    let mut status = json!({"id":format!("wamid.test.{id}"),"recipient_id":TEST_USER,"status":self.scenario,"timestamp":timestamp});
                     if self.scenario == "failed" {
                         status["errors"] = json!([{"code":131_026,"title":"Message undeliverable","message":"Message undeliverable","error_data":{"details":"Synthetic test failure"}}]);
+                    } else {
+                        status["recipient_user_id"] = json!(user_id);
+                        value["contacts"] = contacts;
                     }
                     value["statuses"] = json!([status]);
                 }

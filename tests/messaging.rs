@@ -21,6 +21,8 @@ use tower::ServiceExt;
 
 const PHONE: &str = "1000000000000201";
 const USER: &str = "15551230001";
+// FNV-1a of the seeded business ID and USER, computed independently of the server.
+const USER_ID: &str = "US.01002758161833993199";
 const SEND: &str = "/v26.0/1000000000000201/messages";
 const INBOUND: &str = "/_palomar/sessions/15551230001/messages";
 const READ: &str = "/_palomar/sessions/15551230001/read";
@@ -114,7 +116,8 @@ async fn text_is_accepted_then_sent_delivered_and_read_with_exact_status_payload
             webhook_value(&recorded[index]),
             json!({
                 "messaging_product":"whatsapp", "metadata":{"display_phone_number":"15550100001","phone_number_id":PHONE},
-                "statuses":[{"id":id,"recipient_id":USER,"status":status,"timestamp":"1700000000","biz_opaque_callback_data":"request-123"}]
+                "contacts":[{"profile":{"name":"Ana"},"wa_id":USER,"user_id":USER_ID}],
+                "statuses":[{"id":id,"recipient_id":USER,"recipient_user_id":USER_ID,"status":status,"timestamp":"1700000000","biz_opaque_callback_data":"request-123"}]
             })
         );
         assert_eq!(recorded[index]["status"], "no_endpoint");

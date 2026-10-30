@@ -86,6 +86,8 @@ pub(crate) struct Text {
 pub(crate) struct MessageContext {
     pub reply_to: Option<String>,
     pub callback_data: Option<String>,
+    /// The business addressed the user by BSUID (`recipient`) rather than phone (`to`).
+    pub to_user_id: bool,
 }
 #[derive(Debug)]
 pub(crate) struct Outbound {
@@ -157,6 +159,7 @@ impl AppState {
                 return Err(EngineError::Injected(code));
             }
             if !db.sessions.contains_key(recipient) && self.settings().auto_create_sessions {
+                crate::users::validate(recipient)?;
                 if db.sessions.len() == SESSION_CAPACITY {
                     return Err(EngineError::Capacity(
                         "Session limit reached; reset the emulator.",
@@ -446,6 +449,7 @@ impl AppState {
             error: None,
             callback_data: metadata.callback_data,
             reply_to: metadata.reply_to,
+            to_user_id: metadata.to_user_id,
             delivery_due: None,
         }
     }

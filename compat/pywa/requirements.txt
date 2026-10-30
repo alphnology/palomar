@@ -1,3 +1,9 @@
-# The SDK and its public HTTP transport seam; install into a dedicated venv.
+# The SDK, its HTTP client, and their resolved dependencies; install into a dedicated venv.
 pywa==4.5.0
 httpx==0.28.1
+anyio==4.15.1
+certifi==2026.10.23
+h11==0.16.0
+httpcore==1.0.9
+idna==3.20
+typing_extensions==4.16.0
