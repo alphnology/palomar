@@ -618,3 +618,74 @@ async fn independent_status_callbacks_can_complete_before_an_earlier_retry() {
     tick(50).await;
     assert_eq!(journal(&app).await[0]["status"], "delivered");
 }
+
+#[tokio::test(start_paused = true)]
+async fn saved_callbacks_reverify_with_their_hidden_query_and_stay_unchanged() {
+    let (app, _, receiver) = application(&[]);
+    assert_eq!(
+        call(
+            &app,
+            Method::PUT,
+            "/_emulator/webhook",
+            Some(
+                json!({"callback_url":"http://receiver.test/cb?key=hidden","verify_token":"secret"})
+            )
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    let saved = call(&app, Method::GET, "/_emulator/webhook", None).await.1;
+    assert_eq!(saved["data"]["app_callback"], "http://receiver.test/cb");
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/_emulator/webhook/verify",
+        Some(json!({"scope":"app","verify_token":"fresh"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["success"], true);
+    // The handshake reaches the full saved URL, including the query views hide.
+    let url = receiver.calls.lock().unwrap().last().unwrap().url.clone();
+    assert_eq!(url.path(), "/cb");
+    let query: Vec<_> = url
+        .query_pairs()
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+    assert!(query.contains(&("key".into(), "hidden".into())));
+    assert!(query.contains(&("hub.verify_token".into(), "fresh".into())));
+    // A failed handshake reports the error and leaves the saved callback in place.
+    *receiver.bad_verification.lock().unwrap() = true;
+    let (status, error) = call(
+        &app,
+        Method::POST,
+        "/_emulator/webhook/verify",
+        Some(json!({"scope":"app","verify_token":"fresh"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        error["error"]["error_data"]["details"]
+            .as_str()
+            .unwrap()
+            .starts_with("Callback verification failed")
+    );
+    assert_eq!(
+        call(&app, Method::GET, "/_emulator/webhook", None).await.1,
+        saved
+    );
+    // Scopes with nothing saved have nothing to verify.
+    let (status, error) = call(
+        &app,
+        Method::POST,
+        "/_emulator/webhook/verify",
+        Some(json!({"scope":"waba","verify_token":"fresh"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        error["error"]["error_data"]["details"],
+        "No callback is saved for this scope."
+    );
+}

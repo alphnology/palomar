@@ -45,7 +45,11 @@ export function TemplateCard({
       <p className="muted">
         {template.language} · {template.category} · <code>{template.id}</code>
       </p>
-      <div className="template-preview" aria-label={`${template.name} preview`}>
+      <div
+        className="template-preview"
+        role="group"
+        aria-label={`${template.name} preview`}
+      >
         {header && (
           <strong className="template-preview-header">
             {templatePreview(

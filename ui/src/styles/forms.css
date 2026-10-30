@@ -363,6 +363,6 @@
 
 /* Placeholders read as hints, never as entered values. */
 .workspace-app :is(input, textarea)::placeholder {
-  color: #9aa0a6;
+  color: var(--placeholder);
   opacity: 1;
 }

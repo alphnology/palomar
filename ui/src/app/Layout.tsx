@@ -92,21 +92,34 @@ export function Layout({
                 <option value="" disabled>
                   Choose WABA
                 </option>
-                {/* Group by business so each option shows only the WABA itself. */}
-                {Object.values(data?.businesses ?? {}).map((business) => {
-                  const owned = Object.values(data?.wabas ?? {}).filter(
-                    (waba) => waba.business_id === business.id,
-                  );
-                  return owned.length === 0 ? null : (
-                    <optgroup key={business.id} label={business.name}>
+                {/* Group by business so each option shows only the WABA itself; WABAs
+                    whose business is missing still need an option to stay selectable. */}
+                {[
+                  ...Object.values(data?.businesses ?? {}).map((business) => ({
+                    id: business.id,
+                    label: business.name,
+                    owned: Object.values(data?.wabas ?? {}).filter(
+                      (waba) => waba.business_id === business.id,
+                    ),
+                  })),
+                  {
+                    id: "",
+                    label: "Other",
+                    owned: Object.values(data?.wabas ?? {}).filter(
+                      (waba) => !data?.businesses[waba.business_id],
+                    ),
+                  },
+                ].map(({ id, label, owned }) =>
+                  owned.length === 0 ? null : (
+                    <optgroup key={id} label={label}>
                       {owned.map((waba) => (
                         <option key={waba.id} value={waba.id}>
                           {waba.name} · {waba.id.slice(-4)}
                         </option>
                       ))}
                     </optgroup>
-                  );
-                })}
+                  ),
+                )}
               </select>
               {data && route.page && (
                 <WabaFinder data={data} page={route.page} />

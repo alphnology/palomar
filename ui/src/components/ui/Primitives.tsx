@@ -111,23 +111,49 @@ export function CopyButton({
   label?: string;
   className?: string;
 }) {
-  const [copied, setCopied] = useState<boolean | null>(null);
+  // The outcome belongs to the value it copied, so a reused button resets when the value changes.
+  const [outcome, setOutcome] = useState<{
+    value: string;
+    copied: boolean;
+  } | null>(null);
+  const fallback = useRef<HTMLTextAreaElement>(null);
+  const result = outcome?.value === value ? outcome.copied : null;
+  useEffect(() => {
+    if (result === false) fallback.current?.select();
+    if (result !== true) return;
+    const timer = setTimeout(() => setOutcome(null), COPIED_FOR);
+    return () => clearTimeout(timer);
+  }, [result]);
+  function copy() {
+    // Plain-http origins have no clipboard API; show the value to select instead.
+    if (!navigator.clipboard) return setOutcome({ value, copied: false });
+    void navigator.clipboard
+      .writeText(value)
+      .then(() => setOutcome({ value, copied: true }))
+      .catch(() => setOutcome({ value, copied: false }));
+  }
   return (
-    <Button
-      type="button"
-      className={className}
-      aria-label={`${label}: ${value}`}
-      onClick={() =>
-        void navigator.clipboard
-          ?.writeText(value)
-          .then(() => setCopied(true))
-          .catch(() => setCopied(false))
-      }
-    >
-      {copied === null ? label : copied ? "Copied" : "Select to copy"}
-    </Button>
+    <>
+      <Button type="button" className={className} onClick={copy}>
+        {result ? "Copied" : label}
+      </Button>
+      <span className="sr-only" role="status">
+        {result ? "Copied to clipboard." : ""}
+      </span>
+      {result === false && (
+        <textarea
+          ref={fallback}
+          className="copy-fallback"
+          readOnly
+          aria-label={`${label}: select the text and copy it`}
+          value={value}
+          rows={Math.min(value.split("\n").length, 6)}
+        />
+      )}
+    </>
   );
 }
+const COPIED_FOR = 2000;
 
 /** A success notice that shows the ID the API returned, ready to copy into code. */
 export function ResultNotice({

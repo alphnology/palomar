@@ -59,36 +59,45 @@ pub(crate) async fn webhook_settings(State(state): State<AppState>) -> Json<Valu
     Json(json!({"data":state.subscription_json()}))
 }
 
+fn callback_scope<'a>(
+    params: &'a Params,
+    trace: &RequestId,
+) -> Result<crate::subscriptions::Scope<'a>, GraphError> {
+    Ok(
+        match params
+            .string("scope")
+            .map_err(|error| GraphError::engine(trace, error))?
+            .unwrap_or("app")
+        {
+            "app" => crate::subscriptions::Scope::App,
+            "waba" => crate::subscriptions::Scope::Waba(
+                params
+                    .string("waba_id")
+                    .map_err(|error| GraphError::engine(trace, error))?
+                    .unwrap_or(crate::model::WABA_ID),
+            ),
+            "phone" => crate::subscriptions::Scope::Phone(
+                params
+                    .required("phone_number_id")
+                    .map_err(|error| GraphError::engine(trace, error))?,
+            ),
+            _ => {
+                return Err(GraphError::invalid(
+                    trace,
+                    "scope must be app, waba, or phone.",
+                ));
+            }
+        },
+    )
+}
+
 pub(crate) async fn configure_webhook(
     State(state): State<AppState>,
     Extension(trace): Extension<RequestId>,
     request: Request,
 ) -> Result<Response, GraphError> {
     let params = Params::parse(request, &trace).await?;
-    let scope = match params
-        .string("scope")
-        .map_err(|error| GraphError::engine(&trace, error))?
-        .unwrap_or("app")
-    {
-        "app" => crate::subscriptions::Scope::App,
-        "waba" => crate::subscriptions::Scope::Waba(
-            params
-                .string("waba_id")
-                .map_err(|error| GraphError::engine(&trace, error))?
-                .unwrap_or(crate::model::WABA_ID),
-        ),
-        "phone" => crate::subscriptions::Scope::Phone(
-            params
-                .required("phone_number_id")
-                .map_err(|error| GraphError::engine(&trace, error))?,
-        ),
-        _ => {
-            return Err(GraphError::invalid(
-                &trace,
-                "scope must be app, waba, or phone.",
-            ));
-        }
-    };
+    let scope = callback_scope(&params, &trace)?;
     let owner = state
         .callback_waba(scope, &params)
         .map_err(|error| GraphError::engine(&trace, error))?;
@@ -104,6 +113,25 @@ pub(crate) async fn configure_webhook(
         owner,
         json!({"success":true,"data":state.subscription_json()}),
     ))
+}
+
+/// Re-run the verification handshake against a saved callback without resending its URL,
+/// whose query string saved views hide. Configuration is left unchanged.
+pub(crate) async fn verify_webhook(
+    State(state): State<AppState>,
+    Extension(trace): Extension<RequestId>,
+    request: Request,
+) -> Result<Response, GraphError> {
+    let params = Params::parse(request, &trace).await?;
+    let scope = callback_scope(&params, &trace)?;
+    let owner = state
+        .callback_waba(scope, &params)
+        .map_err(|error| GraphError::engine(&trace, error))?;
+    state
+        .reverify_callback(scope, &params)
+        .await
+        .map_err(|error| GraphError::engine(&trace, error))?;
+    Ok(account_json(owner, json!({"success":true})))
 }
 
 pub(crate) async fn redeliver(

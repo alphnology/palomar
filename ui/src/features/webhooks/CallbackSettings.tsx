@@ -5,9 +5,9 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import type { Snapshot, Webhook } from "../../protocol";
 
-async function configure(payload: unknown) {
-  await fetch("/_emulator/webhook", {
-    method: "PUT",
+async function configure(payload: unknown, path = "/_emulator/webhook") {
+  await fetch(path, {
+    method: path === "/_emulator/webhook" ? "PUT" : "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
     signal: AbortSignal.timeout(15000),
@@ -63,13 +63,44 @@ export function CallbackSettings({
       setNotice(
         url
           ? "Callback verified and saved. New events use the configured callback precedence."
-          : "Callback override cleared. Remaining callbacks keep their configured precedence.",
+          : scope === "app"
+            ? "App callback cleared. Overrides still receive message webhooks."
+            : "Callback override cleared. Remaining callbacks keep their configured precedence.",
       );
     } catch (error) {
       setError(
         error instanceof Error
           ? error.message
           : "Could not configure the callback.",
+      );
+    } finally {
+      setPending(false);
+    }
+  }
+  // The saved URL's query string never reaches the browser, so the server re-runs the
+  // handshake against its own copy.
+  async function verifyAgain() {
+    setPending(true);
+    setNotice(null);
+    setError(null);
+    try {
+      await configure(
+        {
+          scope,
+          waba_id: state?.data.waba_id,
+          verify_token: token,
+          phone_number_id: phone?.id,
+        },
+        "/_emulator/webhook/verify",
+      );
+      setNotice(
+        "Saved callback answered the verification challenge. Nothing changed.",
+      );
+    } catch (error) {
+      setError(
+        error instanceof Error
+          ? error.message
+          : "Could not verify the callback.",
       );
     } finally {
       setPending(false);
@@ -142,8 +173,8 @@ export function CallbackSettings({
         </label>
         {configured && !url && (
           <small className="field-hint">
-            Saved: {configured}. Enter the full URL again to re-verify it; saved
-            views hide query strings.
+            Saved: {configured}. Verify again checks the saved URL, including
+            any hidden query string; enter a URL to replace it.
           </small>
         )}
         <div className="form-actions">
@@ -159,6 +190,15 @@ export function CallbackSettings({
           >
             {pending ? "Verifying…" : "Verify and save callback"}
           </Button>
+          {configured && !url && (
+            <Button
+              type="button"
+              disabled={!connected || pending || !token}
+              onClick={() => void verifyAgain()}
+            >
+              Verify again
+            </Button>
+          )}
           {configured && (
             <Button
               type="button"
@@ -194,8 +234,13 @@ export function DeliveryDetails({
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [started, setStarted] = useState<string | null>(null);
+  // Attempts numbered above `after` belong to the redelivery started here.
+  const [started, setStarted] = useState<{ id: string; after: number } | null>(
+    null,
+  );
   const active = ["pending", "sending", "retrying"].includes(webhook.status);
+  const isNew = (number: number) =>
+    started?.id === webhook.id && number > started.after;
   async function redeliver() {
     setPending(true);
     setError(null);
@@ -205,7 +250,13 @@ export function DeliveryDetails({
         `/_emulator/webhooks/${encodeURIComponent(webhook.id)}/redeliver`,
         { method: "POST", signal: AbortSignal.timeout(10000) },
       );
-      setStarted(webhook.id);
+      setStarted({
+        id: webhook.id,
+        after: Math.max(
+          0,
+          ...webhook.attempts.map((attempt) => attempt.number),
+        ),
+      });
     } catch (error) {
       setError(
         error instanceof Error
@@ -248,8 +299,16 @@ export function DeliveryDetails({
             </thead>
             <tbody>
               {webhook.attempts.map((attempt) => (
-                <tr key={attempt.number}>
-                  <td>{attempt.number}</td>
+                <tr
+                  key={attempt.number}
+                  className={isNew(attempt.number) ? "new-attempt" : undefined}
+                >
+                  <td>
+                    {attempt.number}
+                    {isNew(attempt.number) && (
+                      <span className="new-attempt-tag">New</span>
+                    )}
+                  </td>
                   <td>{attempt.endpoint}</td>
                   <td>{attempt.status_code ?? attempt.error ?? "Unknown"}</td>
                   <td>{attempt.duration_ms} ms</td>
@@ -259,10 +318,10 @@ export function DeliveryDetails({
           </table>
         </div>
       )}
-      {started === webhook.id && !error && (
+      {started?.id === webhook.id && !error && (
         <p className="action-notice" role="status">
-          Redelivery started with the same signed bytes. New attempts appear
-          above.
+          Redelivery started with the same signed bytes. New attempts are marked
+          New above.
         </p>
       )}
       {error && (

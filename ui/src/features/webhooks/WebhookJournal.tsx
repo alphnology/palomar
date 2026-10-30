@@ -46,12 +46,19 @@ export function captureSummary(webhook: Webhook): {
 }
 
 /** A curl command that replays the exact signed bytes against a local receiver. */
+export function headerText(webhook: Webhook): string {
+  return Object.entries(webhook.headers)
+    .map(([key, value]) => `${key}: ${value}`)
+    .join("\n");
+}
+/** Captures with no callback have nowhere to replay to, so curl gets a visible placeholder. */
+export const RECEIVER_PLACEHOLDER = "<YOUR_RECEIVER_URL>";
 export function curlCommand(webhook: Webhook): string {
   const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
   const headers = Object.entries(webhook.headers)
     .map(([key, value]) => ` \\\n  -H ${quote(`${key}: ${value}`)}`)
     .join("");
-  return `curl -X POST ${quote(webhook.endpoint ?? "http://127.0.0.1:3000/webhook")}${headers} \\\n  --data-binary ${quote(webhook.body)}`;
+  return `curl -X POST ${quote(webhook.endpoint ?? RECEIVER_PLACEHOLDER)}${headers} \\\n  --data-binary ${quote(webhook.body)}`;
 }
 export function WebhookJournal({
   state,
@@ -197,6 +204,10 @@ export function WebhookJournal({
                 <div className="table-heading">
                   <h3>Headers</h3>
                   <span className="copy-actions">
+                    <CopyButton
+                      value={headerText(current)}
+                      label="Copy headers"
+                    />
                     {current.headers["X-Hub-Signature-256"] && (
                       <CopyButton
                         value={current.headers["X-Hub-Signature-256"]}
@@ -205,15 +216,15 @@ export function WebhookJournal({
                     )}
                     <CopyButton
                       value={curlCommand(current)}
-                      label="Copy as curl"
+                      label={
+                        current.endpoint
+                          ? "Copy as curl"
+                          : "Copy as curl (add your URL)"
+                      }
                     />
                   </span>
                 </div>
-                <pre className="webhook-headers">
-                  {Object.entries(current.headers)
-                    .map(([key, value]) => `${key}: ${value}`)
-                    .join("\n")}
-                </pre>
+                <pre className="webhook-headers">{headerText(current)}</pre>
                 <div className="table-heading">
                   <h3>Payload</h3>
                   <CopyButton value={current.body} label="Copy raw body" />

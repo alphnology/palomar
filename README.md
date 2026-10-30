@@ -131,6 +131,8 @@ reused within a process, including across resets.
 - `GET /_emulator/webhooks`: signed captures and delivery attempt records.
 - `POST /_emulator/webhooks/{id}/redeliver`: start another delivery run.
 - `GET/PUT /_emulator/webhook`: inspect/configure verified app, WABA, or phone callbacks.
+- `POST /_emulator/webhook/verify`: re-run the verification handshake against a saved
+  callback (`scope`, `verify_token`, and `waba_id` or `phone_number_id`) without changing it.
 - `GET/POST/DELETE /_emulator/faults` and `DELETE /_emulator/faults/{id}`: manage faults.
 - `GET/POST/DELETE /{version}/{app}/subscriptions`: app webhook registration.
 - `GET/POST/DELETE /{version}/{waba}/subscribed_apps`: WABA activation and overrides.
@@ -595,10 +597,13 @@ delete a specific rule, clear them with `DELETE /_emulator/faults`, or reset sta
 
 Injected errors carry Meta's documented description for the code as
 `error_data.details` (for example `131026` gives "Unable to deliver message."); codes Meta
-does not list keep "Fault injected by emulator.". The title reuses the one Palomar already
-returns for that code (for example `131026` "Message undeliverable" and `130429` "Rate limit
-hit"); other codes keep "Injected error", because Meta does not publish titles for most
-codes. The portal's API log shows the Graph error of each failed Graph request, and send
+does not list keep "Fault injected by emulator.". The title is Meta's documented one where
+the reference gives it (for example `132018` "Template validation error"), otherwise the
+one Palomar already returns for that code (for example `131026` "Message undeliverable");
+other codes keep "Injected error", because Meta does not publish titles for most codes.
+The portal's API log shows the Graph error of each failed Graph request and names
+the resource each route acts on (`/{version}/{phone}/messages`); expanding a row shows its
+request summary, request ID (the response's `fbtrace_id`), WABA, and logged error. Send
 forms show the returned message or media ID.
 
 ## Live updates

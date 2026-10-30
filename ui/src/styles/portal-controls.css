@@ -129,9 +129,63 @@
 }
 .portal-app .request-panel tr.request-error td {
   padding-top: 0;
-  color: #9f1d1d;
+  color: var(--error-text);
   font-size: 12px;
   white-space: normal;
+}
+
+/* API log: each row expands into everything the log keeps about the request. */
+.portal-app .request-panel .row-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--navy);
+  cursor: pointer;
+}
+.portal-app .request-panel .row-toggle::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 120ms ease;
+}
+.portal-app .request-panel .row-toggle[aria-expanded="true"]::before {
+  transform: rotate(45deg);
+}
+.portal-app .request-panel .row-toggle:hover {
+  background: #f4f4f3;
+}
+.portal-app .request-panel tr:has(+ tr.request-detail) td {
+  border-bottom: 0;
+}
+.portal-app .request-details {
+  padding: 4px 0 8px;
+  white-space: normal;
+}
+.portal-app .request-details dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 16px;
+  margin: 0 0 12px;
+  font-size: 13px;
+}
+.portal-app .request-details dt {
+  color: var(--muted);
+}
+.portal-app .request-details dd {
+  margin: 0;
+}
+.portal-app .request-details pre {
+  margin: 0 0 12px;
+  font-size: 12px;
 }
 
 /* Result notices show the returned ID with a copy action. */
@@ -164,6 +218,25 @@
 .portal-app .row-select .capture-id {
   color: #8a8f98;
   font-size: 10px;
+}
+.portal-app .delivery-details tr.new-attempt td {
+  background: #f1f7ee;
+}
+.portal-app .new-attempt-tag {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #dcebd5;
+  color: #24481a;
+  font-size: 11px;
+  font-weight: 600;
+}
+.portal-app .copy-fallback {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 12px;
 }
 .portal-app .copy-actions {
   display: inline-flex;

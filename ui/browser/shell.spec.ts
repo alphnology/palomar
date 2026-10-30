@@ -1744,3 +1744,57 @@ for (const field of ["account_update", "phone_number_quality_update"]) {
     await expect.poll(() => sent).toBe(true);
   });
 }
+
+test("redelivery marks the attempts it started and headers can be copied", async ({
+  page,
+}) => {
+  const attempt = (number: number) => ({
+    number,
+    timestamp: "1700000000",
+    duration_ms: 12,
+    endpoint: "http://receiver.test/callback",
+    status_code: 200,
+    error: null,
+  });
+  const hook: Webhook = {
+    id: "webhook.redeliver.1",
+    waba_id: "1000000000000101",
+    timestamp: "1700000000",
+    status: "delivered",
+    endpoint: "http://receiver.test/callback",
+    attempts: [attempt(1)],
+    total_attempts: 1,
+    headers: { "X-Hub-Signature-256": `sha256=${"0".repeat(64)}` },
+    body: '{"object":"whatsapp_business_account","entry":[]}',
+  };
+  await useSnapshot(page, {
+    ...snapshot,
+    data: { ...snapshot.data, webhooks: [hook] },
+  });
+  await page.route("**/_emulator/webhooks/*/redeliver", async (route) => {
+    await route.fulfill({ status: 200, json: { success: true } });
+    await page.evaluate(
+      (hook) =>
+        window.dispatchEvent(
+          new CustomEvent("palomar:fixture-event", {
+            detail: JSON.stringify({
+              id: 2,
+              type: "webhook_updated",
+              data: hook,
+            }),
+          }),
+        ),
+      { ...hook, attempts: [attempt(1), attempt(2)], total_attempts: 2 },
+    );
+  });
+  await page.goto("/portal/wabas/1000000000000101/webhooks");
+  await expect(
+    page.getByRole("button", { name: "Copy headers", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Redeliver", exact: true }).click();
+  await expect(page.getByRole("status").getByText(/marked New/)).toBeVisible();
+  const rows = page.locator(".delivery-details tbody tr");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).not.toContainText("New");
+  await expect(rows.nth(1)).toContainText("New");
+});

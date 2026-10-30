@@ -1,7 +1,12 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
-import { WebhookJournal, captureSummary, curlCommand } from "./WebhookJournal";
+import {
+  WebhookJournal,
+  captureSummary,
+  curlCommand,
+  headerText,
+} from "./WebhookJournal";
 import { snapshot } from "../../test/fixtures";
 import type { Webhook } from "../../lib/protocol/types";
 
@@ -52,6 +57,8 @@ it("builds a curl command that replays the exact signed bytes", () => {
   expect(command).toContain("curl -X POST 'http://127.0.0.1:3000/webhook'");
   expect(command).toContain("-H 'X-Hub-Signature-256: sha256=abc'");
   expect(command).toContain(`it'\\''s`);
+  const orphan = { ...hook("webhook.5", {}), endpoint: null };
+  expect(curlCommand(orphan)).toContain("curl -X POST '<YOUR_RECEIVER_URL>'");
 });
 
 it("lists summaries, filters by field, and formats the payload by default", () => {
@@ -71,4 +78,10 @@ it("lists summaries, filters by field, and formats the payload by default", () =
   expect(html).toContain(
     "&quot;object&quot;: &quot;whatsapp_business_account&quot;",
   );
+});
+
+it("copies headers in the same form the inspector shows", () => {
+  const text = headerText(hook("webhook.6", {}));
+  expect(text).toContain("X-Hub-Signature-256: sha256=abc");
+  expect(text.split("\n").every((line) => line.includes(": "))).toBe(true);
 });

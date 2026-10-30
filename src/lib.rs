@@ -123,6 +123,7 @@ pub fn router(state: AppState) -> Router {
             "/_emulator/webhook",
             get(control::webhook_settings).put(control::configure_webhook),
         )
+        .route("/_emulator/webhook/verify", post(control::verify_webhook))
         .route(
             "/_emulator/webhooks/{id}/redeliver",
             post(control::redeliver),

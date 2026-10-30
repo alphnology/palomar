@@ -294,6 +294,33 @@ impl AppState {
         };
         Ok(waba)
     }
+    /// Verify the callback already saved for `scope` with a fresh token.
+    pub(crate) async fn reverify_callback(
+        &self,
+        scope: Scope<'_>,
+        params: &Params,
+    ) -> Result<(), EngineError> {
+        let waba = self.callback_waba(scope, params)?;
+        let token = params.required("verify_token")?;
+        let endpoint = {
+            let db = self.inner.db.read();
+            match scope {
+                Scope::App => db.subscriptions.app.clone(),
+                Scope::Waba(_) => db
+                    .subscriptions
+                    .binding(&waba)
+                    .and_then(|binding| binding.callback.clone()),
+                Scope::Phone(id) => db.subscriptions.phones.get(id).cloned(),
+            }
+        }
+        .ok_or(EngineError::Invalid("No callback is saved for this scope."))?;
+        let epoch = self.inner.engine.epoch.lock().clone();
+        if epoch.is_cancelled() {
+            return Err(EngineError::ShuttingDown);
+        }
+        self.verify_callback(&endpoint, token, &epoch).await
+    }
+
     pub(crate) async fn configure_callback(
         &self,
         scope: Scope<'_>,

@@ -5,6 +5,7 @@ import { resultId } from "../../lib/api/messages";
 export { templatePreview } from "./preview";
 import { TemplateSender } from "./TemplateSender";
 import { useState } from "react";
+import type { ReactNode } from "react";
 import type { Snapshot } from "../../protocol";
 
 export { templateComponents } from "./form";
@@ -96,10 +97,12 @@ export function TemplatePanel({
           disabled={disabled}
         />
       </Field>
-      {/* Open the main action while this WABA has no templates yet. */}
-      <details
+      {/* Open the main action while this WABA has no templates yet. Keyed by WABA so the
+          choice is made once per account, not reapplied when the first template lands. */}
+      <StartsOpen
+        key={state?.data.waba_id ?? "loading"}
         className="disclosure"
-        open={Object.keys(state?.data.templates ?? {}).length === 0}
+        open={state !== null && Object.keys(state.data.templates).length === 0}
       >
         <summary>Create a template</summary>
         <TemplateEditor
@@ -113,7 +116,7 @@ export function TemplatePanel({
             )
           }
         />
-      </details>
+      </StartsOpen>
       <TemplateSender state={state} disabled={disabled} run={run} />
       {error && (
         <p className="notice error" role="alert">
@@ -192,5 +195,27 @@ export function TemplatePanel({
         <p className="empty">No templates match this view.</p>
       )}
     </section>
+  );
+}
+
+/** A disclosure whose initial state is chosen on mount; afterwards only the user toggles it. */
+function StartsOpen({
+  open,
+  className,
+  children,
+}: {
+  open: boolean;
+  className: string;
+  children: ReactNode;
+}) {
+  const [isOpen, setOpen] = useState(open);
+  return (
+    <details
+      className={className}
+      open={isOpen}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      {children}
+    </details>
   );
 }

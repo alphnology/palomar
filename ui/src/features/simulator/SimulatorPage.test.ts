@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
-import { Simulator } from "./SimulatorPage";
+import { Simulator, matchesSession } from "./SimulatorPage";
 import { initialModel } from "../../state/model";
 import { snapshot } from "../../test/fixtures";
 
@@ -36,4 +36,14 @@ it("shows a few users side by side and focuses the first of many", () => {
   expect(many).toContain("Contact 0&#x27;s simulated phone");
   expect(many).toContain("Search name or number");
   expect(many).not.toContain("Close attachment preview");
+});
+
+it("matches users by name, and by digits only for number-like queries", () => {
+  const user = { name: "Contact 12", wa_id: "15551230003" };
+  expect(matchesSession(user, "")).toBe(true);
+  expect(matchesSession(user, "contact")).toBe(true);
+  expect(matchesSession(user, "+1 555-123")).toBe(true);
+  // "contact 3" must not match every number that contains a 3.
+  expect(matchesSession({ ...user, name: "Ana" }, "contact 3")).toBe(false);
+  expect(matchesSession(user, "999")).toBe(false);
 });

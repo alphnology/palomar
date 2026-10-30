@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
-import { RequestTable, displayRoute } from "./RequestLog";
+import { RequestDetails, RequestTable, displayRoute } from "./RequestLog";
 import { initialModel } from "../../state/model";
 import { resultId } from "../../lib/api/messages";
 import { templateOutcome } from "../templates/TemplatePanel";
@@ -22,13 +22,20 @@ const failed = {
 };
 
 it("shows readable routes and the Graph error of failed requests", () => {
-  expect(displayRoute(failed)).toBe("/{version}/{id}/messages");
+  expect(displayRoute(failed)).toBe("/{version}/{phone}/messages");
+  expect(displayRoute({ ...failed, edge: "message_templates" })).toBe(
+    "/{version}/{waba}/message_templates",
+  );
+  expect(
+    displayRoute({ ...failed, edge: undefined, route: "/{version}/{id}" }),
+  ).toBe("/{version}/{id}");
   const html = renderToStaticMarkup(
     createElement(RequestTable, {
       model: { ...initialModel, requests: [failed] },
     }),
   );
-  expect(html).toContain("/{version}/{id}/messages");
+  expect(html).toContain("/{version}/{phone}/messages");
+  expect(html).toContain('aria-expanded="false"');
   expect(html).toContain("(#131026) Message undeliverable");
   expect(html).toContain("Unable to deliver message.");
   expect(html).toContain("Failed requests only");
@@ -38,6 +45,8 @@ it("extracts returned IDs and names template outcomes", () => {
   expect(resultId({ messages: [{ id: "wamid.1" }] })).toBe("wamid.1");
   expect(resultId({ id: "media.1" })).toBe("media.1");
   expect(resultId({ success: true })).toBeUndefined();
+  expect(resultId({ messages: "wamid.1" })).toBeUndefined();
+  expect(resultId({ messages: [null], id: 7 })).toBeUndefined();
   expect(templateOutcome("/v26.0/1/messages", "POST")).toMatch(/accepted/);
   expect(templateOutcome("/v26.0/101/message_templates", "POST")).toMatch(
     /created/,
@@ -49,5 +58,21 @@ it("extracts returned IDs and names template outcomes", () => {
     createElement(ResultNotice, { text: "Message accepted.", id: "wamid.1" }),
   );
   expect(html).toContain("<code>wamid.1</code>");
-  expect(html).toContain('aria-label="Copy ID: wamid.1"');
+  // The button is named by its action; the value stays out of the accessible name.
+  expect(html).toContain(">Copy ID</button>");
+  expect(html).not.toContain("aria-label");
+});
+
+it("expands a request into its summary, IDs, and Graph error", () => {
+  const html = renderToStaticMarkup(
+    createElement(RequestDetails, {
+      request: { ...failed, waba_id: "101" },
+    }),
+  );
+  expect(html).toContain("POST /{version}/{phone}/messages → 400");
+  expect(html).toContain("<code>/{version}/{id}/{edge}</code>");
+  expect(html).toContain("<code>palomar-1</code>");
+  expect(html).toContain("<code>101</code>");
+  expect(html).toContain("&quot;code&quot;: 131026");
+  expect(html).toContain("Copy error");
 });

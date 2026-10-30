@@ -84,5 +84,6 @@ it("offers clearing a callback only when the scope has one, as a secondary actio
   );
   expect(saved).toContain("ui-button--danger");
   expect(saved).toContain("Clear app callback");
-  expect(saved).toContain("Enter the full URL again to re-verify it");
+  expect(saved).toContain("Verify again checks the saved URL");
+  expect(saved).toContain(">Verify again</button>");
 });

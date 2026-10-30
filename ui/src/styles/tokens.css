@@ -28,5 +28,8 @@
   --navy: #18181b;
   --coral: #18181b;
   --muted: #6b6b70;
+  /* Lighter than muted hints, still 4.7:1 on white. */
+  --placeholder: #737378;
+  --error-text: #9f1d1d;
   --border: #e6e6e3;
 }

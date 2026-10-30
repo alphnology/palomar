@@ -1,13 +1,27 @@
 import { useCredential } from "../../state/credentials";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "../../components/ui/Primitives";
+import { ChatPhone } from "../messaging/ChatPhone";
+import { SessionManager } from "./SessionManager";
+import type { LiveModel } from "../../state/model";
 
 /** Side-by-side phones stop being useful past a few users; focus the first instead. */
 export const SIDE_BY_SIDE_LIMIT = 3;
 const SEARCH_THRESHOLD = 6;
-import { ChatPhone } from "../messaging/ChatPhone";
-import { SessionManager } from "./SessionManager";
-import type { LiveModel } from "../../state/model";
+
+/** Names match by text; numbers match by digits only when the query looks like a number. */
+export function matchesSession(
+  session: { name: string; wa_id: string },
+  search: string,
+): boolean {
+  const query = search.trim().toLowerCase();
+  if (!query) return true;
+  if (session.name.toLowerCase().includes(query)) return true;
+  const digits = query.replace(/\D/g, "");
+  return /^[\d\s()+-]+$/.test(query)
+    ? digits.length > 0 && session.wa_id.includes(digits)
+    : session.wa_id.includes(query);
+}
 export function Simulator({
   model,
   connected = false,
@@ -33,15 +47,13 @@ export function Simulator({
       : selected !== "all" && sessions.length > SIDE_BY_SIDE_LIMIT
         ? (sessions[0]?.wa_id ?? null)
         : null;
-  const query = search.trim().toLowerCase();
-  const listed = sessions.filter(
-    (session) =>
-      !query ||
-      session.name.toLowerCase().includes(query) ||
-      session.wa_id.includes(query.replace(/\D/g, "") || query),
-  );
+  // A hidden search box must not keep filtering, e.g. after users drop to the threshold.
+  const searchable = sessions.length > SEARCH_THRESHOLD;
+  const query = searchable ? search.trim() : "";
+  const listed = sessions.filter((session) => matchesSession(session, query));
   const [mediaToken, setMediaToken] = useCredential();
   const [previewMessage, setPreviewMessage] = useState<string | null>(null);
+  const previewAccess = useRef<HTMLElement>(null);
   return (
     <>
       <div className="section-title">
@@ -61,31 +73,6 @@ export function Simulator({
             : "This QR preview link is unavailable. It may have been deleted or state was reset."}
         </p>
       )}
-      {state?.data.messages.some((message) => message.media) && (
-        <section className="panel quick-send media-preview-settings">
-          <details className="simulator-fold">
-            <summary>Attachment preview access</summary>
-            <label>
-              Attachment access token
-              <input
-                type="password"
-                autoComplete="off"
-                value={mediaToken}
-                onChange={(event) => setMediaToken(event.target.value)}
-              />
-            </label>
-            <p className="muted">
-              Load previews on demand. One attachment is loaded at a time;
-              credentials stay out of URLs.
-            </p>
-          </details>
-          {previewMessage && (
-            <Button onClick={() => setPreviewMessage(null)}>
-              Close attachment preview
-            </Button>
-          )}
-        </section>
-      )}
       <details className="panel simulator-settings simulator-fold">
         <summary>Manage simulated users</summary>
         <SessionManager state={state} connected={connected} />
@@ -94,7 +81,7 @@ export function Simulator({
         <aside className="panel session-rail">
           <h2>Simulated users</h2>
           <p className="muted">Choose a user, or see them side by side.</p>
-          {sessions.length > SEARCH_THRESHOLD && (
+          {searchable && (
             <label className="session-search">
               <span className="sr-only">Search simulated users</span>
               <input
@@ -137,6 +124,38 @@ export function Simulator({
             Toggle users online or offline. Delivery waits while a simulated
             user is offline.
           </p>
+          {/* Preview access sits with the users it serves, not above the list. */}
+          {state?.data.messages.some((message) => message.media) && (
+            <div className="media-preview-settings">
+              <details className="simulator-fold">
+                <summary ref={previewAccess}>Attachment preview access</summary>
+                <label>
+                  Attachment access token
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    value={mediaToken}
+                    onChange={(event) => setMediaToken(event.target.value)}
+                  />
+                </label>
+                <p className="muted">
+                  Load previews on demand. One attachment is loaded at a time;
+                  credentials stay out of URLs.
+                </p>
+              </details>
+              {previewMessage && (
+                <Button
+                  onClick={() => {
+                    setPreviewMessage(null);
+                    // The button unmounts itself; keep keyboard focus nearby.
+                    previewAccess.current?.focus();
+                  }}
+                >
+                  Close attachment preview
+                </Button>
+              )}
+            </div>
+          )}
         </aside>
         <div className={`phones${activeSelected ? " is-focused" : ""}`}>
           {state &&
