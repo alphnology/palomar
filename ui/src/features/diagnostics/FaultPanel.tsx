@@ -47,7 +47,7 @@ export function FaultPanel({
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          void action("/_emulator/faults", "POST", {
+          void action("/_palomar/faults", "POST", {
             ...(recipient.trim() ? { recipient: recipient.trim() } : {}),
             ...(owner ? { waba_id: owner } : {}),
             message_type: kind,
@@ -139,7 +139,7 @@ export function FaultPanel({
         <h3>{owner ? "Rules for this WABA" : "Instance-wide rules"}</h3>
         <Button
           disabled={disabled || !state?.data.faults.length}
-          onClick={() => void action(`/_emulator/faults${query}`, "DELETE")}
+          onClick={() => void action(`/_palomar/faults${query}`, "DELETE")}
         >
           Clear fault rules
         </Button>
@@ -159,7 +159,7 @@ export function FaultPanel({
               aria-label={`Remove rule ${rule.id}`}
               onClick={() =>
                 void action(
-                  `/_emulator/faults/${encodeURIComponent(rule.id)}${query}`,
+                  `/_palomar/faults/${encodeURIComponent(rule.id)}${query}`,
                   "DELETE",
                 )
               }

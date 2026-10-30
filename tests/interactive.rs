@@ -52,7 +52,7 @@ async fn call(
 }
 
 const SEND: &str = "/v26.0/1000000000000201/messages";
-const INBOUND: &str = "/_emulator/sessions/15551230001/messages";
+const INBOUND: &str = "/_palomar/sessions/15551230001/messages";
 fn button() -> Value {
     json!({"type":"button","body":{"text":"Choose"},"header":{"type":"text","text":"Header"},"footer":{"text":"Footer"},"action":{"buttons":[{"type":"reply","reply":{"id":"yes","title":"Yes"}},{"type":"reply","reply":{"id":"no","title":"No"}}]}})
 }
@@ -99,7 +99,7 @@ async fn button_and_list_choices_round_trip_with_context_and_exact_payloads() {
         assert_eq!(status, StatusCode::OK, "{received}");
         assert_eq!(received["data"]["reply_to"], id);
         assert_eq!(received["data"]["rich"]["type"], "reply");
-        let hooks = call(&app, Method::GET, "/_emulator/webhooks", None).await.1;
+        let hooks = call(&app, Method::GET, "/_palomar/webhooks", None).await.1;
         let body: Value = serde_json::from_str(
             hooks["data"].as_array().unwrap().last().unwrap()["body"]
                 .as_str()
@@ -143,7 +143,7 @@ async fn replies_reject_missing_undelivered_cross_conversation_and_forged_choice
         call(
             &app,
             Method::POST,
-            "/_emulator/sessions/15551230002/messages",
+            "/_palomar/sessions/15551230002/messages",
             Some(valid.clone())
         )
         .await
@@ -170,7 +170,7 @@ async fn malformed_actions_and_bounds_fail_before_acceptance_or_rule_consumption
         assert_eq!(send(&app, interactive).await.0, StatusCode::BAD_REQUEST);
     }
     assert_eq!(
-        call(&app, Method::GET, "/_emulator/conversations", None)
+        call(&app, Method::GET, "/_palomar/conversations", None)
             .await
             .1["data"],
         json!([])
@@ -178,7 +178,7 @@ async fn malformed_actions_and_bounds_fail_before_acceptance_or_rule_consumption
     call(
         &app,
         Method::POST,
-        "/_emulator/faults",
+        "/_palomar/faults",
         Some(json!({"message_type":"interactive","mode":"sync","code":131_049})),
     )
     .await;
@@ -191,7 +191,7 @@ async fn interactive_messages_obey_freeform_window_and_offline_delivery() {
     send(&app, button()).await;
     tick().await;
     assert_eq!(
-        call(&app, Method::GET, "/_emulator/conversations", None)
+        call(&app, Method::GET, "/_palomar/conversations", None)
             .await
             .1["data"][0]["error"]["code"],
         131_047
@@ -206,7 +206,7 @@ async fn interactive_messages_obey_freeform_window_and_offline_delivery() {
     call(
         &app,
         Method::PATCH,
-        "/_emulator/sessions/15551230001",
+        "/_palomar/sessions/15551230001",
         Some(json!({"online":false})),
     )
     .await;
@@ -214,7 +214,7 @@ async fn interactive_messages_obey_freeform_window_and_offline_delivery() {
     tick().await;
     tick().await;
     assert_eq!(
-        call(&app, Method::GET, "/_emulator/conversations", None)
+        call(&app, Method::GET, "/_palomar/conversations", None)
             .await
             .1["data"][2]["status"],
         "sent"
@@ -222,12 +222,12 @@ async fn interactive_messages_obey_freeform_window_and_offline_delivery() {
     call(
         &app,
         Method::PATCH,
-        "/_emulator/sessions/15551230001",
+        "/_palomar/sessions/15551230001",
         Some(json!({"online":true})),
     )
     .await;
     assert_eq!(
-        call(&app, Method::GET, "/_emulator/conversations", None)
+        call(&app, Method::GET, "/_palomar/conversations", None)
             .await
             .1["data"][2]["status"],
         "delivered"

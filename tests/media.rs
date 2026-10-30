@@ -144,10 +144,10 @@ async fn binary_round_trip_metadata_delete_and_reset() {
             .to_bytes()
             .is_empty()
     );
-    let state = json(send(&app, resource(Method::GET, "/_emulator/state", false)).await).await;
+    let state = json(send(&app, resource(Method::GET, "/_palomar/state", false)).await).await;
     assert_eq!(state["data"]["media"][&id]["filename"], "sample.txt");
     assert!(!state.to_string().contains("secret-content"));
-    let list = json(send(&app, resource(Method::GET, "/_emulator/media", false)).await).await;
+    let list = json(send(&app, resource(Method::GET, "/_palomar/media", false)).await).await;
     assert_eq!(list["data"].as_array().unwrap().len(), 1);
     assert_eq!(
         send(
@@ -181,7 +181,7 @@ async fn binary_round_trip_metadata_delete_and_reset() {
         .unwrap()
         .to_owned();
     let url2 = path(&app, &id2).await;
-    send(&app, resource(Method::POST, "/_emulator/reset", false)).await;
+    send(&app, resource(Method::POST, "/_palomar/reset", false)).await;
     assert_eq!(
         send(&app, resource(Method::GET, &url2, true))
             .await
@@ -317,7 +317,7 @@ async fn upload_validation_and_storage_budget_are_atomic() {
         send(&app, upload(b"1234567", "text/plain")).await.status(),
         StatusCode::OK
     );
-    send(&app, resource(Method::POST, "/_emulator/reset", false)).await;
+    send(&app, resource(Method::POST, "/_palomar/reset", false)).await;
     assert_eq!(
         send(&app, upload(b"1234567890123456", "text/plain"))
             .await
@@ -410,7 +410,7 @@ async fn oversized_uploads_fail_before_storage() {
         send(&app, upload(&png, "image/png")).await.status(),
         StatusCode::PAYLOAD_TOO_LARGE
     );
-    let state = json(send(&app, resource(Method::GET, "/_emulator/media", false)).await).await;
+    let state = json(send(&app, resource(Method::GET, "/_palomar/media", false)).await).await;
     assert_eq!(state["data"], serde_json::json!([]));
 }
 
@@ -433,7 +433,7 @@ async fn reset_cancels_pending_uploads_and_releases_capacity() {
     let other = app.clone();
     let pending = tokio::spawn(async move { send(&other, request).await });
     observed.await.unwrap();
-    send(&app, resource(Method::POST, "/_emulator/reset", false)).await;
+    send(&app, resource(Method::POST, "/_palomar/reset", false)).await;
     assert_eq!(pending.await.unwrap().status(), StatusCode::CONFLICT);
     assert_eq!(
         send(&app, upload(b"hello", "text/plain")).await.status(),
@@ -467,7 +467,7 @@ async fn limits_concurrent_uploads_without_reading_the_third_body() {
         send(&app, upload(b"hello", "text/plain")).await.status(),
         StatusCode::TOO_MANY_REQUESTS
     );
-    send(&app, resource(Method::POST, "/_emulator/reset", false)).await;
+    send(&app, resource(Method::POST, "/_palomar/reset", false)).await;
     for upload in pending {
         assert_eq!(upload.await.unwrap().status(), StatusCode::CONFLICT);
     }
@@ -490,7 +490,7 @@ async fn limits_file_count_and_supports_graph_fields() {
         send(&app, upload(b"x", "text/plain")).await.status(),
         StatusCode::TOO_MANY_REQUESTS
     );
-    let list = json(send(&app, resource(Method::GET, "/_emulator/media", false)).await).await;
+    let list = json(send(&app, resource(Method::GET, "/_palomar/media", false)).await).await;
     let id = list["data"][0]["id"].as_str().unwrap();
     let selected = json(
         send(
@@ -548,7 +548,7 @@ async fn live_event(stream: &mut Body) -> Value {
 #[tokio::test]
 async fn media_events_publish_metadata_before_request_completion_without_file_bytes() {
     let app = app(&[]);
-    let mut stream = send(&app, resource(Method::GET, "/_emulator/events", false))
+    let mut stream = send(&app, resource(Method::GET, "/_palomar/events", false))
         .await
         .into_body();
     assert_eq!(live_event(&mut stream).await["type"], "snapshot");

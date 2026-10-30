@@ -24,7 +24,7 @@ export function BusinessesPanel({
         onSubmit={(event) => {
           event.preventDefault();
           void action(async () => {
-            await controlRequest("/_emulator/businesses", "POST", { name });
+            await controlRequest("/_palomar/businesses", "POST", { name });
             setName("");
           }, "Business created.");
         }}
@@ -82,7 +82,7 @@ function ManageBusiness({
           event.preventDefault();
           void action(
             () =>
-              controlRequest(`/_emulator/businesses/${business.id}`, "PATCH", {
+              controlRequest(`/_palomar/businesses/${business.id}`, "PATCH", {
                 name,
               }),
             "Business renamed.",
@@ -114,7 +114,7 @@ function ManageBusiness({
         remove={() =>
           action(
             () =>
-              controlRequest(`/_emulator/businesses/${business.id}`, "DELETE"),
+              controlRequest(`/_palomar/businesses/${business.id}`, "DELETE"),
             "Empty business deleted.",
           )
         }

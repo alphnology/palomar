@@ -76,7 +76,7 @@ async fn send(app: &Router, body: Value) -> (StatusCode, Value) {
     call(app, Method::POST, &format!("{PHONE}/messages"), Some(body)).await
 }
 async fn messages(app: &Router) -> Value {
-    call(app, Method::GET, "/_emulator/conversations", None)
+    call(app, Method::GET, "/_palomar/conversations", None)
         .await
         .1["data"]
         .clone()
@@ -137,11 +137,11 @@ async fn sends_all_uploaded_media_families_with_frozen_metadata_and_normal_statu
     call(
         &app,
         Method::POST,
-        "/_emulator/sessions/15551230001/read",
+        "/_palomar/sessions/15551230001/read",
         Some(json!({})),
     )
     .await;
-    let hooks = call(&app, Method::GET, "/_emulator/webhooks", None).await.1["data"].clone();
+    let hooks = call(&app, Method::GET, "/_palomar/webhooks", None).await.1["data"].clone();
     assert_eq!(hooks.as_array().unwrap().len(), 15);
     for hook in hooks.as_array().unwrap() {
         let body: Value = serde_json::from_str(hook["body"].as_str().unwrap()).unwrap();
@@ -189,7 +189,7 @@ async fn missing_deleted_wrong_kind_and_malformed_references_fail_without_side_e
     );
     assert_eq!(messages(&app).await, json!([]));
     assert_eq!(
-        call(&app, Method::GET, "/_emulator/sessions", None).await.1["data"]
+        call(&app, Method::GET, "/_palomar/sessions", None).await.1["data"]
             .as_array()
             .unwrap()
             .len(),
@@ -225,7 +225,7 @@ async fn deleted_media_does_not_change_accepted_messages_or_offline_delivery() {
     call(
         &app,
         Method::PATCH,
-        "/_emulator/sessions/15551230001",
+        "/_palomar/sessions/15551230001",
         Some(json!({"online":false})),
     )
     .await;
@@ -240,7 +240,7 @@ async fn deleted_media_does_not_change_accepted_messages_or_offline_delivery() {
     call(
         &app,
         Method::PATCH,
-        "/_emulator/sessions/15551230001",
+        "/_palomar/sessions/15551230001",
         Some(json!({"online":true})),
     )
     .await;
@@ -252,7 +252,7 @@ async fn deleted_media_does_not_change_accepted_messages_or_offline_delivery() {
         send(&app, payload("document", &id)).await.0,
         StatusCode::BAD_REQUEST
     );
-    let snapshot = call(&app, Method::GET, "/_emulator/state", None).await.1;
+    let snapshot = call(&app, Method::GET, "/_palomar/state", None).await.1;
     assert!(!snapshot.to_string().contains("private body"));
     assert_eq!(snapshot["data"]["media"], json!({}));
 }
@@ -267,7 +267,7 @@ async fn freeform_window_applies_and_media_sends_do_not_open_a_window() {
     call(
         &app,
         Method::POST,
-        "/_emulator/sessions/15551230001/messages",
+        "/_palomar/sessions/15551230001/messages",
         Some(json!({"text":{"body":"Open the window"}})),
     )
     .await;
@@ -286,7 +286,7 @@ async fn faults_match_exact_media_kind_and_invalid_references_do_not_consume_rul
         call(
             &app,
             Method::POST,
-            "/_emulator/faults",
+            "/_palomar/faults",
             Some(json!({"message_type":kind,"mode":mode,"code":code,"count":1})),
         )
         .await;
@@ -304,7 +304,7 @@ async fn faults_match_exact_media_kind_and_invalid_references_do_not_consume_rul
     );
     tick(100).await;
     assert_eq!(messages(&app).await[0]["error"]["code"], 131_026);
-    let rules = call(&app, Method::GET, "/_emulator/faults", None).await.1;
+    let rules = call(&app, Method::GET, "/_palomar/faults", None).await.1;
     assert!(
         rules["data"]
             .as_array()
@@ -354,7 +354,7 @@ async fn reset_and_shutdown_cancel_media_delivery_and_clear_blob_references() {
     let (app, state) = application(&[]);
     let id = upload(&app, "text/plain", b"Document").await;
     let old = send(&app, payload("document", &id)).await.1["messages"][0]["id"].clone();
-    call(&app, Method::POST, "/_emulator/reset", None).await;
+    call(&app, Method::POST, "/_palomar/reset", None).await;
     tokio::task::yield_now().await;
     tick(1000).await;
     assert_eq!(messages(&app).await, json!([]));
@@ -378,7 +378,7 @@ async fn form_encoded_documents_support_reply_context_and_callback_data() {
     let inbound = call(
         &app,
         Method::POST,
-        "/_emulator/sessions/15551230001/messages",
+        "/_palomar/sessions/15551230001/messages",
         Some(json!({"text":{"body":"Send the document"}})),
     )
     .await
@@ -445,7 +445,7 @@ async fn live_message_events_carry_metadata_and_captions_without_file_bytes() {
         .oneshot(
             Request::builder()
                 .header("host", "localhost:4590")
-                .uri("/_emulator/events")
+                .uri("/_palomar/events")
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -488,13 +488,13 @@ async fn inbound_media_emits_downloadable_cloud_payload_and_opens_service_window
         let (status, message) = call(
             &app,
             Method::POST,
-            "/_emulator/sessions/15551230001/messages",
+            "/_palomar/sessions/15551230001/messages",
             Some(input),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{message}");
         assert_eq!(message["data"]["direction"], "inbound");
-        let hooks = call(&app, Method::GET, "/_emulator/webhooks", None).await.1;
+        let hooks = call(&app, Method::GET, "/_palomar/webhooks", None).await.1;
         let hook = hooks["data"].as_array().unwrap().last().unwrap();
         let body: Value = serde_json::from_str(hook["body"].as_str().unwrap()).unwrap();
         let inbound = &body["entry"][0]["changes"][0]["value"]["messages"][0];
@@ -525,7 +525,7 @@ async fn inbound_media_emits_downloadable_cloud_payload_and_opens_service_window
 async fn invalid_offline_and_blocked_inbound_media_have_expected_side_effects() {
     let (app, _) = application(&[]);
     let id = upload(&app, "text/plain", b"document").await;
-    let path = "/_emulator/sessions/15551230001/messages";
+    let path = "/_palomar/sessions/15551230001/messages";
     for input in [
         payload("image", &id),
         payload("document", "missing"),
@@ -540,7 +540,7 @@ async fn invalid_offline_and_blocked_inbound_media_have_expected_side_effects() 
     call(
         &app,
         Method::PATCH,
-        "/_emulator/sessions/15551230001",
+        "/_palomar/sessions/15551230001",
         Some(json!({"online":false})),
     )
     .await;
@@ -554,7 +554,7 @@ async fn invalid_offline_and_blocked_inbound_media_have_expected_side_effects() 
     call(
         &app,
         Method::PATCH,
-        "/_emulator/sessions/15551230001",
+        "/_palomar/sessions/15551230001",
         Some(json!({"online":true})),
     )
     .await;
@@ -573,7 +573,7 @@ async fn invalid_offline_and_blocked_inbound_media_have_expected_side_effects() 
     );
     assert_eq!(messages(&app).await.as_array().unwrap().len(), 1);
     assert_eq!(
-        call(&app, Method::GET, "/_emulator/webhooks", None).await.1["data"],
+        call(&app, Method::GET, "/_palomar/webhooks", None).await.1["data"],
         json!([])
     );
 }

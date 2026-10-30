@@ -50,7 +50,7 @@ async fn event(body: &mut Body) -> Value {
 #[tokio::test(start_paused = true)]
 async fn connection_snapshot_is_followed_by_ordered_reset_and_request_events() {
     let (app, _) = application();
-    let response = get(&app, "/_emulator/events").await;
+    let response = get(&app, "/_palomar/events").await;
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.headers()["content-type"], "text/event-stream");
     assert_eq!(response.headers()["cache-control"], "no-cache");
@@ -67,7 +67,7 @@ async fn connection_snapshot_is_followed_by_ordered_reset_and_request_events() {
     let reset = app
         .clone()
         .oneshot(
-            Request::post("/_emulator/reset")
+            Request::post("/_palomar/reset")
                 .header("host", "localhost:4590")
                 .body(Body::empty())
                 .unwrap(),
@@ -87,11 +87,11 @@ async fn connection_snapshot_is_followed_by_ordered_reset_and_request_events() {
 #[tokio::test(start_paused = true)]
 async fn slow_consumers_receive_fresh_snapshots_then_resume_without_stale_events() {
     let (app, _) = application();
-    let mut stream = get(&app, "/_emulator/events").await.into_body();
+    let mut stream = get(&app, "/_palomar/events").await.into_body();
     event(&mut stream).await;
     event(&mut stream).await;
     for _ in 0..200 {
-        get(&app, "/_emulator/health").await;
+        get(&app, "/_palomar/health").await;
     }
     let recovered = event(&mut stream).await;
     assert_eq!(recovered["type"], "snapshot");
@@ -103,7 +103,7 @@ async fn slow_consumers_receive_fresh_snapshots_then_resume_without_stale_events
             .len(),
         201
     );
-    get(&app, "/_emulator/health").await;
+    get(&app, "/_palomar/health").await;
     let next = event(&mut stream).await;
     assert_eq!(next["type"], "request_recorded");
     assert_eq!(
@@ -115,15 +115,15 @@ async fn slow_consumers_receive_fresh_snapshots_then_resume_without_stale_events
 #[tokio::test(start_paused = true)]
 async fn reconnect_receives_current_state_instead_of_replaying_an_old_event_id() {
     let (app, _) = application();
-    let mut first = get(&app, "/_emulator/events").await.into_body();
+    let mut first = get(&app, "/_palomar/events").await.into_body();
     let before = event(&mut first).await;
     drop(first);
-    get(&app, "/_emulator/health").await;
+    get(&app, "/_palomar/health").await;
     let response = app
         .oneshot(
             Request::builder()
                 .header("host", "localhost:4590")
-                .uri("/_emulator/events")
+                .uri("/_palomar/events")
                 .header("last-event-id", "0")
                 .body(Body::empty())
                 .unwrap(),
@@ -145,23 +145,20 @@ async fn connection_budget_is_released_when_a_client_disconnects() {
     let (app, _) = application();
     let mut connections = Vec::new();
     for _ in 0..32 {
-        let response = get(&app, "/_emulator/events").await;
+        let response = get(&app, "/_palomar/events").await;
         assert_eq!(response.status(), StatusCode::OK);
         connections.push(response);
     }
     assert_eq!(
-        get(&app, "/_emulator/events").await.status(),
+        get(&app, "/_palomar/events").await.status(),
         StatusCode::SERVICE_UNAVAILABLE
     );
     connections.pop();
-    assert_eq!(
-        get(&app, "/_emulator/events").await.status(),
-        StatusCode::OK
-    );
+    assert_eq!(get(&app, "/_palomar/events").await.status(), StatusCode::OK);
     // Limits belong to this emulator, not the process.
     let (other, _) = application();
     assert_eq!(
-        get(&other, "/_emulator/events").await.status(),
+        get(&other, "/_palomar/events").await.status(),
         StatusCode::OK
     );
 }
@@ -169,12 +166,12 @@ async fn connection_budget_is_released_when_a_client_disconnects() {
 #[tokio::test(start_paused = true)]
 async fn shutdown_closes_streams_and_refuses_new_connections() {
     let (app, state) = application();
-    let mut stream = get(&app, "/_emulator/events").await.into_body();
+    let mut stream = get(&app, "/_palomar/events").await.into_body();
     event(&mut stream).await;
     state.shutdown();
     assert!(stream.frame().await.is_none());
     assert_eq!(
-        get(&app, "/_emulator/events").await.status(),
+        get(&app, "/_palomar/events").await.status(),
         StatusCode::SERVICE_UNAVAILABLE
     );
 }
@@ -182,7 +179,7 @@ async fn shutdown_closes_streams_and_refuses_new_connections() {
 #[tokio::test(start_paused = true)]
 async fn stream_payloads_do_not_include_credentials_or_submitted_urls() {
     let (app, _) = application();
-    let mut stream = get(&app, "/_emulator/events").await.into_body();
+    let mut stream = get(&app, "/_palomar/events").await.into_body();
     event(&mut stream).await;
     event(&mut stream).await;
     get(&app, "/v26.0/secret-path?access_token=private-token").await;
@@ -195,12 +192,12 @@ async fn stream_payloads_do_not_include_credentials_or_submitted_urls() {
 #[tokio::test(start_paused = true)]
 async fn user_messages_publish_message_and_signed_webhook_events_in_commit_order() {
     let (app, _) = application();
-    let mut stream = get(&app, "/_emulator/events").await.into_body();
+    let mut stream = get(&app, "/_palomar/events").await.into_body();
     event(&mut stream).await;
     event(&mut stream).await;
     let response = app
         .oneshot(
-            Request::post("/_emulator/sessions/15551230001/messages")
+            Request::post("/_palomar/sessions/15551230001/messages")
                 .header("host", "localhost:4590")
                 .header("content-type", "application/json")
                 .body(Body::from(
@@ -231,13 +228,13 @@ async fn user_messages_publish_message_and_signed_webhook_events_in_commit_order
 #[tokio::test(start_paused = true)]
 async fn business_events_precede_request_completion_and_restore_in_snapshots() {
     let (app, _) = application();
-    let mut stream = get(&app, "/_emulator/events").await.into_body();
+    let mut stream = get(&app, "/_palomar/events").await.into_body();
     event(&mut stream).await;
     event(&mut stream).await;
     let created = app
         .clone()
         .oneshot(
-            Request::post("/_emulator/businesses")
+            Request::post("/_palomar/businesses")
                 .header("host", "localhost:4590")
                 .header("content-type", "application/json")
                 .body(Body::from(r#"{"name":"Second"}"#))
@@ -251,7 +248,7 @@ async fn business_events_precede_request_completion_and_restore_in_snapshots() {
     assert_eq!(changed["data"]["name"], "Second");
     let id = changed["data"]["id"].as_str().unwrap();
     assert_eq!(event(&mut stream).await["type"], "request_recorded");
-    let mut fresh = get(&app, "/_emulator/events").await.into_body();
+    let mut fresh = get(&app, "/_palomar/events").await.into_body();
     assert_eq!(
         event(&mut fresh).await["data"]["state"]["data"]["businesses"][id]["name"],
         "Second"
@@ -261,7 +258,7 @@ async fn business_events_precede_request_completion_and_restore_in_snapshots() {
     let removed = app
         .clone()
         .oneshot(
-            Request::delete(format!("/_emulator/businesses/{id}"))
+            Request::delete(format!("/_palomar/businesses/{id}"))
                 .header("host", "localhost:4590")
                 .body(Body::empty())
                 .unwrap(),

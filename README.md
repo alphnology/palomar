@@ -36,8 +36,8 @@ embed generated files at compile time; the binary does not read `ui/dist` at run
 The default address is `http://127.0.0.1:4590`. Try:
 
 ```sh
-curl http://127.0.0.1:4590/_emulator/health
-curl http://127.0.0.1:4590/_emulator/state
+curl http://127.0.0.1:4590/_palomar/health
+curl http://127.0.0.1:4590/_palomar/state
 curl -H 'Authorization: Bearer EMULATOR_TOKEN' \
   http://127.0.0.1:4590/v26.0/1000000000000201
 curl -H 'Authorization: Bearer EMULATOR_TOKEN' \
@@ -56,7 +56,7 @@ and cross-site requests without a trusted Origin are rejected before bodies or S
 Read-only top-level page navigations (GET/HEAD with `Sec-Fetch-Mode: navigate` and
 `Sec-Fetch-Dest: document`) are allowed, so links to `/portal` or a QR preview from other
 sites and local apps open normally; frames and subresources are not. `GET /` and
-`GET /_emulator/health` skip the authority check so probes can use any host name.
+`GET /_palomar/health` skip the authority check so probes can use any host name.
 CLI/SDK calls can omit browser headers. Local controls remain administrative tools;
 this request policy does not turn them into authenticated remote administration.
 
@@ -95,45 +95,45 @@ established live streams stay open until disconnect or shutdown.
 
 Emulator controls are unauthenticated local development endpoints. Binding to
 `0.0.0.0` exposes them to the network; use the default loopback address for local work.
-State is in memory and is recreated on restart. `POST /_emulator/reset` reseeds the
+State is in memory and is recreated on restart. `POST /_palomar/reset` reseeds the
 resource database, messages, media files, and captured webhooks, and cancels pending work.
 Startup configuration and request diagnostics are retained. Resource IDs are not
 reused within a process, including across resets.
 
 ## Implemented API
 
-- `GET /` and `GET /_emulator/health`: service health/version.
-- `GET /_emulator/state`: seeded resource data and auth mode, without credentials.
-- `POST /_emulator/reset`: restore seeded resources.
-- `GET /_emulator/requests`: latest 256 completed requests (method, route template,
+- `GET /` and `GET /_palomar/health`: service health/version.
+- `GET /_palomar/state`: seeded resource data and auth mode, without credentials.
+- `POST /_palomar/reset`: restore seeded resources.
+- `GET /_palomar/requests`: latest 256 completed requests (method, route template,
   status, correlation ID, and server-resolved WABA attribution when applicable). Raw URLs, headers, bodies, and tokens are omitted.
-- `GET /_emulator/events`: live Server-Sent Events (SSE) for both UIs.
+- `GET /_palomar/events`: live Server-Sent Events (SSE) for both UIs.
 - `GET /portal` and `GET /simulator`: embedded React shells (with `embed-ui`).
 - `GET /{version}/{id}`: business, app, WABA, phone, catalog, or uploaded media metadata.
-- `GET/POST /_emulator/credentials`, `DELETE /_emulator/credentials/{id}`: issue/list/revoke scoped local tokens.
-- `GET/POST /_emulator/businesses`, `PATCH/DELETE /_emulator/businesses/{id}`: local business management.
-- `GET/POST /_emulator/wabas`, `PATCH/DELETE /_emulator/wabas/{id}`: local account management.
+- `GET/POST /_palomar/credentials`, `DELETE /_palomar/credentials/{id}`: issue/list/revoke scoped local tokens.
+- `GET/POST /_palomar/businesses`, `PATCH/DELETE /_palomar/businesses/{id}`: local business management.
+- `GET/POST /_palomar/wabas`, `PATCH/DELETE /_palomar/wabas/{id}`: local account management.
 - `GET /{version}/{business}/owned_whatsapp_business_accounts`: owned WABAs.
 - `POST /{version}/{phone}/media`: upload one multipart file.
 - `DELETE /{version}/{media-id}`: delete uploaded media.
 - `GET/HEAD /_media/{id}`: authenticated download using a signed, expiring URL.
-- `GET /_emulator/media`: media metadata, without file bytes.
+- `GET /_palomar/media`: media metadata, without file bytes.
 - `GET /{version}/{waba}/phone_numbers`: list business numbers.
 - `POST /{version}/{phone}/messages`: send text, media, location, contacts, reply buttons/lists, reactions, or approved text templates; mark inbound messages read.
-- `GET/POST /_emulator/sessions`: list/create simulated users.
-- `PATCH/DELETE /_emulator/sessions/{wa_id}`: rename, change online status, or delete safely.
-- `POST /_emulator/sessions/{wa_id}/messages`: send supported inbound messages/replies.
-- `POST /_emulator/phone_numbers`: provision a local business number.
-- `GET/PUT /_emulator/settings`: inspect/update nonsecret runtime preferences.
-- `POST /_emulator/sessions/{wa_id}/read`: mark delivered business messages read.
-- `GET /_emulator/conversations`: chronological message records (each includes its
+- `GET/POST /_palomar/sessions`: list/create simulated users.
+- `PATCH/DELETE /_palomar/sessions/{wa_id}`: rename, change online status, or delete safely.
+- `POST /_palomar/sessions/{wa_id}/messages`: send supported inbound messages/replies.
+- `POST /_palomar/phone_numbers`: provision a local business number.
+- `GET/PUT /_palomar/settings`: inspect/update nonsecret runtime preferences.
+- `POST /_palomar/sessions/{wa_id}/read`: mark delivered business messages read.
+- `GET /_palomar/conversations`: chronological message records (each includes its
   user, business number, direction, status, and optional failure).
-- `GET /_emulator/webhooks`: signed captures and delivery attempt records.
-- `POST /_emulator/webhooks/{id}/redeliver`: start another delivery run.
-- `GET/PUT /_emulator/webhook`: inspect/configure verified app, WABA, or phone callbacks.
-- `POST /_emulator/webhook/verify`: re-run the verification handshake against a saved
+- `GET /_palomar/webhooks`: signed captures and delivery attempt records.
+- `POST /_palomar/webhooks/{id}/redeliver`: start another delivery run.
+- `GET/PUT /_palomar/webhook`: inspect/configure verified app, WABA, or phone callbacks.
+- `POST /_palomar/webhook/verify`: re-run the verification handshake against a saved
   callback (`scope`, `verify_token`, and `waba_id` or `phone_number_id`) without changing it.
-- `GET/POST/DELETE /_emulator/faults` and `DELETE /_emulator/faults/{id}`: manage faults.
+- `GET/POST/DELETE /_palomar/faults` and `DELETE /_palomar/faults/{id}`: manage faults.
 - `GET/POST/DELETE /{version}/{app}/subscriptions`: app webhook registration.
 - `GET/POST/DELETE /{version}/{waba}/subscribed_apps`: WABA activation and overrides.
 - `POST /{version}/{phone}` with `webhook_configuration`: verify/set a phone override.
@@ -146,8 +146,8 @@ reused within a process, including across resets.
 - `GET/DELETE /{version}/{phone}/message_qrdls/{code}`: read/delete a specific record.
 - `GET/POST/DELETE /{version}/{waba}/message_templates`: list/create/delete templates.
 - `GET/POST /{version}/{template-id}`: read/edit a template.
-- `GET /_emulator/templates`: current template records.
-- `POST /_emulator/templates/{id}/review`: manually simulate a review decision.
+- `GET /_palomar/templates`: current template records.
+- `POST /_palomar/templates/{id}/review`: manually simulate a review decision.
 
 Any numeric `vNN.N` version is accepted. Node reads support comma-separated `fields`;
 `id` is always included. Unsupported Graph operations return an explicit error.
@@ -168,10 +168,10 @@ curl -H 'Authorization: Bearer EMULATOR_TOKEN' -H 'Content-Type: application/jso
   http://127.0.0.1:4590/v26.0/1000000000000201/messages \
   -d '{"messaging_product":"whatsapp","to":"15551230001","type":"text","text":{"body":"Hello from the business"}}'
 curl -H 'Content-Type: application/json' \
-  http://127.0.0.1:4590/_emulator/sessions/15551230001/messages \
+  http://127.0.0.1:4590/_palomar/sessions/15551230001/messages \
   -d '{"type":"text","text":{"body":"Hi from Ana"}}'
-curl http://127.0.0.1:4590/_emulator/conversations
-curl http://127.0.0.1:4590/_emulator/webhooks
+curl http://127.0.0.1:4590/_palomar/conversations
+curl http://127.0.0.1:4590/_palomar/webhooks
 ```
 
 A successful Graph response means **accepted**. After the configured delays, the
@@ -222,7 +222,7 @@ The local control API performs the same verification and activates the WABA:
 
 ```sh
 curl -X PUT -H 'Content-Type: application/json' \
-  http://127.0.0.1:4590/_emulator/webhook \
+  http://127.0.0.1:4590/_palomar/webhook \
   -d '{"scope":"app","callback_url":"http://127.0.0.1:3000/webhook","verify_token":"emulator-verify-token","fields":["messages"]}'
 ```
 
@@ -326,7 +326,7 @@ The portal provides approve/reject/pause/disable actions, or use the local contr
 
 ```sh
 curl -H 'Content-Type: application/json' \
-  http://127.0.0.1:4590/_emulator/templates/TEMPLATE_ID/review \
+  http://127.0.0.1:4590/_palomar/templates/TEMPLATE_ID/review \
   -d '{"status":"APPROVED"}'
 ```
 
@@ -516,7 +516,7 @@ Storage is in memory: at most 128 files and 128 MiB total by default. Configure
 delete files or reset state to recover. At most two uploads are processed at once,
 with a 100 MiB plus 64 KiB multipart envelope and the usual 30-second request deadline.
 Reset cancels pending uploads and clears files; IDs are not reused within a process.
-Snapshots, `GET /_emulator/media`, and live events contain metadata only.
+Snapshots, `GET /_palomar/media`, and live events contain metadata only.
 
 The isolated multipart decoder accepts browser FormData and curl's one-file subset:
 CRLF framing, up to eight parts, 8 KiB headers and scalar fields, no duplicate fields,
@@ -582,7 +582,7 @@ upload limitations above, and downloads may load the full file (up to 100 MiB).
 Fail the next two text sends to Ana asynchronously:
 
 ```sh
-curl -H 'Content-Type: application/json' http://127.0.0.1:4590/_emulator/faults \
+curl -H 'Content-Type: application/json' http://127.0.0.1:4590/_palomar/faults \
   -d '{"recipient":"15551230001","message_type":"text","mode":"async","code":131049,"count":2}'
 ```
 
@@ -593,7 +593,7 @@ the selected `message_type` (`text` by default, `template`, `image`, `document`,
 optionally by recipient. Invalid input,
 inbound messages, and read actions do not consume a rule. Up to 64 rules are retained,
 with counts 1–1000 and codes 1–999999. Exhausted rules remain visible with zero remaining;
-delete a specific rule, clear them with `DELETE /_emulator/faults`, or reset state.
+delete a specific rule, clear them with `DELETE /_palomar/faults`, or reset state.
 
 Injected errors carry Meta's documented description for the code as
 `error_data.details` (for example `131026` gives "Unable to deliver message."); codes Meta
@@ -610,7 +610,7 @@ forms show the returned message or media ID.
 
 The initial transport is SSE rather than the planned WebSocket endpoint. It supports
 current server-to-browser events without additional WebSocket dependencies.
-WebSocket remains pending; `/_emulator/ws` is not implemented. The portal currently
+WebSocket remains pending; `/_palomar/ws` is not implemented. The portal currently
 uses semantic React components; adoption of the planned OpenUI system is part of M6.
 
 Every connection starts with a `snapshot` event containing resources, settings, and
@@ -629,17 +629,17 @@ reconnecting. Shutdown cancels live streams before draining HTTP connections.
 
 ## Simulator identities and multiple business numbers
 
-Create a simulated user with `POST /_emulator/sessions` and
+Create a simulated user with `POST /_palomar/sessions` and
 `{"wa_id":"+15551230003","name":"Carla","online":true}`. IDs normalize to digits;
 `online` defaults to true. Names contain 1–80 characters. Duplicate IDs are rejected,
 and the 128-user budget includes automatically created users. Use
-`PATCH /_emulator/sessions/{wa_id}` with either `{"name":"New name"}` or
+`PATCH /_palomar/sessions/{wa_id}` with either `{"name":"New name"}` or
 `{"online":false}`; update these independently. `DELETE` retains conversation history,
 clears service windows, and rejects deletion while outbound messages are accepted or
 sent. Bring an offline user online and let pending delivery finish before deletion.
 Open **Manage simulated users** in the simulator for create, rename, and delete controls.
 
-`POST /_emulator/phone_numbers` accepts a digits-only (optional `+`) number in
+`POST /_palomar/phone_numbers` accepts a digits-only (optional `+`) number in
 `display_phone_number` and a 1–100-character `verified_name`. The emulator generates
 a numeric ID, rejects duplicate numbers, and allows 32 business numbers. New numbers
 start deregistered with no PIN; register them through the existing Graph lifecycle.
@@ -658,21 +658,21 @@ and SSE remain instance-admin tooling;
 account selection does not grant tenant authorization.
 
 ```sh
-curl -X POST http://127.0.0.1:4590/_emulator/wabas \
+curl -X POST http://127.0.0.1:4590/_palomar/wabas \
   -H 'Content-Type: application/json' -d '{"name":"Store North"}'
 ```
 
-To create an additional owner, `POST /_emulator/businesses` with `{"name":"North Group"}`,
+To create an additional owner, `POST /_palomar/businesses` with `{"name":"North Group"}`,
 then pass its `data.id` as `business_id` in WABA creation. Business names use the same
-1–100-character validation as WABAs. Rename with `PATCH /_emulator/businesses/{id}`
+1–100-character validation as WABAs. Rename with `PATCH /_palomar/businesses/{id}`
 and `{"name":"New name"}`. Only `name` is accepted for business creation/rename.
-`DELETE /_emulator/businesses/{id}` rejects the original business and any business
+`DELETE /_palomar/businesses/{id}` rejects the original business and any business
 with WABAs or catalogs. Ownership transfers and cascading deletes are not supported.
 Business controls appear as instance-wide requests; SSE publishes business changes.
 Checkpoint version 2 already stores multiple businesses; no new migration is needed.
 
 Pass the WABA creation response’s `data.id` as `waba_id` when creating a phone or configuring a WABA
-callback through `PUT /_emulator/webhook`. Phone overrides derive ownership from
+callback through `PUT /_palomar/webhook`. Phone overrides derive ownership from
 `phone_number_id`; an explicit mismatching `waba_id` is rejected. Omitted phone
 creation ownership targets the original seed. Each WABA has independent subscription
 activation and overrides; the app callback and subscribed fields remain shared.
@@ -680,7 +680,7 @@ Template names/languages can repeat across WABAs, and sends resolve from the sen
 phone's owner. Media, replies, reactions, and service windows remain phone-specific.
 
 Account fault rules accept `waba_id`; omission creates an instance-wide rule.
-`GET/DELETE /_emulator/faults?waba_id=ID` operates on that account's rules. A specific
+`GET/DELETE /_palomar/faults?waba_id=ID` operates on that account's rules. A specific
 rule deletion can include the same query guard. Settings and reset affect the entire
 instance. Deletion permits only an empty nondefault WABA without resources, retained
 activity, configured callbacks/subscriptions, or scoped faults; it never cascades.
@@ -714,14 +714,14 @@ configured or issued credentials. Lenient mode deliberately retains arbitrary-to
 admin access, so callers can bypass scope by using a nonreserved token.
 
 ```sh
-curl -X POST http://127.0.0.1:4590/_emulator/credentials \
+curl -X POST http://127.0.0.1:4590/_palomar/credentials \
   -H 'Content-Type: application/json' \
   -d '{"name":"SDK client","waba_id":"1000000000000101","access":"read_only"}'
 ```
 
 Creation returns `data` metadata and an `access_token` exactly once. Copy it into the
-client's Bearer header. `GET /_emulator/credentials` returns metadata only;
-`DELETE /_emulator/credentials/{id}` revokes a credential. The instance permits
+client's Bearer header. `GET /_palomar/credentials` returns metadata only;
+`DELETE /_palomar/credentials/{id}` revokes a credential. The instance permits
 64 active credentials, with validated 1–100-character names. Ownership and access
 cannot be edited; revoke and reissue instead. The UI keeps the new token only in
 memory until dismissal/navigation and guards against stale metadata responses.
@@ -742,7 +742,7 @@ and do not make the local administration surface suitable for tenant hosting.
 
 ## Structured messages and inbound attachments
 
-Graph sends and `POST /_emulator/sessions/{wa_id}/messages` now accept `location`
+Graph sends and `POST /_palomar/sessions/{wa_id}/messages` now accept `location`
 and `contacts` alongside text and uploaded-ID media. Inbound actions use the optional
 `phone_number_id` (seeded phone by default), require an online session and registered
 business number, and support reply context. Business templates and callback data are
@@ -839,7 +839,7 @@ preserve reaction history and captured bytes without replaying actions on restor
 
 ## Runtime settings and fault controls
 
-`GET /_emulator/settings` returns nonsecret runtime preferences. `PUT` applies a JSON
+`GET /_palomar/settings` returns nonsecret runtime preferences. `PUT` applies a JSON
 partial update atomically, rejecting unknown keys, wrong types, or invalid ranges:
 
 - `auth_mode`: `lenient` or `strict`.
@@ -918,7 +918,7 @@ sh scripts/container-smoke.sh palomar:local
 
 The multi-stage build embeds the UI and runs as UID/GID 65532 in a distroless image.
 Only the container listens on all interfaces; publish on loopback for local use.
-Use `/_emulator/health` for orchestrator probes; it answers on any Host. Other
+Use `/_palomar/health` for orchestrator probes; it answers on any Host. Other
 routes accept loopback names or `PALOMAR_PUBLIC_URL`, so set it when other containers
 call Palomar by service name (for example `PALOMAR_PUBLIC_URL=http://palomar:4590`). To persist container state, mount a
 directory writable by UID 65532 and pass `--persist /your-mount/state.json`.
@@ -1003,7 +1003,7 @@ binary at `target/release/palomar` with its UIs embedded.
 
 For hot reload, run `cargo run --locked` in one terminal and
 `npm run dev --prefix ui` in another. Vite serves `http://127.0.0.1:5173/portal` and
-proxies `/_emulator/*`, `/_media/*`, and versioned Graph routes to the API on port 4590. Branding and bundled fonts are copied from canonical
+proxies `/_palomar/*`, `/_media/*`, and versioned Graph routes to the API on port 4590. Branding and bundled fonts are copied from canonical
 `assets/` files before frontend builds and dev startup.
 
 Browser checks exercise the built UI against intercepted local API fixtures, without
@@ -1103,10 +1103,10 @@ capture does not guarantee delivery.
 
 Control endpoints (local instance administration):
 
-- `GET /_emulator/webhook-fields`: server-owned catalog and available scenarios.
-- `PUT /_emulator/webhook-fields`: atomically replace app-wide fields/version settings.
-- `POST /_emulator/webhook-tests/preview`: validate/preview without a callback POST.
-- `POST /_emulator/webhook-tests`: capture a signed sample and schedule delivery.
+- `GET /_palomar/webhook-fields`: server-owned catalog and available scenarios.
+- `PUT /_palomar/webhook-fields`: atomically replace app-wide fields/version settings.
+- `POST /_palomar/webhook-tests/preview`: validate/preview without a callback POST.
+- `POST /_palomar/webhook-tests`: capture a signed sample and schedule delivery.
 
 Example field settings:
 

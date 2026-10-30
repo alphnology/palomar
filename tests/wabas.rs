@@ -86,7 +86,7 @@ async fn create(app: &Router, name: &str) -> String {
     let result = call(
         app,
         Method::POST,
-        "/_emulator/wabas",
+        "/_palomar/wabas",
         Some(json!({"name":name})),
     )
     .await;
@@ -94,7 +94,7 @@ async fn create(app: &Router, name: &str) -> String {
     result.1["data"]["id"].as_str().unwrap().into()
 }
 async fn phone(app: &Router, waba: &str) -> String {
-    let result=call(app,Method::POST,"/_emulator/phone_numbers",Some(json!({"waba_id":waba,"display_phone_number":"15550100002","verified_name":"Account B"}))).await;
+    let result=call(app,Method::POST,"/_palomar/phone_numbers",Some(json!({"waba_id":waba,"display_phone_number":"15550100002","verified_name":"Account B"}))).await;
     assert_eq!(result.0, StatusCode::OK, "{result:?}");
     let id = result.1["data"]["id"].as_str().unwrap().to_owned();
     assert_eq!(
@@ -134,7 +134,7 @@ async fn template(app: &Router, waba: &str, body: &str) -> String {
         call(
             app,
             Method::POST,
-            &format!("/_emulator/templates/{id}/review"),
+            &format!("/_palomar/templates/{id}/review"),
             Some(json!({"status":"APPROVED"}))
         )
         .await
@@ -176,7 +176,7 @@ async fn accounts_keep_seed_compatibility_validate_owners_and_do_not_cascade_del
         json!({"name":"Wrong","id":A}),
     ] {
         assert_eq!(
-            call(&app, Method::POST, "/_emulator/wabas", Some(body))
+            call(&app, Method::POST, "/_palomar/wabas", Some(body))
                 .await
                 .0,
             StatusCode::BAD_REQUEST
@@ -205,7 +205,7 @@ async fn accounts_keep_seed_compatibility_validate_owners_and_do_not_cascade_del
         PHONE_A
     );
     assert_eq!(
-        call(&app, Method::DELETE, &format!("/_emulator/wabas/{b}"), None)
+        call(&app, Method::DELETE, &format!("/_palomar/wabas/{b}"), None)
             .await
             .0,
         StatusCode::BAD_REQUEST
@@ -214,7 +214,7 @@ async fn accounts_keep_seed_compatibility_validate_owners_and_do_not_cascade_del
         call(
             &app,
             Method::PATCH,
-            &format!("/_emulator/wabas/{b}"),
+            &format!("/_palomar/wabas/{b}"),
             Some(json!({"name":"Renamed"}))
         )
         .await
@@ -225,7 +225,7 @@ async fn accounts_keep_seed_compatibility_validate_owners_and_do_not_cascade_del
         call(
             &app,
             Method::PATCH,
-            &format!("/_emulator/wabas/{b}"),
+            &format!("/_palomar/wabas/{b}"),
             Some(json!({"name":"Moved","business_id":"other"}))
         )
         .await
@@ -268,7 +268,7 @@ async fn templates_with_identical_names_are_resolved_listed_and_deleted_within_t
         assert_eq!(send(&app, phone, input).await.0, StatusCode::OK);
         tick().await;
         tick().await;
-        let state = call(&app, Method::GET, "/_emulator/state", None).await.1;
+        let state = call(&app, Method::GET, "/_palomar/state", None).await.1;
         let message = state["data"]["messages"]
             .as_array()
             .unwrap()
@@ -278,7 +278,7 @@ async fn templates_with_identical_names_are_resolved_listed_and_deleted_within_t
         assert_eq!(message["template"]["id"], id);
         assert_eq!(message["waba_id"], if phone == PHONE_A { A } else { &b });
     }
-    let capture = call(&app, Method::GET, "/_emulator/webhooks", None).await.1;
+    let capture = call(&app, Method::GET, "/_palomar/webhooks", None).await.1;
     let body: Value = serde_json::from_str(
         capture["data"].as_array().unwrap().last().unwrap()["body"]
             .as_str()
@@ -306,15 +306,15 @@ async fn callback_routing_activation_and_template_capture_owners_are_independent
         ("app", A, "https://app.test/cb"),
         ("waba", b.as_str(), "https://b.test/cb"),
     ] {
-        assert_eq!(call(&app,Method::PUT,"/_emulator/webhook",Some(json!({"scope":scope,"waba_id":waba,"callback_url":url,"verify_token":"fixture","fields":["messages","message_template_status_update"]}))).await.0,StatusCode::OK);
+        assert_eq!(call(&app,Method::PUT,"/_palomar/webhook",Some(json!({"scope":scope,"waba_id":waba,"callback_url":url,"verify_token":"fixture","fields":["messages","message_template_status_update"]}))).await.0,StatusCode::OK);
     }
-    assert_eq!(call(&app,Method::PUT,"/_emulator/webhook",Some(json!({"scope":"phone","waba_id":b,"phone_number_id":phone_b,"callback_url":"https://phone-b.test/cb","verify_token":"fixture","fields":["messages","message_template_status_update"]}))).await.0,StatusCode::OK);
+    assert_eq!(call(&app,Method::PUT,"/_palomar/webhook",Some(json!({"scope":"phone","waba_id":b,"phone_number_id":phone_b,"callback_url":"https://phone-b.test/cb","verify_token":"fixture","fields":["messages","message_template_status_update"]}))).await.0,StatusCode::OK);
     for phone in [PHONE_A, phone_b.as_str()] {
         assert_eq!(
             call(
                 &app,
                 Method::POST,
-                "/_emulator/sessions/15551230001/messages",
+                "/_palomar/sessions/15551230001/messages",
                 Some(json!({"phone_number_id":phone,"text":{"body":"Incoming"}}))
             )
             .await
@@ -359,7 +359,7 @@ async fn callback_routing_activation_and_template_capture_owners_are_independent
     call(
         &app,
         Method::POST,
-        "/_emulator/sessions/15551230001/messages",
+        "/_palomar/sessions/15551230001/messages",
         Some(json!({"phone_number_id":phone_b,"text":{"body":"Not subscribed"}})),
     )
     .await;
@@ -375,7 +375,7 @@ async fn scoped_faults_and_request_attribution_do_not_leak_to_another_waba() {
     let rule = call(
         &app,
         Method::POST,
-        "/_emulator/faults",
+        "/_palomar/faults",
         Some(json!({"waba_id":A,"code":131_049,"message_type":"text","mode":"sync"})),
     )
     .await
@@ -394,14 +394,14 @@ async fn scoped_faults_and_request_attribution_do_not_leak_to_another_waba() {
         call(
             &app,
             Method::DELETE,
-            &format!("/_emulator/faults/{rule}?waba_id={b}"),
+            &format!("/_palomar/faults/{rule}?waba_id={b}"),
             None
         )
         .await
         .0,
         StatusCode::BAD_REQUEST
     );
-    let logs = call(&app, Method::GET, "/_emulator/requests", None).await.1;
+    let logs = call(&app, Method::GET, "/_palomar/requests", None).await.1;
     assert!(
         logs["data"]
             .as_array()
@@ -413,7 +413,7 @@ async fn scoped_faults_and_request_attribution_do_not_leak_to_another_waba() {
         call(
             &app,
             Method::DELETE,
-            &format!("/_emulator/faults?waba_id={b}"),
+            &format!("/_palomar/faults?waba_id={b}"),
             None
         )
         .await
@@ -421,7 +421,7 @@ async fn scoped_faults_and_request_attribution_do_not_leak_to_another_waba() {
         0
     );
     assert_eq!(
-        call(&app, Method::GET, "/_emulator/faults", None).await.1["data"]
+        call(&app, Method::GET, "/_palomar/faults", None).await.1["data"]
             .as_array()
             .unwrap()
             .len(),
@@ -437,7 +437,7 @@ async fn only_empty_nondefault_accounts_can_be_deleted() {
         call(
             &app,
             Method::DELETE,
-            &format!("/_emulator/wabas/{empty}"),
+            &format!("/_palomar/wabas/{empty}"),
             None
         )
         .await
@@ -445,7 +445,7 @@ async fn only_empty_nondefault_accounts_can_be_deleted() {
         StatusCode::OK
     );
     assert_eq!(
-        call(&app, Method::DELETE, &format!("/_emulator/wabas/{A}"), None)
+        call(&app, Method::DELETE, &format!("/_palomar/wabas/{A}"), None)
             .await
             .0,
         StatusCode::BAD_REQUEST
@@ -460,7 +460,7 @@ async fn cross_waba_replies_and_media_are_rejected_before_accepted_messages_chan
     let inbound = call(
         &app,
         Method::POST,
-        "/_emulator/sessions/15551230001/messages",
+        "/_palomar/sessions/15551230001/messages",
         Some(json!({"phone_number_id":phone_b,"text":{"body":"Beta message"}})),
     )
     .await
@@ -496,7 +496,7 @@ async fn cross_waba_replies_and_media_are_rejected_before_accepted_messages_chan
         send(&app, PHONE_A, payload).await.0,
         StatusCode::BAD_REQUEST
     );
-    let history = call(&app, Method::GET, "/_emulator/conversations", None)
+    let history = call(&app, Method::GET, "/_palomar/conversations", None)
         .await
         .1;
     assert_eq!(history["data"].as_array().unwrap().len(), 2);
@@ -506,7 +506,7 @@ async fn cross_waba_replies_and_media_are_rejected_before_accepted_messages_chan
         call(
             &app,
             Method::PUT,
-            "/_emulator/webhook",
+            "/_palomar/webhook",
             Some(mismatch.clone())
         )
         .await
@@ -515,7 +515,7 @@ async fn cross_waba_replies_and_media_are_rejected_before_accepted_messages_chan
     );
     mismatch["waba_id"] = json!(b);
     assert_eq!(
-        call(&app, Method::PUT, "/_emulator/webhook", Some(mismatch))
+        call(&app, Method::PUT, "/_palomar/webhook", Some(mismatch))
             .await
             .0,
         StatusCode::OK
@@ -526,7 +526,7 @@ async fn business(app: &Router, name: &str) -> String {
     let result = call(
         app,
         Method::POST,
-        "/_emulator/businesses",
+        "/_palomar/businesses",
         Some(json!({"name":name})),
     )
     .await;
@@ -541,7 +541,7 @@ async fn business_ownership_edges_and_safe_deletion_preserve_other_owners() {
     let b = call(
         &app,
         Method::POST,
-        "/_emulator/wabas",
+        "/_palomar/wabas",
         Some(json!({"name":"Emulator Business","business_id":owner})),
     )
     .await
@@ -571,7 +571,7 @@ async fn business_ownership_edges_and_safe_deletion_preserve_other_owners() {
         call(
             &app,
             Method::DELETE,
-            &format!("/_emulator/businesses/{owner}"),
+            &format!("/_palomar/businesses/{owner}"),
             None
         )
         .await
@@ -582,7 +582,7 @@ async fn business_ownership_edges_and_safe_deletion_preserve_other_owners() {
         call(
             &app,
             Method::PATCH,
-            &format!("/_emulator/businesses/{owner}"),
+            &format!("/_palomar/businesses/{owner}"),
             Some(json!({"name":"Renamed"}))
         )
         .await
@@ -590,7 +590,7 @@ async fn business_ownership_edges_and_safe_deletion_preserve_other_owners() {
         "Renamed"
     );
     assert_eq!(
-        call(&app, Method::DELETE, &format!("/_emulator/wabas/{b}"), None)
+        call(&app, Method::DELETE, &format!("/_palomar/wabas/{b}"), None)
             .await
             .0,
         StatusCode::OK
@@ -599,7 +599,7 @@ async fn business_ownership_edges_and_safe_deletion_preserve_other_owners() {
         call(
             &app,
             Method::DELETE,
-            &format!("/_emulator/businesses/{owner}"),
+            &format!("/_palomar/businesses/{owner}"),
             None
         )
         .await
@@ -607,7 +607,7 @@ async fn business_ownership_edges_and_safe_deletion_preserve_other_owners() {
         StatusCode::OK
     );
     assert_eq!(
-        call(&app, Method::GET, "/_emulator/businesses", None)
+        call(&app, Method::GET, "/_palomar/businesses", None)
             .await
             .1["data"]
             .as_array()
@@ -615,7 +615,7 @@ async fn business_ownership_edges_and_safe_deletion_preserve_other_owners() {
             .len(),
         1
     );
-    let logs = call(&app, Method::GET, "/_emulator/requests", None).await.1;
+    let logs = call(&app, Method::GET, "/_palomar/requests", None).await.1;
     assert!(
         logs["data"]
             .as_array()
@@ -624,7 +624,7 @@ async fn business_ownership_edges_and_safe_deletion_preserve_other_owners() {
             .filter(|log| log["route"]
                 .as_str()
                 .unwrap()
-                .starts_with("/_emulator/businesses"))
+                .starts_with("/_palomar/businesses"))
             .all(|log| log["waba_id"].is_null())
     );
 }
@@ -639,7 +639,7 @@ async fn business_validation_capacity_and_reset_use_one_instance_budget() {
         json!({"name":"Valid","id":"forged"}),
     ] {
         assert_eq!(
-            call(&app, Method::POST, "/_emulator/businesses", Some(body))
+            call(&app, Method::POST, "/_palomar/businesses", Some(body))
                 .await
                 .0,
             StatusCode::BAD_REQUEST
@@ -649,7 +649,7 @@ async fn business_validation_capacity_and_reset_use_one_instance_budget() {
         call(
             &app,
             Method::DELETE,
-            "/_emulator/businesses/1000000000000000",
+            "/_palomar/businesses/1000000000000000",
             None
         )
         .await
@@ -660,7 +660,7 @@ async fn business_validation_capacity_and_reset_use_one_instance_budget() {
         call(
             &app,
             Method::PATCH,
-            "/_emulator/businesses/1000000000000000",
+            "/_palomar/businesses/1000000000000000",
             Some(json!({"name":"Other","id":"forged"}))
         )
         .await
@@ -674,7 +674,7 @@ async fn business_validation_capacity_and_reset_use_one_instance_budget() {
         call(
             &app,
             Method::POST,
-            "/_emulator/businesses",
+            "/_palomar/businesses",
             Some(json!({"name":"Full"}))
         )
         .await
@@ -682,11 +682,11 @@ async fn business_validation_capacity_and_reset_use_one_instance_budget() {
         StatusCode::TOO_MANY_REQUESTS
     );
     assert_eq!(
-        call(&app, Method::POST, "/_emulator/reset", None).await.0,
+        call(&app, Method::POST, "/_palomar/reset", None).await.0,
         StatusCode::OK
     );
     assert_eq!(
-        call(&app, Method::GET, "/_emulator/businesses", None)
+        call(&app, Method::GET, "/_palomar/businesses", None)
             .await
             .1["data"]
             .as_array()

@@ -57,90 +57,90 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .merge(ui::routes())
         .route("/", get(control::health))
-        .route("/_emulator/health", get(control::health))
-        .route("/_emulator/state", get(control::state))
+        .route("/_palomar/health", get(control::health))
+        .route("/_palomar/state", get(control::state))
         .route(
-            "/_emulator/credentials",
+            "/_palomar/credentials",
             get(credentials::list).post(credentials::create),
         )
         .route(
-            "/_emulator/credentials/{id}",
+            "/_palomar/credentials/{id}",
             axum::routing::delete(credentials::revoke),
         )
         .route(
-            "/_emulator/businesses",
+            "/_palomar/businesses",
             get(control::businesses::list).post(control::businesses::create),
         )
         .route(
-            "/_emulator/businesses/{id}",
+            "/_palomar/businesses/{id}",
             axum::routing::patch(control::businesses::rename).delete(control::businesses::delete),
         )
         .route(
-            "/_emulator/wabas",
+            "/_palomar/wabas",
             get(control::accounts::list).post(control::accounts::create),
         )
         .route(
-            "/_emulator/wabas/{id}",
+            "/_palomar/wabas/{id}",
             axum::routing::patch(control::accounts::rename).delete(control::accounts::delete),
         )
         .route(
-            "/_emulator/settings",
+            "/_palomar/settings",
             get(control::settings).put(control::update_settings),
         )
-        .route("/_emulator/reset", post(control::reset))
-        .route("/_emulator/requests", get(control::requests))
-        .route("/_emulator/events", get(live::events))
-        .route("/_emulator/conversations", get(control::conversations))
+        .route("/_palomar/reset", post(control::reset))
+        .route("/_palomar/requests", get(control::requests))
+        .route("/_palomar/events", get(live::events))
+        .route("/_palomar/conversations", get(control::conversations))
         .route(
-            "/_emulator/webhook-fields",
+            "/_palomar/webhook-fields",
             get(webhook_console::catalog).put(webhook_console::settings),
         )
         .route(
-            "/_emulator/webhook-tests/preview",
+            "/_palomar/webhook-tests/preview",
             post(webhook_console::preview),
         )
-        .route("/_emulator/webhook-tests", post(webhook_console::send))
-        .route("/_emulator/webhooks", get(control::webhooks))
-        .route("/_emulator/media", get(control::media))
-        .route("/_emulator/phone_numbers", post(control::create_phone))
-        .route("/_emulator/templates", get(control::templates))
+        .route("/_palomar/webhook-tests", post(webhook_console::send))
+        .route("/_palomar/webhooks", get(control::webhooks))
+        .route("/_palomar/media", get(control::media))
+        .route("/_palomar/phone_numbers", post(control::create_phone))
+        .route("/_palomar/templates", get(control::templates))
         .route(
-            "/_emulator/templates/{id}/review",
+            "/_palomar/templates/{id}/review",
             post(control::review_template),
         )
         .route("/_media/{id}", get(media::download))
         .route(
-            "/_emulator/faults",
+            "/_palomar/faults",
             get(control::faults)
                 .post(control::add_fault)
                 .delete(control::clear_faults),
         )
         .route(
-            "/_emulator/faults/{id}",
+            "/_palomar/faults/{id}",
             axum::routing::delete(control::delete_fault),
         )
         .route(
-            "/_emulator/webhook",
+            "/_palomar/webhook",
             get(control::webhook_settings).put(control::configure_webhook),
         )
-        .route("/_emulator/webhook/verify", post(control::verify_webhook))
+        .route("/_palomar/webhook/verify", post(control::verify_webhook))
         .route(
-            "/_emulator/webhooks/{id}/redeliver",
+            "/_palomar/webhooks/{id}/redeliver",
             post(control::redeliver),
         )
         .route(
-            "/_emulator/sessions",
+            "/_palomar/sessions",
             get(control::sessions).post(control::create_session),
         )
         .route(
-            "/_emulator/sessions/{wa_id}",
+            "/_palomar/sessions/{wa_id}",
             axum::routing::patch(control::session).delete(control::delete_session),
         )
         .route(
-            "/_emulator/sessions/{wa_id}/messages",
+            "/_palomar/sessions/{wa_id}/messages",
             post(control::inbound),
         )
-        .route("/_emulator/sessions/{wa_id}/read", post(control::read))
+        .route("/_palomar/sessions/{wa_id}/read", post(control::read))
         .route(
             "/{version}/{id}/message_qrdls/{code}",
             any(graph::qr::individual),

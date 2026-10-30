@@ -86,15 +86,15 @@ fn command(field: &str, scenario: &str) -> Value {
     json!({"field":field,"version":"v26.0","scenario":scenario,"waba_id":"1000000000000101","phone_number_id":"1000000000000201"})
 }
 async fn configure(app: &Router) {
-    assert_eq!(call(app,"PUT","/_emulator/webhook",json!({"scope":"app","callback_url":"http://receiver.test/cb?private=value","verify_token":"verify","fields":[]})).await.0,StatusCode::OK);
+    assert_eq!(call(app,"PUT","/_palomar/webhook",json!({"scope":"app","callback_url":"http://receiver.test/cb?private=value","verify_token":"verify","fields":[]})).await.0,StatusCode::OK);
 }
 async fn snapshot(app: &Router) -> Value {
-    call(app, "GET", "/_emulator/state", Value::Null).await.1
+    call(app, "GET", "/_palomar/state", Value::Null).await.1
 }
 #[tokio::test]
 async fn fields_versions_are_atomic_app_wide_and_visible_through_graph() {
     let (app, _, _) = app();
-    let catalog = call(&app, "GET", "/_emulator/webhook-fields", Value::Null)
+    let catalog = call(&app, "GET", "/_palomar/webhook-fields", Value::Null)
         .await
         .1;
     assert!(
@@ -107,7 +107,7 @@ async fn fields_versions_are_atomic_app_wide_and_visible_through_graph() {
     configure(&app).await;
     let valid = json!({"fields":["messages"],"versions":{"messages":"v26.0"}});
     assert_eq!(
-        call(&app, "PUT", "/_emulator/webhook-fields", valid.clone())
+        call(&app, "PUT", "/_palomar/webhook-fields", valid.clone())
             .await
             .0,
         StatusCode::OK
@@ -118,7 +118,7 @@ async fn fields_versions_are_atomic_app_wide_and_visible_through_graph() {
         json!({"fields":[],"versions":{"messages":"v26.0"}}),
     ] {
         assert_eq!(
-            call(&app, "PUT", "/_emulator/webhook-fields", invalid)
+            call(&app, "PUT", "/_palomar/webhook-fields", invalid)
                 .await
                 .0,
             StatusCode::BAD_REQUEST
@@ -140,7 +140,7 @@ async fn fields_versions_are_atomic_app_wide_and_visible_through_graph() {
         graph["data"][0]["fields"],
         json!([{"name":"messages","version":"v26.0"}])
     );
-    call(&app, "POST", "/_emulator/reset", json!({})).await;
+    call(&app, "POST", "/_palomar/reset", json!({})).await;
     assert!(
         snapshot(&app).await["data"]["subscriptions"]
             .get("versions")
@@ -158,7 +158,7 @@ async fn previews_do_not_send_and_tests_deliver_signed_while_unsubscribed_withou
     let preview = call(
         &app,
         "POST",
-        "/_emulator/webhook-tests/preview",
+        "/_palomar/webhook-tests/preview",
         test.clone(),
     )
     .await;
@@ -167,7 +167,7 @@ async fn previews_do_not_send_and_tests_deliver_signed_while_unsubscribed_withou
     assert_eq!(preview.1["endpoint"], "http://receiver.test/cb");
     assert_eq!(receiver.0.lock().unwrap().len(), 1);
     assert_eq!(
-        call(&app, "POST", "/_emulator/webhook-tests", test).await.0,
+        call(&app, "POST", "/_palomar/webhook-tests", test).await.0,
         StatusCode::OK
     );
     tokio::task::yield_now().await;
@@ -212,7 +212,7 @@ async fn invalid_test_combinations_and_unconfigured_callbacks_have_no_capture_si
             test["phone_number_id"] = json!("missing");
         }
         assert_eq!(
-            call(&app, "POST", "/_emulator/webhook-tests", test).await.0,
+            call(&app, "POST", "/_palomar/webhook-tests", test).await.0,
             StatusCode::BAD_REQUEST
         );
     }
@@ -223,12 +223,12 @@ async fn invalid_test_combinations_and_unconfigured_callbacks_have_no_capture_si
 async fn test_provenance_and_field_versions_survive_checkpoint_and_redelivery() {
     let (app, state, _) = app();
     configure(&app).await;
-    call(&app,"PUT","/_emulator/webhook-fields",json!({"fields":["message_template_status_update"],"versions":{"message_template_status_update":"v26.0"}})).await;
+    call(&app,"PUT","/_palomar/webhook-fields",json!({"fields":["message_template_status_update"],"versions":{"message_template_status_update":"v26.0"}})).await;
     assert_eq!(
         call(
             &app,
             "POST",
-            "/_emulator/webhook-tests",
+            "/_palomar/webhook-tests",
             command("message_template_status_update", "approved")
         )
         .await
@@ -244,7 +244,7 @@ async fn test_provenance_and_field_versions_survive_checkpoint_and_redelivery() 
             call(
                 &app,
                 "POST",
-                "/_emulator/webhook-tests",
+                "/_palomar/webhook-tests",
                 command(field, scenario)
             )
             .await
@@ -283,7 +283,7 @@ async fn test_provenance_and_field_versions_survive_checkpoint_and_redelivery() 
             call(
                 &other,
                 "POST",
-                &format!("/_emulator/webhooks/{id}/redeliver"),
+                &format!("/_palomar/webhooks/{id}/redeliver"),
                 json!({})
             )
             .await
@@ -312,7 +312,7 @@ async fn tests_share_delivery_capacity_and_reset_cancels_pending_runs() {
             call(
                 &app,
                 "POST",
-                "/_emulator/webhook-tests",
+                "/_palomar/webhook-tests",
                 command("messages", "delivered")
             )
             .await
@@ -329,7 +329,7 @@ async fn tests_share_delivery_capacity_and_reset_cancels_pending_runs() {
         snapshot(&app).await["data"]["webhooks"][0]["status"],
         "sending"
     );
-    call(&app, "POST", "/_emulator/reset", json!({})).await;
+    call(&app, "POST", "/_palomar/reset", json!({})).await;
     tokio::task::yield_now().await;
     assert_eq!(snapshot(&app).await["data"]["webhooks"], json!([]));
     configure(&app).await;
@@ -339,7 +339,7 @@ async fn tests_share_delivery_capacity_and_reset_cancels_pending_runs() {
     call(
         &app,
         "POST",
-        "/_emulator/webhook-tests",
+        "/_palomar/webhook-tests",
         command("messages", "delivered"),
     )
     .await;
@@ -359,9 +359,9 @@ async fn every_catalogued_test_scenario_uses_the_selected_field_envelope() {
         ("waba", "http://receiver.test/waba"),
         ("phone", "http://receiver.test/phone"),
     ] {
-        assert_eq!(call(&app,"PUT","/_emulator/webhook",json!({"scope":scope,"phone_number_id":"1000000000000201","callback_url":callback,"verify_token":"verify","preserve_fields":true})).await.0,StatusCode::OK);
+        assert_eq!(call(&app,"PUT","/_palomar/webhook",json!({"scope":scope,"phone_number_id":"1000000000000201","callback_url":callback,"verify_token":"verify","preserve_fields":true})).await.0,StatusCode::OK);
     }
-    let catalog = call(&app, "GET", "/_emulator/webhook-fields", Value::Null)
+    let catalog = call(&app, "GET", "/_palomar/webhook-fields", Value::Null)
         .await
         .1;
     for field in catalog["data"].as_array().unwrap() {
@@ -369,7 +369,7 @@ async fn every_catalogued_test_scenario_uses_the_selected_field_envelope() {
             let preview = call(
                 &app,
                 "POST",
-                "/_emulator/webhook-tests/preview",
+                "/_palomar/webhook-tests/preview",
                 command(field["name"].as_str().unwrap(), scenario.as_str().unwrap()),
             )
             .await;
@@ -393,15 +393,15 @@ async fn callback_only_changes_preserve_fields_and_test_phones_cannot_cross_acco
     let (app, _, _) = app();
     configure(&app).await;
     let settings = json!({"fields":["message_template_status_update"],"versions":{"message_template_status_update":"v26.0"}});
-    call(&app, "PUT", "/_emulator/webhook-fields", settings.clone()).await;
-    call(&app,"PUT","/_emulator/webhook",json!({"scope":"app","callback_url":"http://receiver.test/new","verify_token":"verify","preserve_fields":true})).await;
+    call(&app, "PUT", "/_palomar/webhook-fields", settings.clone()).await;
+    call(&app,"PUT","/_palomar/webhook",json!({"scope":"app","callback_url":"http://receiver.test/new","verify_token":"verify","preserve_fields":true})).await;
     let subscriptions = snapshot(&app).await["data"]["subscriptions"].clone();
     assert_eq!(subscriptions["fields"], settings["fields"]);
     assert_eq!(subscriptions["versions"], settings["versions"]);
     let waba = call(
         &app,
         "POST",
-        "/_emulator/wabas",
+        "/_palomar/wabas",
         json!({"name":"Other owner"}),
     )
     .await
@@ -410,7 +410,7 @@ async fn callback_only_changes_preserve_fields_and_test_phones_cannot_cross_acco
     let mut test = command("messages", "received");
     test["waba_id"] = waba;
     assert_eq!(
-        call(&app, "POST", "/_emulator/webhook-tests", test).await.0,
+        call(&app, "POST", "/_palomar/webhook-tests", test).await.0,
         StatusCode::BAD_REQUEST
     );
     assert_eq!(snapshot(&app).await["data"]["webhooks"], json!([]));
@@ -431,7 +431,7 @@ async fn management_samples_match_sourced_values_and_sign_without_mutating_resou
             call(
                 &app,
                 "POST",
-                "/_emulator/webhook-tests",
+                "/_palomar/webhook-tests",
                 command(field, scenario)
             )
             .await
@@ -484,7 +484,7 @@ async fn management_samples_match_sourced_values_and_sign_without_mutating_resou
 #[tokio::test]
 async fn management_tests_require_app_callback_and_owned_phone() {
     let (app, _, _) = app();
-    assert_eq!(call(&app,"PUT","/_emulator/webhook",json!({"scope":"waba","callback_url":"http://receiver.test/override","verify_token":"verify"})).await.0,StatusCode::OK);
+    assert_eq!(call(&app,"PUT","/_palomar/webhook",json!({"scope":"waba","callback_url":"http://receiver.test/override","verify_token":"verify"})).await.0,StatusCode::OK);
     for field in ["account_update", "phone_number_quality_update"] {
         let scenario = if field == "account_update" {
             "account_deleted"
@@ -495,14 +495,14 @@ async fn management_tests_require_app_callback_and_owned_phone() {
         let preview = call(
             &app,
             "POST",
-            "/_emulator/webhook-tests/preview",
+            "/_palomar/webhook-tests/preview",
             test.clone(),
         )
         .await;
         assert_eq!(preview.0, StatusCode::OK);
         assert!(preview.1["endpoint"].is_null());
         assert_eq!(
-            call(&app, "POST", "/_emulator/webhook-tests", test).await.0,
+            call(&app, "POST", "/_palomar/webhook-tests", test).await.0,
             StatusCode::BAD_REQUEST
         );
     }
@@ -510,19 +510,19 @@ async fn management_tests_require_app_callback_and_owned_phone() {
     let mut missing = command("phone_number_quality_update", "onboarding");
     missing.as_object_mut().unwrap().remove("phone_number_id");
     assert_eq!(
-        call(&app, "POST", "/_emulator/webhook-tests", missing)
+        call(&app, "POST", "/_palomar/webhook-tests", missing)
             .await
             .0,
         StatusCode::BAD_REQUEST
     );
-    let owner = call(&app, "POST", "/_emulator/wabas", json!({"name":"Other"}))
+    let owner = call(&app, "POST", "/_palomar/wabas", json!({"name":"Other"}))
         .await
         .1["data"]["id"]
         .clone();
     let mut mismatched = command("phone_number_quality_update", "throughput_upgrade");
     mismatched["waba_id"] = owner.clone();
     assert_eq!(
-        call(&app, "POST", "/_emulator/webhook-tests", mismatched)
+        call(&app, "POST", "/_palomar/webhook-tests", mismatched)
             .await
             .0,
         StatusCode::BAD_REQUEST
@@ -531,7 +531,7 @@ async fn management_tests_require_app_callback_and_owned_phone() {
     let phone = call(
         &app,
         "POST",
-        "/_emulator/phone_numbers",
+        "/_palomar/phone_numbers",
         json!({"waba_id":owner,"display_phone_number":"15550009999","verified_name":"Other phone"}),
     )
     .await
@@ -541,9 +541,7 @@ async fn management_tests_require_app_callback_and_owned_phone() {
     valid["waba_id"] = owner.clone();
     valid["phone_number_id"] = phone.clone();
     assert_eq!(
-        call(&app, "POST", "/_emulator/webhook-tests", valid)
-            .await
-            .0,
+        call(&app, "POST", "/_palomar/webhook-tests", valid).await.0,
         StatusCode::OK
     );
     let capture = snapshot(&app).await["data"]["webhooks"][0].clone();

@@ -24,7 +24,7 @@ export async function requestCredentials(
   signal?: AbortSignal,
 ): Promise<unknown> {
   const response = await fetch(
-    `/_emulator/credentials${id ? `/${encodeURIComponent(id)}` : ""}`,
+    `/_palomar/credentials${id ? `/${encodeURIComponent(id)}` : ""}`,
     {
       method,
       headers: { "Content-Type": "application/json" },

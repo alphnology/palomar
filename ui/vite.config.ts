@@ -9,7 +9,7 @@ export default defineConfig({
     proxy: {
       "^/v[0-9]+\\.[0-9]+/": { target: "http://127.0.0.1:4590" },
       "/_media": { target: "http://127.0.0.1:4590" },
-      "/_emulator": { target: "http://127.0.0.1:4590", ws: true },
+      "/_palomar": { target: "http://127.0.0.1:4590", ws: true },
     },
   },
   build: { outDir: "dist", emptyOutDir: true },

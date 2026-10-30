@@ -55,7 +55,7 @@ it("handles empty successes and sanitizes invalid JSON", async () => {
 it("preserves JSON and multipart encoding and composes caller cancellation", async () => {
   const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
   vi.stubGlobal("fetch", fetch);
-  await controlRequest("/_emulator/settings", "PATCH", {
+  await controlRequest("/_palomar/settings", "PATCH", {
     enforce_window: true,
   });
   expect(fetch.mock.calls[0]?.[1]).toMatchObject({

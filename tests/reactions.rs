@@ -50,7 +50,7 @@ async fn call(
 }
 
 const SEND: &str = "/v26.0/1000000000000201/messages";
-const INBOUND: &str = "/_emulator/sessions/15551230001/messages";
+const INBOUND: &str = "/_palomar/sessions/15551230001/messages";
 async fn tick() {
     tokio::time::advance(std::time::Duration::from_millis(100)).await;
     tokio::task::yield_now().await;
@@ -66,7 +66,7 @@ fn payload(id: &str, emoji: &str) -> Value {
     json!({"messaging_product":"whatsapp","to":"15551230001","type":"reaction","reaction":{"message_id":id,"emoji":emoji}})
 }
 async fn history(app: &Router) -> Value {
-    call(app, Method::GET, "/_emulator/conversations", None)
+    call(app, Method::GET, "/_palomar/conversations", None)
         .await
         .1["data"]
         .clone()
@@ -85,7 +85,7 @@ async fn reactions_replace_and_remove_without_rewriting_the_target_and_emit_exac
             json!({"type":"reaction","data":{"message_id":id,"emoji":emoji}})
         );
         assert!(received["data"]["reply_to"].is_null());
-        let hooks = call(&app, Method::GET, "/_emulator/webhooks", None).await.1;
+        let hooks = call(&app, Method::GET, "/_palomar/webhooks", None).await.1;
         let hook = hooks["data"].as_array().unwrap().last().unwrap();
         let body: Value = serde_json::from_str(hook["body"].as_str().unwrap()).unwrap();
         let message = &body["entry"][0]["changes"][0]["value"]["messages"][0];
@@ -152,7 +152,7 @@ async fn invalid_target_ownership_and_reaction_targets_fail_at_the_correct_stage
         call(
             &app,
             Method::POST,
-            "/_emulator/sessions/15551230002/messages",
+            "/_palomar/sessions/15551230002/messages",
             Some(payload(&id, "👍"))
         )
         .await
@@ -173,7 +173,7 @@ async fn invalid_target_ownership_and_reaction_targets_fail_at_the_correct_stage
     let created = call(
         &app,
         Method::POST,
-        "/_emulator/phone_numbers",
+        "/_palomar/phone_numbers",
         Some(json!({"display_phone_number":"15559990000","verified_name":"Other"})),
     )
     .await
@@ -211,7 +211,7 @@ async fn target_age_is_inclusive_at_thirty_days_and_rechecked_for_offline_delive
     call(
         &app,
         Method::PATCH,
-        "/_emulator/sessions/15551230001",
+        "/_palomar/sessions/15551230001",
         Some(json!({"online":false})),
     )
     .await;
@@ -228,7 +228,7 @@ async fn target_age_is_inclusive_at_thirty_days_and_rechecked_for_offline_delive
     call(
         &app,
         Method::PATCH,
-        "/_emulator/sessions/15551230001",
+        "/_palomar/sessions/15551230001",
         Some(json!({"online":true})),
     )
     .await;
@@ -248,7 +248,7 @@ async fn malformed_reactions_fail_without_consuming_fault_rules_or_mutating_hist
     call(
         &app,
         Method::POST,
-        "/_emulator/faults",
+        "/_palomar/faults",
         Some(json!({"message_type":"reaction","mode":"sync","code":131_049})),
     )
     .await;
@@ -296,7 +296,7 @@ async fn reaction_controls_enforce_lifecycle_blocking_and_reset_cancels_queued_w
     call(
         &app,
         Method::PATCH,
-        "/_emulator/sessions/15551230001",
+        "/_palomar/sessions/15551230001",
         Some(json!({"online":false})),
     )
     .await;
@@ -309,7 +309,7 @@ async fn reaction_controls_enforce_lifecycle_blocking_and_reset_cancels_queued_w
     call(
         &app,
         Method::PATCH,
-        "/_emulator/sessions/15551230001",
+        "/_palomar/sessions/15551230001",
         Some(json!({"online":true})),
     )
     .await;
@@ -320,7 +320,7 @@ async fn reaction_controls_enforce_lifecycle_blocking_and_reset_cancels_queued_w
         Some(json!({"messaging_product":"whatsapp","block_users":[{"user":"15551230001"}]})),
     )
     .await;
-    let count = call(&app, Method::GET, "/_emulator/webhooks", None).await.1["data"]
+    let count = call(&app, Method::GET, "/_palomar/webhooks", None).await.1["data"]
         .as_array()
         .unwrap()
         .len();
@@ -331,7 +331,7 @@ async fn reaction_controls_enforce_lifecycle_blocking_and_reset_cancels_queued_w
         StatusCode::OK
     );
     assert_eq!(
-        call(&app, Method::GET, "/_emulator/webhooks", None).await.1["data"]
+        call(&app, Method::GET, "/_palomar/webhooks", None).await.1["data"]
             .as_array()
             .unwrap()
             .len(),
@@ -356,10 +356,10 @@ async fn reaction_controls_enforce_lifecycle_blocking_and_reset_cancels_queued_w
             .1["error"]["code"],
         133_010
     );
-    call(&app, Method::POST, "/_emulator/reset", None).await;
+    call(&app, Method::POST, "/_palomar/reset", None).await;
     let id = target(&app).await;
     call(&app, Method::POST, SEND, Some(payload(&id, "👍"))).await;
-    call(&app, Method::POST, "/_emulator/reset", None).await;
+    call(&app, Method::POST, "/_palomar/reset", None).await;
     tick().await;
     tick().await;
     assert_eq!(history(&app).await, json!([]));
@@ -387,7 +387,7 @@ async fn quoted_replies_to_user_messages_identify_the_original_user_in_webhook_c
     )
     .await;
     assert_eq!(received.0, StatusCode::OK);
-    let hooks = call(&app, Method::GET, "/_emulator/webhooks", None).await.1;
+    let hooks = call(&app, Method::GET, "/_palomar/webhooks", None).await.1;
     let body: Value = serde_json::from_str(hooks["data"][1]["body"].as_str().unwrap()).unwrap();
     assert_eq!(
         body["entry"][0]["changes"][0]["value"]["messages"][0]["context"],

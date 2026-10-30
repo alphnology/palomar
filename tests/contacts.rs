@@ -122,19 +122,19 @@ async fn blocked_inbound_is_stored_without_webhooks_or_service_window() {
     let inbound = call(
         &app,
         Method::POST,
-        "/_emulator/sessions/15551230001/messages",
+        "/_palomar/sessions/15551230001/messages",
         Some(json!({"text":{"body":"blocked hello"}})),
     )
     .await;
     assert_eq!(inbound.0, StatusCode::OK);
-    let state = call(&app, Method::GET, "/_emulator/state", None).await.1;
+    let state = call(&app, Method::GET, "/_palomar/state", None).await.1;
     assert_eq!(state["data"]["messages"][0]["body"], "blocked hello");
     assert_eq!(state["data"]["webhooks"], json!([]));
     block(&app, Method::DELETE, &["15551230001"]).await;
     assert_eq!(post(&app, "messages", text()).await.0, StatusCode::OK);
     tokio::time::advance(std::time::Duration::from_millis(100)).await;
     tokio::task::yield_now().await;
-    let messages = call(&app, Method::GET, "/_emulator/conversations", None)
+    let messages = call(&app, Method::GET, "/_palomar/conversations", None)
         .await
         .1;
     assert_eq!(messages["data"][1]["status"], "failed");
@@ -142,11 +142,11 @@ async fn blocked_inbound_is_stored_without_webhooks_or_service_window() {
     call(
         &app,
         Method::POST,
-        "/_emulator/sessions/15551230001/messages",
+        "/_palomar/sessions/15551230001/messages",
         Some(json!({"text":{"body":"unblocked hello"}})),
     )
     .await;
-    let state = call(&app, Method::GET, "/_emulator/state", None).await.1;
+    let state = call(&app, Method::GET, "/_palomar/state", None).await.1;
     assert_eq!(state["data"]["webhooks"].as_array().unwrap().len(), 2);
 }
 
@@ -157,14 +157,14 @@ async fn blocking_pending_messages_emits_terminal_failure_once() {
     block(&app, Method::POST, &["15551230001"]).await;
     tokio::time::advance(std::time::Duration::from_millis(100)).await;
     tokio::task::yield_now().await;
-    let state = call(&app, Method::GET, "/_emulator/state", None).await.1;
+    let state = call(&app, Method::GET, "/_palomar/state", None).await.1;
     assert_eq!(state["data"]["messages"][0]["status"], "failed");
     assert_eq!(state["data"]["messages"][0]["error"]["code"], 131_026);
     assert_eq!(state["data"]["webhooks"].as_array().unwrap().len(), 1);
     block(&app, Method::DELETE, &["15551230001"]).await;
     tokio::time::advance(std::time::Duration::from_secs(1)).await;
     tokio::task::yield_now().await;
-    let state = call(&app, Method::GET, "/_emulator/state", None).await.1;
+    let state = call(&app, Method::GET, "/_palomar/state", None).await.1;
     assert_eq!(state["data"]["webhooks"].as_array().unwrap().len(), 1);
 }
 
@@ -196,7 +196,7 @@ async fn block_storage_budget_recovers_after_removal_and_reset() {
         block(&app, Method::POST, &["19999999999"]).await.0,
         StatusCode::OK
     );
-    call(&app, Method::POST, "/_emulator/reset", None).await;
+    call(&app, Method::POST, "/_palomar/reset", None).await;
     assert_eq!(blocked(&app).await, json!({"data":[]}));
 }
 
@@ -249,7 +249,7 @@ async fn qr_create_update_individual_read_delete_and_reset_use_local_links() {
     let second = post(&app, "message_qrdls", json!({"prefilled_message":""}))
         .await
         .1;
-    call(&app, Method::POST, "/_emulator/reset", None).await;
+    call(&app, Method::POST, "/_palomar/reset", None).await;
     assert_eq!(
         call(&app, Method::GET, &format!("{PHONE}/message_qrdls"), None)
             .await
@@ -351,21 +351,21 @@ async fn blocking_a_sent_offline_message_fails_it_without_replaying_after_unbloc
     call(
         &app,
         Method::PATCH,
-        "/_emulator/sessions/15551230001",
+        "/_palomar/sessions/15551230001",
         Some(json!({"online":false})),
     )
     .await;
     post(&app, "messages", text()).await;
     tokio::time::advance(std::time::Duration::from_millis(100)).await;
     tokio::task::yield_now().await;
-    let messages = call(&app, Method::GET, "/_emulator/conversations", None)
+    let messages = call(&app, Method::GET, "/_palomar/conversations", None)
         .await
         .1;
     assert_eq!(messages["data"][0]["status"], "sent");
     block(&app, Method::POST, &["15551230001"]).await;
     tokio::time::advance(std::time::Duration::from_millis(100)).await;
     tokio::task::yield_now().await;
-    let messages = call(&app, Method::GET, "/_emulator/conversations", None)
+    let messages = call(&app, Method::GET, "/_palomar/conversations", None)
         .await
         .1;
     assert_eq!(messages["data"][0]["status"], "failed");
@@ -373,11 +373,11 @@ async fn blocking_a_sent_offline_message_fails_it_without_replaying_after_unbloc
     call(
         &app,
         Method::PATCH,
-        "/_emulator/sessions/15551230001",
+        "/_palomar/sessions/15551230001",
         Some(json!({"online":true})),
     )
     .await;
-    let state = call(&app, Method::GET, "/_emulator/state", None).await.1;
+    let state = call(&app, Method::GET, "/_palomar/state", None).await.1;
     assert_eq!(state["data"]["messages"][0]["status"], "failed");
     assert_eq!(state["data"]["webhooks"].as_array().unwrap().len(), 2);
 }
@@ -452,7 +452,7 @@ async fn contact_and_qr_events_follow_commits_and_precede_request_logs() {
         .oneshot(
             Request::builder()
                 .header("host", "localhost:4590")
-                .uri("/_emulator/events")
+                .uri("/_palomar/events")
                 .body(Body::empty())
                 .unwrap(),
         )

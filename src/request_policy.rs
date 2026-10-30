@@ -31,7 +31,7 @@ pub(crate) fn check(
     let reject = || GraphError::browser_request(trace);
     let readonly = matches!(*request.method(), Method::GET | Method::HEAD);
     // Health carries only service/version and must answer orchestrator probes by pod/service name.
-    if readonly && matches!(request.uri().path(), "/" | "/_emulator/health") {
+    if readonly && matches!(request.uri().path(), "/" | "/_palomar/health") {
         return Ok(());
     }
     let mut hosts = request.headers().get_all(header::HOST).iter();
@@ -158,7 +158,7 @@ mod tests {
             ("localhost:4590", None, Some("cross-site"), false),
         ] {
             let mut request = Request::builder()
-                .uri("/_emulator/state")
+                .uri("/_palomar/state")
                 .header("host", host);
             if let Some(value) = origin {
                 request = request.header("origin", value);
@@ -181,7 +181,7 @@ mod tests {
             check(
                 &config,
                 &Request::builder()
-                    .uri("/_emulator/state")
+                    .uri("/_palomar/state")
                     .body(Body::empty())
                     .unwrap(),
                 &RequestId("missing".into())
@@ -231,7 +231,7 @@ mod tests {
             (
                 navigate(
                     "POST",
-                    "/_emulator/reset",
+                    "/_palomar/reset",
                     "localhost:4590",
                     "cross-site",
                     "document",
@@ -256,11 +256,11 @@ mod tests {
             );
         }
         for (method, path, allowed) in [
-            ("GET", "/_emulator/health", true),
+            ("GET", "/_palomar/health", true),
             ("GET", "/", true),
-            ("HEAD", "/_emulator/health", true),
-            ("GET", "/_emulator/state", false),
-            ("POST", "/_emulator/reset", false),
+            ("HEAD", "/_palomar/health", true),
+            ("GET", "/_palomar/state", false),
+            ("POST", "/_palomar/reset", false),
         ] {
             let request = Request::builder()
                 .method(method)
@@ -280,19 +280,19 @@ mod tests {
         let config = config();
         let requests = [
             Request::builder()
-                .uri("/_emulator/state")
+                .uri("/_palomar/state")
                 .header("host", "localhost:4590")
                 .header("host", "localhost:4590"),
             Request::builder()
-                .uri("http://evil.test/_emulator/state")
+                .uri("http://evil.test/_palomar/state")
                 .header("host", "localhost:4590"),
             Request::builder()
-                .uri("/_emulator/state")
+                .uri("/_palomar/state")
                 .header("host", "localhost:4590")
                 .header("origin", "http://localhost:4590")
                 .header("origin", "http://localhost:4590"),
             Request::builder()
-                .uri("/_emulator/state")
+                .uri("/_palomar/state")
                 .header("host", "emulator.test:443"),
         ];
         for request in requests {

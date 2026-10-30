@@ -28,7 +28,7 @@ use tower::ServiceExt;
 
 const APP: &str = "/v26.0/1000000000000001/subscriptions";
 const WABA: &str = "/v26.0/1000000000000101/subscribed_apps";
-const INBOUND: &str = "/_emulator/sessions/15551230001/messages";
+const INBOUND: &str = "/_palomar/sessions/15551230001/messages";
 
 #[derive(Debug)]
 struct FixedClock;
@@ -151,7 +151,7 @@ async fn call(
 }
 
 async fn configure(app: &Router, scope: &str, url: &str) {
-    let (status, value) = call(app, Method::PUT, "/_emulator/webhook", Some(json!({"scope":scope,"phone_number_id":"1000000000000201","callback_url":url,"verify_token":"private-verify-token","fields":["messages"]}))).await;
+    let (status, value) = call(app, Method::PUT, "/_palomar/webhook", Some(json!({"scope":scope,"phone_number_id":"1000000000000201","callback_url":url,"verify_token":"private-verify-token","fields":["messages"]}))).await;
     assert_eq!(status, StatusCode::OK, "{value}");
 }
 async fn send(app: &Router) {
@@ -168,7 +168,7 @@ async fn send(app: &Router) {
     );
 }
 async fn journal(app: &Router) -> Value {
-    call(app, Method::GET, "/_emulator/webhooks", None).await.1["data"].clone()
+    call(app, Method::GET, "/_palomar/webhooks", None).await.1["data"].clone()
 }
 async fn tick(ms: u64) {
     tokio::task::yield_now().await;
@@ -195,7 +195,7 @@ async fn verification_encodes_challenge_and_commits_only_an_exact_successful_res
         assert_eq!(pairs["private"], "credential");
         assert!(!format!("{request:?}").contains("credential"));
     }
-    let view = call(&app, Method::GET, "/_emulator/webhook", None).await.1;
+    let view = call(&app, Method::GET, "/_palomar/webhook", None).await.1;
     assert_eq!(
         view["data"]["app_callback"],
         "http://receiver.test/callback"
@@ -207,7 +207,7 @@ async fn verification_encodes_challenge_and_commits_only_an_exact_successful_res
         call(
             &app,
             Method::PUT,
-            "/_emulator/webhook",
+            "/_palomar/webhook",
             Some(json!({"callback_url":"http://bad.test/cb","verify_token":"do-not-echo"}))
         )
         .await
@@ -215,7 +215,7 @@ async fn verification_encodes_challenge_and_commits_only_an_exact_successful_res
         StatusCode::BAD_REQUEST
     );
     assert_eq!(
-        call(&app, Method::GET, "/_emulator/webhook", None).await.1,
+        call(&app, Method::GET, "/_palomar/webhook", None).await.1,
         view
     );
 }
@@ -269,7 +269,7 @@ async fn permanent_http_errors_stop_and_manual_redelivery_reuses_the_capture() {
     assert_eq!(first[0]["status"], "failed");
     assert_eq!(first[0]["total_attempts"], 1);
     let path = format!(
-        "/_emulator/webhooks/{}/redeliver",
+        "/_palomar/webhooks/{}/redeliver",
         first[0]["id"].as_str().unwrap()
     );
     assert_eq!(
@@ -365,7 +365,7 @@ async fn reset_cancels_backoff_and_shutdown_cancels_pending_network_requests() {
     configure(&app, "app", "http://receiver.test/cb").await;
     send(&app).await;
     tick(0).await;
-    call(&app, Method::POST, "/_emulator/reset", None).await;
+    call(&app, Method::POST, "/_palomar/reset", None).await;
     tick(1000).await;
     assert!(journal(&app).await.as_array().unwrap().is_empty());
     assert_eq!(
@@ -405,16 +405,16 @@ async fn reset_rejects_a_verification_that_was_started_in_the_old_generation() {
         call(
             &task_app,
             Method::PUT,
-            "/_emulator/webhook",
+            "/_palomar/webhook",
             Some(json!({"callback_url":"http://receiver.test/cb","verify_token":"secret"})),
         )
         .await
     });
     tokio::task::yield_now().await;
-    call(&app, Method::POST, "/_emulator/reset", None).await;
+    call(&app, Method::POST, "/_palomar/reset", None).await;
     assert_eq!(task.await.unwrap().0, StatusCode::SERVICE_UNAVAILABLE);
     assert!(
-        call(&app, Method::GET, "/_emulator/webhook", None).await.1["data"]["app_callback"]
+        call(&app, Method::GET, "/_palomar/webhook", None).await.1["data"]["app_callback"]
             .is_null()
     );
     state.shutdown();
@@ -434,7 +434,7 @@ async fn unsupported_urls_are_rejected_without_outbound_requests() {
             call(
                 &app,
                 Method::PUT,
-                "/_emulator/webhook",
+                "/_palomar/webhook",
                 Some(json!({"callback_url":url,"verify_token":"secret"}))
             )
             .await
@@ -457,7 +457,7 @@ async fn captured_destinations_stay_fixed_during_retries_and_redelivery_uses_cur
     tick(50).await;
     let before = journal(&app).await;
     let path = format!(
-        "/_emulator/webhooks/{}/redeliver",
+        "/_palomar/webhooks/{}/redeliver",
         before[0]["id"].as_str().unwrap()
     );
     call(&app, Method::POST, &path, None).await;
@@ -483,13 +483,13 @@ async fn captured_destinations_stay_fixed_during_retries_and_redelivery_uses_cur
 #[tokio::test(start_paused = true)]
 async fn unsubscribed_fields_capture_without_delivery_and_can_be_redelivered_after_subscription() {
     let (app, state, receiver) = application(&[]);
-    assert_eq!(call(&app,Method::PUT,"/_emulator/webhook",Some(json!({"callback_url":"http://receiver.test/cb","verify_token":"secret","fields":[]}))).await.0,StatusCode::OK);
+    assert_eq!(call(&app,Method::PUT,"/_palomar/webhook",Some(json!({"callback_url":"http://receiver.test/cb","verify_token":"secret","fields":[]}))).await.0,StatusCode::OK);
     send(&app).await;
     tick(0).await;
     let log = journal(&app).await;
     assert_eq!(log[0]["status"], "not_subscribed");
     let path = format!(
-        "/_emulator/webhooks/{}/redeliver",
+        "/_palomar/webhooks/{}/redeliver",
         log[0]["id"].as_str().unwrap()
     );
     assert_eq!(
@@ -526,7 +526,7 @@ async fn delivery_capacity_is_bounded_and_running_captures_cannot_be_redelivered
     assert_eq!(log[32]["status"], "queue_full");
     assert_eq!(log[32]["total_attempts"], 0);
     let path = format!(
-        "/_emulator/webhooks/{}/redeliver",
+        "/_palomar/webhooks/{}/redeliver",
         log[0]["id"].as_str().unwrap()
     );
     assert_eq!(
@@ -545,7 +545,7 @@ async fn redelivery_retains_a_bounded_attempt_history_and_original_payload() {
     tick(0).await;
     let first = journal(&app).await;
     let path = format!(
-        "/_emulator/webhooks/{}/redeliver",
+        "/_palomar/webhooks/{}/redeliver",
         first[0]["id"].as_str().unwrap()
     );
     for _ in 0..20 {
@@ -577,7 +577,7 @@ async fn failed_redelivery_preserves_the_existing_capture() {
         call(
             &app,
             Method::POST,
-            &format!("/_emulator/webhooks/{id}/redeliver"),
+            &format!("/_palomar/webhooks/{id}/redeliver"),
             None
         )
         .await
@@ -595,7 +595,7 @@ async fn independent_status_callbacks_can_complete_before_an_earlier_retry() {
         call(
             &app,
             Method::PUT,
-            "/_emulator/settings",
+            "/_palomar/settings",
             Some(json!({"webhook_timeout_ms":1000}))
         )
         .await
@@ -626,7 +626,7 @@ async fn saved_callbacks_reverify_with_their_hidden_query_and_stay_unchanged() {
         call(
             &app,
             Method::PUT,
-            "/_emulator/webhook",
+            "/_palomar/webhook",
             Some(
                 json!({"callback_url":"http://receiver.test/cb?key=hidden","verify_token":"secret"})
             )
@@ -635,12 +635,12 @@ async fn saved_callbacks_reverify_with_their_hidden_query_and_stay_unchanged() {
         .0,
         StatusCode::OK
     );
-    let saved = call(&app, Method::GET, "/_emulator/webhook", None).await.1;
+    let saved = call(&app, Method::GET, "/_palomar/webhook", None).await.1;
     assert_eq!(saved["data"]["app_callback"], "http://receiver.test/cb");
     let (status, body) = call(
         &app,
         Method::POST,
-        "/_emulator/webhook/verify",
+        "/_palomar/webhook/verify",
         Some(json!({"scope":"app","verify_token":"fresh"})),
     )
     .await;
@@ -660,7 +660,7 @@ async fn saved_callbacks_reverify_with_their_hidden_query_and_stay_unchanged() {
     let (status, error) = call(
         &app,
         Method::POST,
-        "/_emulator/webhook/verify",
+        "/_palomar/webhook/verify",
         Some(json!({"scope":"app","verify_token":"fresh"})),
     )
     .await;
@@ -672,14 +672,14 @@ async fn saved_callbacks_reverify_with_their_hidden_query_and_stay_unchanged() {
             .starts_with("Callback verification failed")
     );
     assert_eq!(
-        call(&app, Method::GET, "/_emulator/webhook", None).await.1,
+        call(&app, Method::GET, "/_palomar/webhook", None).await.1,
         saved
     );
     // Scopes with nothing saved have nothing to verify.
     let (status, error) = call(
         &app,
         Method::POST,
-        "/_emulator/webhook/verify",
+        "/_palomar/webhook/verify",
         Some(json!({"scope":"waba","verify_token":"fresh"})),
     )
     .await;

@@ -57,7 +57,7 @@ async fn provisioned_numbers_are_deregistered_isolated_and_discoverable() {
     let (status, created) = call(
         &app,
         Method::POST,
-        "/_emulator/phone_numbers",
+        "/_palomar/phone_numbers",
         Some(json!({"display_phone_number":"+15550100002","verified_name":"Second business"})),
     )
     .await;
@@ -107,18 +107,18 @@ async fn provisioned_numbers_are_deregistered_isolated_and_discoverable() {
             .0,
         StatusCode::OK
     );
-    let state = call(&app, Method::GET, "/_emulator/state", None).await.1;
+    let state = call(&app, Method::GET, "/_palomar/state", None).await.1;
     assert_eq!(state["data"]["blocked_users"][id], json!([]));
     assert_eq!(
         state["data"]["phone_settings"][id]["two_step_enabled"],
         true
     );
     assert!(!state.to_string().contains("123456"));
-    call(&app, Method::POST, "/_emulator/reset", None).await;
+    call(&app, Method::POST, "/_palomar/reset", None).await;
     let fresh = call(
         &app,
         Method::POST,
-        "/_emulator/phone_numbers",
+        "/_palomar/phone_numbers",
         Some(json!({"display_phone_number":"15550100002","verified_name":"New"})),
     )
     .await
@@ -137,20 +137,20 @@ async fn phone_provisioning_rejects_duplicates_malformed_fields_and_capacity() {
         json!({"display_phone_number":"15550100002","verified_name":"bad\nname"}),
     ] {
         assert_eq!(
-            call(&app, Method::POST, "/_emulator/phone_numbers", Some(body))
+            call(&app, Method::POST, "/_palomar/phone_numbers", Some(body))
                 .await
                 .0,
             StatusCode::BAD_REQUEST
         );
     }
     for number in 0..31 {
-        assert_eq!(call(&app, Method::POST, "/_emulator/phone_numbers", Some(json!({"display_phone_number":format!("1555888{number:04}"),"verified_name":"Business"}))).await.0, StatusCode::OK);
+        assert_eq!(call(&app, Method::POST, "/_palomar/phone_numbers", Some(json!({"display_phone_number":format!("1555888{number:04}"),"verified_name":"Business"}))).await.0, StatusCode::OK);
     }
     assert_ne!(
         call(
             &app,
             Method::POST,
-            "/_emulator/phone_numbers",
+            "/_palomar/phone_numbers",
             Some(json!({"display_phone_number":"15559990000","verified_name":"Excess"}))
         )
         .await

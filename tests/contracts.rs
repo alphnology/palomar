@@ -194,15 +194,15 @@ async fn waba_dispatch_lists_seeded_phone_numbers() {
 #[tokio::test]
 async fn state_is_deterministic_and_reset_preserves_startup_auth_mode() {
     let app = app(&["--auth-mode", "strict"]);
-    let (status, _, before) = call(&app, Method::GET, "/_emulator/state", None, None).await;
+    let (status, _, before) = call(&app, Method::GET, "/_palomar/state", None, None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(before["settings"]["auth_mode"], "strict");
     assert_eq!(before["data"]["sessions"]["15551230001"]["name"], "Ana");
     assert_eq!(before["data"]["sessions"]["15551230002"]["name"], "Ben");
-    let (status, _, reset) = call(&app, Method::POST, "/_emulator/reset", None, None).await;
+    let (status, _, reset) = call(&app, Method::POST, "/_palomar/reset", None, None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(reset, json!({"success": true}));
-    let (_, _, after) = call(&app, Method::GET, "/_emulator/state", None, None).await;
+    let (_, _, after) = call(&app, Method::GET, "/_palomar/state", None, None).await;
     assert_eq!(before, after);
     assert!(!after.to_string().contains("EMULATOR_TOKEN"));
 }
@@ -220,26 +220,26 @@ async fn logs_are_bounded_isolated_and_do_not_capture_secrets() {
         )
         .await;
     }
-    let (_, _, log) = call(&first, Method::GET, "/_emulator/requests", None, None).await;
+    let (_, _, log) = call(&first, Method::GET, "/_palomar/requests", None, None).await;
     assert_eq!(log["data"].as_array().unwrap().len(), 256);
     let text = log.to_string();
     for secret in ["secret-path", "secret-query", "secret-header"] {
         assert!(!text.contains(secret));
     }
     assert_eq!(log["data"][0]["route"], "/{version}/{id}");
-    let (_, _, isolated) = call(&app(&[]), Method::GET, "/_emulator/requests", None, None).await;
+    let (_, _, isolated) = call(&app(&[]), Method::GET, "/_palomar/requests", None, None).await;
     assert_eq!(isolated, json!({"data": []}));
 }
 
 #[tokio::test]
 async fn health_unknown_routes_and_wrong_methods_have_json_responses() {
     let app = app(&[]);
-    let (status, _, value) = call(&app, Method::GET, "/_emulator/health", None, None).await;
+    let (status, _, value) = call(&app, Method::GET, "/_palomar/health", None, None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(value["status"], "ok");
     let (status, _, _) = call(&app, Method::GET, "/unknown", None, None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-    let (status, _, _) = call(&app, Method::DELETE, "/_emulator/state", None, None).await;
+    let (status, _, _) = call(&app, Method::DELETE, "/_palomar/state", None, None).await;
     assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
 }
 

@@ -66,13 +66,13 @@ async fn structured_messages_round_trip_and_match_inbound_envelopes() {
         let (status, inbound) = call(
             &app,
             Method::POST,
-            "/_emulator/sessions/15551230001/messages",
+            "/_palomar/sessions/15551230001/messages",
             Some(payload.clone()),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{inbound}");
         let kind = payload["type"].as_str().unwrap();
-        let hooks = call(&app, Method::GET, "/_emulator/webhooks", None).await.1;
+        let hooks = call(&app, Method::GET, "/_palomar/webhooks", None).await.1;
         let body: Value = serde_json::from_str(
             hooks["data"].as_array().unwrap().last().unwrap()["body"]
                 .as_str()
@@ -95,7 +95,7 @@ async fn structured_messages_round_trip_and_match_inbound_envelopes() {
         tokio::time::advance(std::time::Duration::from_millis(100)).await;
         tokio::task::yield_now().await;
     }
-    let messages = call(&app, Method::GET, "/_emulator/conversations", None)
+    let messages = call(&app, Method::GET, "/_palomar/conversations", None)
         .await
         .1;
     assert_eq!(messages["data"][1]["status"], "delivered");
@@ -120,7 +120,7 @@ async fn malformed_structured_payloads_fail_without_messages_or_webhooks() {
             call(
                 &app,
                 Method::POST,
-                "/_emulator/sessions/15551230001/messages",
+                "/_palomar/sessions/15551230001/messages",
                 Some(payload)
             )
             .await
@@ -141,7 +141,7 @@ async fn malformed_structured_payloads_fail_without_messages_or_webhooks() {
             call(
                 &app,
                 Method::POST,
-                "/_emulator/sessions/15551230001/messages",
+                "/_palomar/sessions/15551230001/messages",
                 Some(payload)
             )
             .await
@@ -150,13 +150,13 @@ async fn malformed_structured_payloads_fail_without_messages_or_webhooks() {
         );
     }
     assert_eq!(
-        call(&app, Method::GET, "/_emulator/conversations", None)
+        call(&app, Method::GET, "/_palomar/conversations", None)
             .await
             .1["data"],
         json!([])
     );
     assert_eq!(
-        call(&app, Method::GET, "/_emulator/webhooks", None).await.1["data"],
+        call(&app, Method::GET, "/_palomar/webhooks", None).await.1["data"],
         json!([])
     );
 }
@@ -167,7 +167,7 @@ async fn location_faults_do_not_consume_contact_rules_and_freeform_window_applie
     call(
         &app,
         Method::POST,
-        "/_emulator/faults",
+        "/_palomar/faults",
         Some(json!({"message_type":"contacts","mode":"sync","code":131_049})),
     )
     .await;
@@ -181,7 +181,7 @@ async fn location_faults_do_not_consume_contact_rules_and_freeform_window_applie
     tokio::time::advance(std::time::Duration::from_millis(100)).await;
     tokio::task::yield_now().await;
     assert_eq!(
-        call(&app, Method::GET, "/_emulator/conversations", None)
+        call(&app, Method::GET, "/_palomar/conversations", None)
             .await
             .1["data"][0]["error"]["code"],
         131_047

@@ -57,7 +57,7 @@ async fn session_creation_rename_and_deletion_are_validated_and_resettable() {
     let (status, created) = call(
         &app,
         Method::POST,
-        "/_emulator/sessions",
+        "/_palomar/sessions",
         Some(json!({"wa_id":"+15551230003","name":"  Carla 🕊  ","online":false})),
     )
     .await;
@@ -70,14 +70,14 @@ async fn session_creation_rename_and_deletion_are_validated_and_resettable() {
         call(
             &app,
             Method::POST,
-            "/_emulator/sessions",
+            "/_palomar/sessions",
             Some(json!({"wa_id":"15551230003","name":"Duplicate"}))
         )
         .await
         .0,
         StatusCode::BAD_REQUEST
     );
-    let path = "/_emulator/sessions/15551230003";
+    let path = "/_palomar/sessions/15551230003";
     assert_eq!(
         call(&app, Method::PATCH, path, Some(json!({"name":"New name"})))
             .await
@@ -116,9 +116,9 @@ async fn session_creation_rename_and_deletion_are_validated_and_resettable() {
             .0,
         StatusCode::BAD_REQUEST
     );
-    call(&app, Method::POST, "/_emulator/reset", None).await;
+    call(&app, Method::POST, "/_palomar/reset", None).await;
     assert_eq!(
-        call(&app, Method::GET, "/_emulator/sessions", None).await.1["data"]
+        call(&app, Method::GET, "/_palomar/sessions", None).await.1["data"]
             .as_array()
             .unwrap()
             .len(),
@@ -129,7 +129,7 @@ async fn session_creation_rename_and_deletion_are_validated_and_resettable() {
 #[tokio::test(start_paused = true)]
 async fn deletion_requires_delivery_to_finish_and_clears_the_service_window() {
     let (app, _) = application(&["--enforce-window"]);
-    let session = "/_emulator/sessions/15551230001";
+    let session = "/_palomar/sessions/15551230001";
     call(
         &app,
         Method::POST,
@@ -164,14 +164,14 @@ async fn deletion_requires_delivery_to_finish_and_clears_the_service_window() {
     call(
         &app,
         Method::POST,
-        "/_emulator/sessions",
+        "/_palomar/sessions",
         Some(json!({"wa_id":"15551230001","name":"Recreated"})),
     )
     .await;
     call(&app, Method::POST, path, Some(send)).await;
     tokio::time::advance(std::time::Duration::from_millis(100)).await;
     tokio::task::yield_now().await;
-    let messages = call(&app, Method::GET, "/_emulator/conversations", None)
+    let messages = call(&app, Method::GET, "/_palomar/conversations", None)
         .await
         .1;
     assert_eq!(messages["data"].as_array().unwrap().len(), 3);
@@ -186,7 +186,7 @@ async fn explicit_session_creation_obeys_capacity_and_shutdown() {
         let result = call(
             &app,
             Method::POST,
-            "/_emulator/sessions",
+            "/_palomar/sessions",
             Some(json!({"wa_id":format!("1555999{n:04}"),"name":"User"})),
         )
         .await;
@@ -197,36 +197,25 @@ async fn explicit_session_creation_obeys_capacity_and_shutdown() {
         call(
             &app,
             Method::POST,
-            "/_emulator/sessions",
+            "/_palomar/sessions",
             Some(extra.clone())
         )
         .await
         .0,
         StatusCode::OK
     );
-    call(
-        &app,
-        Method::DELETE,
-        "/_emulator/sessions/15551230002",
-        None,
-    )
-    .await;
+    call(&app, Method::DELETE, "/_palomar/sessions/15551230002", None).await;
     assert_eq!(
-        call(&app, Method::POST, "/_emulator/sessions", Some(extra))
+        call(&app, Method::POST, "/_palomar/sessions", Some(extra))
             .await
             .0,
         StatusCode::OK
     );
     state.shutdown();
     assert_ne!(
-        call(
-            &app,
-            Method::DELETE,
-            "/_emulator/sessions/15558880000",
-            None
-        )
-        .await
-        .0,
+        call(&app, Method::DELETE, "/_palomar/sessions/15558880000", None)
+            .await
+            .0,
         StatusCode::OK
     );
 }

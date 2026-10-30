@@ -67,13 +67,13 @@ async fn review(app: &Router, id: &str, status: &str) -> (StatusCode, Value) {
     call(
         app,
         Method::POST,
-        &format!("/_emulator/templates/{id}/review"),
+        &format!("/_palomar/templates/{id}/review"),
         Some(json!({"status":status})),
     )
     .await
 }
 async fn webhooks(app: &Router) -> Value {
-    call(app, Method::GET, "/_emulator/webhooks", None).await.1["data"].clone()
+    call(app, Method::GET, "/_palomar/webhooks", None).await.1["data"].clone()
 }
 
 #[tokio::test]
@@ -379,7 +379,7 @@ async fn stale_reviews_cannot_override_edits_manual_decisions_deleted_or_reset_r
     let deleted = create(&app, "deleted", "en_US").await;
     call(&app, Method::DELETE, &format!("{WABA}?name=deleted"), None).await;
     let old = create(&app, "reset", "en_US").await;
-    call(&app, Method::POST, "/_emulator/reset", None).await;
+    call(&app, Method::POST, "/_palomar/reset", None).await;
     tokio::task::yield_now().await;
     let fresh = create(&app, "reset", "en_US").await;
     assert_ne!(old, fresh);
@@ -558,7 +558,7 @@ async fn template_webhooks_use_their_subscription_and_the_app_callback_despite_o
         receiver.clone(),
     );
     let app = router(state);
-    assert_eq!(call(&app,Method::PUT,"/_emulator/webhook",Some(json!({"scope":"app","callback_url":"http://app.test/cb","verify_token":"secret","fields":["messages"]}))).await.0,StatusCode::OK);
+    assert_eq!(call(&app,Method::PUT,"/_palomar/webhook",Some(json!({"scope":"app","callback_url":"http://app.test/cb","verify_token":"secret","fields":["messages"]}))).await.0,StatusCode::OK);
     assert_eq!(call(&app,Method::POST,"/v26.0/1000000000000201",Some(json!({"webhook_configuration":{"override_callback_uri":"http://phone.test/cb","verify_token":"secret"}}))).await.0,StatusCode::OK);
     let id = create(&app, "hello_world", "en_US").await;
     review(&app, &id, "APPROVED").await;
@@ -576,13 +576,13 @@ async fn template_webhooks_use_their_subscription_and_the_app_callback_despite_o
             .count(),
         0
     );
-    assert_eq!(call(&app,Method::PUT,"/_emulator/webhook",Some(json!({"scope":"waba","callback_url":"http://waba.test/cb","verify_token":"secret","fields":["message_template_status_update"]}))).await.0,StatusCode::OK);
+    assert_eq!(call(&app,Method::PUT,"/_palomar/webhook",Some(json!({"scope":"waba","callback_url":"http://waba.test/cb","verify_token":"secret","fields":["message_template_status_update"]}))).await.0,StatusCode::OK);
     assert_eq!(
         call(
             &app,
             Method::POST,
             &format!(
-                "/_emulator/webhooks/{}/redeliver",
+                "/_palomar/webhooks/{}/redeliver",
                 capture["id"].as_str().unwrap()
             ),
             None
@@ -612,7 +612,7 @@ async fn template_webhooks_use_their_subscription_and_the_app_callback_despite_o
     call(
         &app,
         Method::POST,
-        "/_emulator/sessions/15551230001/messages",
+        "/_palomar/sessions/15551230001/messages",
         Some(json!({"text":{"body":"message field must stay unsubscribed"}})),
     )
     .await;
@@ -644,7 +644,7 @@ async fn template_live_changes_precede_webhooks_and_request_completion() {
         .oneshot(
             Request::builder()
                 .header("host", "localhost:4590")
-                .uri("/_emulator/events")
+                .uri("/_palomar/events")
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -686,7 +686,7 @@ async fn disabling_auto_review_only_affects_future_scheduling() {
         call(
             &app,
             Method::PUT,
-            "/_emulator/settings",
+            "/_palomar/settings",
             Some(json!({"auto_review_templates":false}))
         )
         .await

@@ -72,7 +72,7 @@ export function AccountsPage({
             onSubmit={(event) => {
               event.preventDefault();
               void action(async () => {
-                await controlRequest("/_emulator/wabas", "POST", {
+                await controlRequest("/_palomar/wabas", "POST", {
                   name,
                   business_id: owner,
                 });
@@ -212,7 +212,7 @@ function Account({
               event.preventDefault();
               void action(
                 () =>
-                  controlRequest(`/_emulator/wabas/${id}`, "PATCH", {
+                  controlRequest(`/_palomar/wabas/${id}`, "PATCH", {
                     name: draft,
                   }),
                 "WABA renamed.",
@@ -243,7 +243,7 @@ function Account({
             description={`Delete ${name} (${id})? Only an empty WABA can be removed. Its issued credentials will be revoked.`}
             remove={() =>
               action(
-                () => controlRequest(`/_emulator/wabas/${id}`, "DELETE"),
+                () => controlRequest(`/_palomar/wabas/${id}`, "DELETE"),
                 "Empty WABA deleted.",
               )
             }

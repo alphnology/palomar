@@ -129,7 +129,7 @@ async fn checkpoints_restore_media_private_pins_structured_messages_and_unique_i
     let (app, state) = application(&["--enforce-window", "--sent-delay-ms", "60000"]);
     let file = upload(&app, "text/plain", b"persisted bytes").await;
     call(&app, Method::POST, PHONE, Some(json!({"pin":"091827"}))).await;
-    let inbound = "/_emulator/sessions/15551230001/messages";
+    let inbound = "/_palomar/sessions/15551230001/messages";
     for body in [
         json!({"text":{"body":"hello"}}),
         json!({"type":"document","document":{"id":file,"caption":"saved caption"}}),
@@ -146,7 +146,7 @@ async fn checkpoints_restore_media_private_pins_structured_messages_and_unique_i
     call(
         &app,
         Method::POST,
-        &format!("/_emulator/templates/{template_id}/review"),
+        &format!("/_palomar/templates/{template_id}/review"),
         Some(json!({"status":"APPROVED"})),
     )
     .await;
@@ -157,7 +157,7 @@ async fn checkpoints_restore_media_private_pins_structured_messages_and_unique_i
     state.save_checkpoint(&workspace.file()).unwrap();
     let (restored_app, restored) = application(&["--enforce-window", "--sent-delay-ms", "60000"]);
     restored.restore_checkpoint(&workspace.file()).unwrap();
-    let snapshot = call(&restored_app, Method::GET, "/_emulator/state", None)
+    let snapshot = call(&restored_app, Method::GET, "/_palomar/state", None)
         .await
         .1;
     assert!(!snapshot.to_string().contains("091827"));
@@ -225,7 +225,7 @@ async fn corrupt_unsupported_and_inconsistent_checkpoints_do_not_mutate_live_sta
     state.restore_checkpoint(&workspace.file()).unwrap();
     state.save_checkpoint(&workspace.file()).unwrap();
     let good = std::fs::read(workspace.file()).unwrap();
-    let original = call(&app, Method::GET, "/_emulator/state", None).await.1;
+    let original = call(&app, Method::GET, "/_palomar/state", None).await.1;
     for (key, value) in [
         ("version", json!(999)),
         ("next_id", json!(0)),
@@ -236,7 +236,7 @@ async fn corrupt_unsupported_and_inconsistent_checkpoints_do_not_mutate_live_sta
         std::fs::write(workspace.file(), snapshot.to_string()).unwrap();
         assert!(state.restore_checkpoint(&workspace.file()).is_err());
         assert_eq!(
-            call(&app, Method::GET, "/_emulator/state", None).await.1,
+            call(&app, Method::GET, "/_palomar/state", None).await.1,
             original
         );
     }
@@ -395,12 +395,12 @@ async fn private_callbacks_subscriptions_and_redelivery_survive_restart_without_
     let receiver = Arc::new(Receiver::default());
     let state = AppState::with_services(config(), Arc::new(FixedClock), receiver.clone());
     let app = router(state.clone());
-    let result = call(&app, Method::PUT, "/_emulator/webhook", Some(json!({"scope":"app","callback_url":"https://receiver.test/cb?key=private-callback-marker","verify_token":"private-verify-marker","fields":["messages"]}))).await;
+    let result = call(&app, Method::PUT, "/_palomar/webhook", Some(json!({"scope":"app","callback_url":"https://receiver.test/cb?key=private-callback-marker","verify_token":"private-verify-marker","fields":["messages"]}))).await;
     assert_eq!(result.0, StatusCode::OK, "{result:?}");
     call(
         &app,
         Method::POST,
-        "/_emulator/sessions/15551230001/messages",
+        "/_palomar/sessions/15551230001/messages",
         Some(json!({"text":{"body":"Saved event"}})),
     )
     .await;
@@ -411,7 +411,7 @@ async fn private_callbacks_subscriptions_and_redelivery_survive_restart_without_
     tokio::task::yield_now().await;
     assert!(other.posts.lock().unwrap().is_empty());
     let restored_app = router(restored);
-    let snapshot = call(&restored_app, Method::GET, "/_emulator/state", None)
+    let snapshot = call(&restored_app, Method::GET, "/_palomar/state", None)
         .await
         .1;
     assert_eq!(snapshot["data"]["subscriptions"]["subscribed"], true);
@@ -426,7 +426,7 @@ async fn private_callbacks_subscriptions_and_redelivery_survive_restart_without_
         call(
             &restored_app,
             Method::POST,
-            &format!("/_emulator/webhooks/{hook}/redeliver"),
+            &format!("/_palomar/webhooks/{hook}/redeliver"),
             None
         )
         .await
@@ -456,7 +456,7 @@ async fn restoring_rebuilds_qr_origins_and_never_rewinds_a_live_allocation_count
     let first = call(
         &app,
         Method::POST,
-        "/_emulator/phone_numbers",
+        "/_palomar/phone_numbers",
         Some(json!({"display_phone_number":"15550100002","verified_name":"First"})),
     )
     .await
@@ -465,7 +465,7 @@ async fn restoring_rebuilds_qr_origins_and_never_rewinds_a_live_allocation_count
     let second = call(
         &app,
         Method::POST,
-        "/_emulator/phone_numbers",
+        "/_palomar/phone_numbers",
         Some(json!({"display_phone_number":"15550100002","verified_name":"Second"})),
     )
     .await
@@ -480,7 +480,7 @@ async fn restoring_rebuilds_qr_origins_and_never_rewinds_a_live_allocation_count
         .unwrap();
     let restored = AppState::with_clock(config, Arc::new(FixedClock));
     restored.restore_checkpoint(&workspace.file()).unwrap();
-    let snapshot = call(&router(restored), Method::GET, "/_emulator/state", None)
+    let snapshot = call(&router(restored), Method::GET, "/_palomar/state", None)
         .await
         .1;
     let code = qr["code"].as_str().unwrap();
@@ -498,7 +498,7 @@ async fn checkpoint_round_trips_reaction_history_without_replaying_reactions() {
     let id = call(
         &app,
         Method::POST,
-        "/_emulator/sessions/15551230001/messages",
+        "/_palomar/sessions/15551230001/messages",
         Some(json!({"text":{"body":"React to this"}})),
     )
     .await
@@ -511,7 +511,7 @@ async fn checkpoint_round_trips_reaction_history_without_replaying_reactions() {
             call(
                 &app,
                 Method::POST,
-                "/_emulator/sessions/15551230001/messages",
+                "/_palomar/sessions/15551230001/messages",
                 Some(json!({"type":"reaction","reaction":{"message_id":id,"emoji":emoji}}))
             )
             .await
@@ -522,10 +522,10 @@ async fn checkpoint_round_trips_reaction_history_without_replaying_reactions() {
     state.save_checkpoint(&workspace.file()).unwrap();
     let (other, restored) = application(&[]);
     restored.restore_checkpoint(&workspace.file()).unwrap();
-    let before = call(&app, Method::GET, "/_emulator/conversations", None)
+    let before = call(&app, Method::GET, "/_palomar/conversations", None)
         .await
         .1;
-    let after = call(&other, Method::GET, "/_emulator/conversations", None)
+    let after = call(&other, Method::GET, "/_palomar/conversations", None)
         .await
         .1;
     assert_eq!(after, before);
@@ -544,7 +544,7 @@ async fn version_one_fixture_from_the_original_binary_migrates_owners_and_preser
     let (app, state) = application(&[]);
     state.restore_checkpoint(&workspace.file()).unwrap();
     assert_eq!(std::fs::read(workspace.file()).unwrap(), legacy);
-    let snapshot = call(&app, Method::GET, "/_emulator/state", None).await.1;
+    let snapshot = call(&app, Method::GET, "/_palomar/state", None).await.1;
     let waba = "1000000000000101";
     assert_eq!(
         snapshot["data"]["phone_numbers"]["1000000000000201"]["waba_id"],
@@ -593,7 +593,7 @@ async fn version_one_fixture_from_the_original_binary_migrates_owners_and_preser
 async fn ambiguous_legacy_ownership_is_rejected_before_live_mutation_or_backup_creation() {
     let workspace = Workspace::new();
     let (app, state) = application(&[]);
-    let before = call(&app, Method::GET, "/_emulator/state", None).await.1;
+    let before = call(&app, Method::GET, "/_palomar/state", None).await.1;
     for kind in ["owner", "phone", "envelope"] {
         let mut legacy: Value =
             serde_json::from_slice(include_bytes!("fixtures/checkpoint-v1.json")).unwrap();
@@ -613,7 +613,7 @@ async fn ambiguous_legacy_ownership_is_rejected_before_live_mutation_or_backup_c
         std::fs::write(workspace.file(), legacy.to_string()).unwrap();
         assert!(state.restore_checkpoint(&workspace.file()).is_err());
         assert_eq!(
-            call(&app, Method::GET, "/_emulator/state", None).await.1,
+            call(&app, Method::GET, "/_palomar/state", None).await.1,
             before
         );
     }
@@ -648,7 +648,7 @@ async fn multiple_account_owners_callbacks_and_historical_bytes_survive_restart(
     let business = call(
         &app,
         Method::POST,
-        "/_emulator/businesses",
+        "/_palomar/businesses",
         Some(json!({"name":"Second business"})),
     )
     .await
@@ -659,7 +659,7 @@ async fn multiple_account_owners_callbacks_and_historical_bytes_survive_restart(
     let b = call(
         &app,
         Method::POST,
-        "/_emulator/wabas",
+        "/_palomar/wabas",
         Some(json!({"name":"Second account","business_id":business})),
     )
     .await
@@ -670,7 +670,7 @@ async fn multiple_account_owners_callbacks_and_historical_bytes_survive_restart(
     let phone = call(
         &app,
         Method::POST,
-        "/_emulator/phone_numbers",
+        "/_palomar/phone_numbers",
         Some(json!({"waba_id":b,"display_phone_number":"15550100002","verified_name":"Second"})),
     )
     .await
@@ -700,14 +700,14 @@ async fn multiple_account_owners_callbacks_and_historical_bytes_survive_restart(
         ),
         ("waba", b.as_str(), "https://second.test/cb?key=beta"),
     ] {
-        assert_eq!(call(&app, Method::PUT, "/_emulator/webhook", Some(json!({"scope":scope,"waba_id":waba,"callback_url":url,"verify_token":"fixture","fields":["messages"]}))).await.0, StatusCode::OK);
+        assert_eq!(call(&app, Method::PUT, "/_palomar/webhook", Some(json!({"scope":scope,"waba_id":waba,"callback_url":url,"verify_token":"fixture","fields":["messages"]}))).await.0, StatusCode::OK);
     }
     for id in ["1000000000000201", phone.as_str()] {
         assert_eq!(
             call(
                 &app,
                 Method::POST,
-                "/_emulator/sessions/15551230001/messages",
+                "/_palomar/sessions/15551230001/messages",
                 Some(json!({"phone_number_id":id,"text":{"body":"Preserve signed history"}}))
             )
             .await
@@ -716,13 +716,13 @@ async fn multiple_account_owners_callbacks_and_historical_bytes_survive_restart(
         );
     }
     tokio::task::yield_now().await;
-    let before = call(&app, Method::GET, "/_emulator/state", None).await.1;
+    let before = call(&app, Method::GET, "/_palomar/state", None).await.1;
     state.save_checkpoint(&workspace.file()).unwrap();
     let receiver = Arc::new(Receiver::default());
     let restored = services(receiver.clone());
     let other = router(restored.clone());
     restored.restore_checkpoint(&workspace.file()).unwrap();
-    let after = call(&other, Method::GET, "/_emulator/state", None).await.1;
+    let after = call(&other, Method::GET, "/_palomar/state", None).await.1;
     for field in [
         "businesses",
         "wabas",
@@ -770,7 +770,7 @@ async fn multiple_account_owners_callbacks_and_historical_bytes_survive_restart(
             call(
                 &other,
                 Method::POST,
-                &format!("/_emulator/webhooks/{id}/redeliver"),
+                &format!("/_palomar/webhooks/{id}/redeliver"),
                 None
             )
             .await
@@ -787,7 +787,7 @@ async fn multiple_account_owners_callbacks_and_historical_bytes_survive_restart(
             "https://second.test/cb?key=beta"
         ]
     );
-    let after = call(&other, Method::GET, "/_emulator/state", None).await.1;
+    let after = call(&other, Method::GET, "/_palomar/state", None).await.1;
     let saved = std::fs::read(workspace.file()).unwrap();
     let mut forged: Value = serde_json::from_slice(&saved).unwrap();
     let mut body: Value =
@@ -797,7 +797,7 @@ async fn multiple_account_owners_callbacks_and_historical_bytes_survive_restart(
     std::fs::write(workspace.file(), forged.to_string()).unwrap();
     assert!(restored.restore_checkpoint(&workspace.file()).is_err());
     assert_eq!(
-        call(&other, Method::GET, "/_emulator/state", None).await.1,
+        call(&other, Method::GET, "/_palomar/state", None).await.1,
         after
     );
     std::fs::write(workspace.file(), saved).unwrap();
@@ -808,7 +808,7 @@ async fn multiple_account_owners_callbacks_and_historical_bytes_survive_restart(
     std::fs::write(workspace.file(), manifest.to_string()).unwrap();
     assert!(restored.restore_checkpoint(&workspace.file()).is_err());
     assert_eq!(
-        call(&other, Method::GET, "/_emulator/state", None).await.1,
+        call(&other, Method::GET, "/_palomar/state", None).await.1,
         after
     );
 }
@@ -858,7 +858,7 @@ async fn restore_checks_present_content_references_but_preserves_deleted_history
 }
 
 async fn prepare_reference_checkpoint(app: &Router) -> (String, String, String, String, String) {
-    let inbound = "/_emulator/sessions/15551230001/messages";
+    let inbound = "/_palomar/sessions/15551230001/messages";
     let parent = call(
         app,
         Method::POST,
@@ -873,7 +873,7 @@ async fn prepare_reference_checkpoint(app: &Router) -> (String, String, String, 
     let other = call(
         app,
         Method::POST,
-        "/_emulator/sessions/15551230002/messages",
+        "/_palomar/sessions/15551230002/messages",
         Some(json!({"text":{"body":"Other conversation"}})),
     )
     .await
@@ -909,7 +909,7 @@ async fn prepare_reference_checkpoint(app: &Router) -> (String, String, String, 
         call(
             app,
             Method::POST,
-            &format!("/_emulator/templates/{template}/review"),
+            &format!("/_palomar/templates/{template}/review"),
             Some(json!({"status":"APPROVED"}))
         )
         .await
@@ -920,7 +920,7 @@ async fn prepare_reference_checkpoint(app: &Router) -> (String, String, String, 
     let waba = call(
         app,
         Method::POST,
-        "/_emulator/wabas",
+        "/_palomar/wabas",
         Some(json!({"name":"Other owner","business_id":"1000000000000000"})),
     )
     .await
@@ -931,7 +931,7 @@ async fn prepare_reference_checkpoint(app: &Router) -> (String, String, String, 
     let phone = call(
         app,
         Method::POST,
-        "/_emulator/phone_numbers",
+        "/_palomar/phone_numbers",
         Some(json!({"waba_id":waba,"display_phone_number":"15550100009","verified_name":"Other"})),
     )
     .await
@@ -1003,7 +1003,7 @@ async fn failed_autosaves_retry_with_capped_backoff_and_recover_without_new_chan
         call(
             &app,
             Method::PATCH,
-            "/_emulator/sessions/15551230001",
+            "/_palomar/sessions/15551230001",
             Some(json!({"name":"Saved after recovery"}))
         )
         .await
@@ -1045,7 +1045,7 @@ async fn shutdown_bypasses_autosave_retry_backoff() {
     call(
         &app,
         Method::PATCH,
-        "/_emulator/sessions/15551230001",
+        "/_palomar/sessions/15551230001",
         Some(json!({"name":"Final save"})),
     )
     .await;

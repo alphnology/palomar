@@ -170,7 +170,7 @@ export function ChatPhone({
     event.preventDefault();
     if (staleReply) return;
     if (
-      await action(`/_emulator/sessions/${session.wa_id}/messages`, "POST", {
+      await action(`/_palomar/sessions/${session.wa_id}/messages`, "POST", {
         phone_number_id: phone?.id,
         type: "text",
         text: { body },
@@ -214,7 +214,7 @@ export function ChatPhone({
           disabled={!enabled}
           aria-label={`${session.online ? "Go offline" : "Go online"} as ${session.name}`}
           onClick={() =>
-            void action(`/_emulator/sessions/${session.wa_id}`, "PATCH", {
+            void action(`/_palomar/sessions/${session.wa_id}`, "PATCH", {
               online: !session.online,
             })
           }
@@ -225,7 +225,7 @@ export function ChatPhone({
           disabled={!canRead}
           aria-label={`Mark messages read as ${session.name}`}
           onClick={() =>
-            void action(`/_emulator/sessions/${session.wa_id}/read`, "POST", {
+            void action(`/_palomar/sessions/${session.wa_id}/read`, "POST", {
               phone_number_id: phone?.id,
             })
           }
@@ -341,7 +341,7 @@ export function ChatPhone({
                       disabled={!enabled || !session.online}
                       reply={(payload) =>
                         action(
-                          `/_emulator/sessions/${session.wa_id}/messages`,
+                          `/_palomar/sessions/${session.wa_id}/messages`,
                           "POST",
                           { ...payload, phone_number_id: phone?.id },
                         )
@@ -370,7 +370,7 @@ export function ChatPhone({
                       }}
                       onReaction={(emoji) => {
                         void action(
-                          `/_emulator/sessions/${session.wa_id}/messages`,
+                          `/_palomar/sessions/${session.wa_id}/messages`,
                           "POST",
                           {
                             phone_number_id: phone?.id,
@@ -498,7 +498,7 @@ export function ChatPhone({
           <StructuredComposer
             disabled={!enabled || !session.online}
             send={(payload) =>
-              action(`/_emulator/sessions/${session.wa_id}/messages`, "POST", {
+              action(`/_palomar/sessions/${session.wa_id}/messages`, "POST", {
                 ...payload,
                 phone_number_id: phone.id,
               })
@@ -513,7 +513,7 @@ export function ChatPhone({
             disabled={!enabled || !session.online}
             send={(payload) =>
               action(
-                `/_emulator/sessions/${session.wa_id}/messages`,
+                `/_palomar/sessions/${session.wa_id}/messages`,
                 "POST",
                 payload,
               )

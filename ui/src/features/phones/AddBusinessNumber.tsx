@@ -27,7 +27,7 @@ export function AddBusinessNumber({
           setBusy(true);
           setIssue(null);
           setNotice(null);
-          void controlRequest("/_emulator/phone_numbers", "POST", {
+          void controlRequest("/_palomar/phone_numbers", "POST", {
             ...(wabaId ? { waba_id: wabaId } : {}),
             display_phone_number: number,
             verified_name: name,

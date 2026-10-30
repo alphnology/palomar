@@ -133,7 +133,7 @@ impl AppState {
     pub(crate) fn request_waba(&self, path: &str) -> Option<String> {
         let parts = path.split('/').collect::<Vec<_>>();
         let db = self.inner.db.read();
-        let id = if parts.get(1) == Some(&"_emulator") {
+        let id = if parts.get(1) == Some(&"_palomar") {
             parts.get(3)?
         } else {
             parts.get(2)?

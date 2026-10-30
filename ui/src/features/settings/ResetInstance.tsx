@@ -12,7 +12,7 @@ export function ResetInstance({ connected }: { connected: boolean }) {
     setIssue(null);
     setNotice(null);
     try {
-      await controlRequest("/_emulator/reset", "POST");
+      await controlRequest("/_palomar/reset", "POST");
       setConfirm(false);
       setNotice(
         "All WABAs restored to the original seeded instance. Request history is retained.",

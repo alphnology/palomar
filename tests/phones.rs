@@ -57,7 +57,7 @@ async fn post(app: &Router, edge: &str, body: Value) -> (StatusCode, Value) {
     call(app, Method::POST, &format!("{PHONE}{edge}"), Some(body)).await
 }
 async fn settings(app: &Router) -> Value {
-    call(app, Method::GET, "/_emulator/state", None).await.1["data"]["phone_settings"][ID].clone()
+    call(app, Method::GET, "/_palomar/state", None).await.1["data"]["phone_settings"][ID].clone()
 }
 fn message() -> Value {
     json!({"messaging_product":"whatsapp","to":"15551230001","text":{"body":"hello"}})
@@ -385,7 +385,7 @@ async fn reset_restores_profile_registration_and_removes_the_pin() {
         json!({"messaging_product":"whatsapp","about":"Changed"}),
     )
     .await;
-    call(&app, Method::POST, "/_emulator/reset", None).await;
+    call(&app, Method::POST, "/_palomar/reset", None).await;
     assert_eq!(settings(&app).await, seeded);
     assert_eq!(
         post(
@@ -397,7 +397,7 @@ async fn reset_restores_profile_registration_and_removes_the_pin() {
         .0,
         StatusCode::OK
     );
-    let snapshot = call(&app, Method::GET, "/_emulator/state", None).await.1;
+    let snapshot = call(&app, Method::GET, "/_palomar/state", None).await.1;
     assert!(!snapshot.to_string().contains(PIN));
 }
 
@@ -453,14 +453,14 @@ async fn deliveries_accepted_before_deregistration_keep_their_existing_lifecycle
     tokio::task::yield_now().await;
     tokio::time::advance(std::time::Duration::from_millis(100)).await;
     tokio::task::yield_now().await;
-    let messages = call(&app, Method::GET, "/_emulator/conversations", None)
+    let messages = call(&app, Method::GET, "/_palomar/conversations", None)
         .await
         .1;
     assert_eq!(messages["data"][0]["status"], "delivered");
     let inbound = call(
         &app,
         Method::POST,
-        "/_emulator/sessions/15551230001/messages",
+        "/_palomar/sessions/15551230001/messages",
         Some(json!({"text":{"body":"hello"}})),
     )
     .await;
@@ -493,7 +493,7 @@ async fn phone_events_precede_request_completion_and_omit_pin_values() {
         .oneshot(
             Request::builder()
                 .header("host", "localhost:4590")
-                .uri("/_emulator/events")
+                .uri("/_palomar/events")
                 .body(Body::empty())
                 .unwrap(),
         )

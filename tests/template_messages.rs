@@ -72,7 +72,7 @@ async fn review(app: &Router, id: &str, status: &str) {
         call(
             app,
             Method::POST,
-            &format!("/_emulator/templates/{id}/review"),
+            &format!("/_palomar/templates/{id}/review"),
             Some(json!({"status":status}))
         )
         .await
@@ -93,7 +93,7 @@ fn send(name: &str, language: &str, components: Value) -> Value {
 }
 
 async fn messages(app: &Router) -> Value {
-    call(app, Method::GET, "/_emulator/conversations", None)
+    call(app, Method::GET, "/_palomar/conversations", None)
         .await
         .1["data"]
         .clone()
@@ -142,12 +142,12 @@ async fn approved_templates_render_header_body_footer_and_emit_normal_delivery_s
     call(
         &app,
         Method::POST,
-        "/_emulator/sessions/15551230001/read",
+        "/_palomar/sessions/15551230001/read",
         Some(json!({})),
     )
     .await;
     assert_eq!(messages(&app).await[0]["status"], "read");
-    let hooks = call(&app, Method::GET, "/_emulator/webhooks", None).await.1["data"].clone();
+    let hooks = call(&app, Method::GET, "/_palomar/webhooks", None).await.1["data"].clone();
     for (capture, expected) in
         hooks
             .as_array()
@@ -327,7 +327,7 @@ async fn accepted_messages_survive_template_edits_deletion_and_offline_queueing(
     call(
         &app,
         Method::PATCH,
-        "/_emulator/sessions/15551230001",
+        "/_palomar/sessions/15551230001",
         Some(json!({"online":false})),
     )
     .await;
@@ -352,7 +352,7 @@ async fn accepted_messages_survive_template_edits_deletion_and_offline_queueing(
     call(
         &app,
         Method::PATCH,
-        "/_emulator/sessions/15551230001",
+        "/_palomar/sessions/15551230001",
         Some(json!({"online":true})),
     )
     .await;
@@ -372,7 +372,7 @@ async fn text_and_template_faults_are_independent_and_invalid_sends_do_not_consu
             call(
                 &app,
                 Method::POST,
-                "/_emulator/faults",
+                "/_palomar/faults",
                 Some(json!({"message_type":kind,"mode":mode,"code":code,"count":1}))
             )
             .await
@@ -412,7 +412,7 @@ async fn text_and_template_faults_are_independent_and_invalid_sends_do_not_consu
     let result=call(&app,Method::POST,PHONE,Some(json!({"messaging_product":"whatsapp","to":"15551230001","text":{"body":"matches text rule"}}))).await;
     assert_eq!(result.0, StatusCode::BAD_REQUEST);
     assert_eq!(result.1["error"]["code"], 131_049);
-    let faults = call(&app, Method::GET, "/_emulator/faults", None).await.1;
+    let faults = call(&app, Method::GET, "/_palomar/faults", None).await.1;
     assert!(
         faults["data"]
             .as_array()
@@ -481,12 +481,12 @@ async fn reset_and_shutdown_cancel_template_delivery_without_reusing_message_ids
     .await
     .1["messages"][0]["id"]
         .clone();
-    call(&app, Method::POST, "/_emulator/reset", None).await;
+    call(&app, Method::POST, "/_palomar/reset", None).await;
     tokio::task::yield_now().await;
     tick(1000).await;
     assert_eq!(messages(&app).await, json!([]));
     assert_eq!(
-        call(&app, Method::GET, "/_emulator/webhooks", None).await.1["data"],
+        call(&app, Method::GET, "/_palomar/webhooks", None).await.1["data"],
         json!([])
     );
     let id = create(&app, "reset", "en_US", plain()).await;
@@ -526,7 +526,7 @@ async fn form_sends_support_sdk_defaults_reply_context_and_callback_data() {
     let inbound = call(
         &app,
         Method::POST,
-        "/_emulator/sessions/15551230001/messages",
+        "/_palomar/sessions/15551230001/messages",
         Some(json!({"text":{"body":"Hello"}})),
     )
     .await
@@ -572,7 +572,7 @@ async fn form_sends_support_sdk_defaults_reply_context_and_callback_data() {
         StatusCode::BAD_REQUEST
     );
     tick(100).await;
-    let hooks = call(&app, Method::GET, "/_emulator/webhooks", None).await.1["data"].clone();
+    let hooks = call(&app, Method::GET, "/_palomar/webhooks", None).await.1["data"].clone();
     let status: Value = serde_json::from_str(hooks[2]["body"].as_str().unwrap()).unwrap();
     assert_eq!(
         status["entry"][0]["changes"][0]["value"]["statuses"][0]["biz_opaque_callback_data"],

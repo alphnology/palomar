@@ -15,10 +15,10 @@ async fn hostile_requests_cannot_mutate_or_open_sensitive_streams() {
     let app = router(AppState::new(Config::from_arg_matches(&matches).unwrap()));
     let before = snapshot(&app).await;
     for (method, path) in [
-        (Method::POST, "/_emulator/reset"),
-        (Method::POST, "/_emulator/sessions/15551230001/messages"),
-        (Method::GET, "/_emulator/events"),
-        (Method::GET, "/_emulator/state"),
+        (Method::POST, "/_palomar/reset"),
+        (Method::POST, "/_palomar/sessions/15551230001/messages"),
+        (Method::GET, "/_palomar/events"),
+        (Method::GET, "/_palomar/state"),
         (Method::POST, "/v26.0/1000000000000201/messages"),
     ] {
         let response = app
@@ -49,7 +49,7 @@ async fn snapshot(app: &axum::Router) -> serde_json::Value {
         .clone()
         .oneshot(
             Request::builder()
-                .uri("/_emulator/state")
+                .uri("/_palomar/state")
                 .header("host", "localhost:4590")
                 .body(Body::empty())
                 .unwrap(),

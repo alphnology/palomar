@@ -95,7 +95,7 @@ async fn production_http_verifies_challenge_and_posts_the_captured_signed_bytes(
     let (status, result) = call(
         &app,
         Method::PUT,
-        "/_emulator/webhook",
+        "/_palomar/webhook",
         Some(json!({"callback_url":callback,"verify_token":"local-test-token"})),
     )
     .await;
@@ -104,14 +104,14 @@ async fn production_http_verifies_challenge_and_posts_the_captured_signed_bytes(
     call(
         &app,
         Method::POST,
-        "/_emulator/sessions/15551230001/messages",
+        "/_palomar/sessions/15551230001/messages",
         Some(json!({"text":{"body":"Actual HTTP 🕊️"}})),
     )
     .await;
     tokio::time::timeout(std::time::Duration::from_secs(5), notification)
         .await
         .unwrap();
-    let (_, journal) = call(&app, Method::GET, "/_emulator/webhooks", None).await;
+    let (_, journal) = call(&app, Method::GET, "/_palomar/webhooks", None).await;
     {
         let captured = receiver.captured.lock().unwrap();
         let (body, signature) = captured.as_ref().unwrap();

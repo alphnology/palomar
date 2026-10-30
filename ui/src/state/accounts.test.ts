@@ -136,7 +136,7 @@ it("shows only requests that the server attributes to the chosen account", () =>
       {
         id: "global",
         method: "POST",
-        route: "/_emulator/reset",
+        route: "/_palomar/reset",
         status: 200,
         waba_id: null,
       },

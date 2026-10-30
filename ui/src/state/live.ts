@@ -16,7 +16,7 @@ export function connectLive(
   onStatus: (status: ConnectionStatus) => void,
   onIssue: (issue: string | null) => void,
   createSource: () => EventSourceLike = () =>
-    new EventSource("/_emulator/events"),
+    new EventSource("/_palomar/events"),
 ): () => void {
   let disposed = false;
   let failures = 0;

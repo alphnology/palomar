@@ -54,7 +54,7 @@ async fn call(
 #[tokio::test]
 async fn settings_patch_is_atomic_bounded_secret_free_and_preserved_by_reset() {
     let (app, _) = application(&[]);
-    let path = "/_emulator/settings";
+    let path = "/_palomar/settings";
     let defaults = call(&app, Method::GET, path, None).await.1;
     for body in [
         json!({"sent_delay_ms":60001}),
@@ -77,7 +77,7 @@ async fn settings_patch_is_atomic_bounded_secret_free_and_preserved_by_reset() {
     assert_eq!(result.0, StatusCode::OK);
     assert_eq!(result.1["data"]["delivered_delay_ms"], 100);
     assert!(!result.1.to_string().contains("EMULATOR_TOKEN"));
-    call(&app, Method::POST, "/_emulator/reset", None).await;
+    call(&app, Method::POST, "/_palomar/reset", None).await;
     assert_eq!(call(&app, Method::GET, path, None).await.1, result.1);
     let response = app
         .clone()
@@ -120,7 +120,7 @@ async fn runtime_policy_applies_and_existing_delivery_deadlines_remain_stable() 
     call(
         &app,
         Method::PUT,
-        "/_emulator/settings",
+        "/_palomar/settings",
         Some(json!({"delivered_delay_ms":1000})),
     )
     .await;
@@ -130,19 +130,19 @@ async fn runtime_policy_applies_and_existing_delivery_deadlines_remain_stable() 
     call(
         &app,
         Method::PUT,
-        "/_emulator/settings",
+        "/_palomar/settings",
         Some(json!({"delivered_delay_ms":0,"sent_delay_ms":0})),
     )
     .await;
     tokio::task::yield_now().await;
-    let messages = call(&app, Method::GET, "/_emulator/conversations", None)
+    let messages = call(&app, Method::GET, "/_palomar/conversations", None)
         .await
         .1;
     assert_eq!(messages["data"][0]["status"], "sent");
     tokio::time::advance(std::time::Duration::from_millis(1000)).await;
     tokio::task::yield_now().await;
     assert_eq!(
-        call(&app, Method::GET, "/_emulator/conversations", None)
+        call(&app, Method::GET, "/_palomar/conversations", None)
             .await
             .1["data"][0]["status"],
         "delivered"
@@ -150,7 +150,7 @@ async fn runtime_policy_applies_and_existing_delivery_deadlines_remain_stable() 
     call(
         &app,
         Method::PUT,
-        "/_emulator/settings",
+        "/_palomar/settings",
         Some(json!({"enforce_window":true,"auto_create_sessions":false})),
     )
     .await;
@@ -159,7 +159,7 @@ async fn runtime_policy_applies_and_existing_delivery_deadlines_remain_stable() 
     tokio::time::advance(std::time::Duration::from_millis(1)).await;
     tokio::task::yield_now().await;
     assert_eq!(
-        call(&app, Method::GET, "/_emulator/conversations", None)
+        call(&app, Method::GET, "/_palomar/conversations", None)
             .await
             .1["data"][1]["error"]["code"],
         131_047

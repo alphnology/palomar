@@ -50,7 +50,7 @@ async fn issue(app: &Router, access: &str) -> Value {
     let result = call(
         app,
         Method::POST,
-        "/_emulator/credentials",
+        "/_palomar/credentials",
         "EMULATOR_TOKEN",
         Some(json!({"name":"Client","waba_id":A,"access":access})),
     )
@@ -75,7 +75,7 @@ async fn issued_tokens_enforce_owners_and_methods_in_strict_and_lenient_modes() 
         let b = call(
             &app,
             Method::POST,
-            "/_emulator/wabas",
+            "/_palomar/wabas",
             "EMULATOR_TOKEN",
             Some(json!({"name":"Other"})),
         )
@@ -155,7 +155,7 @@ async fn issued_tokens_enforce_owners_and_methods_in_strict_and_lenient_modes() 
                 &app,
                 Method::DELETE,
                 &format!(
-                    "/_emulator/credentials/{}",
+                    "/_palomar/credentials/{}",
                     write["data"]["id"].as_str().unwrap()
                 ),
                 "EMULATOR_TOKEN",
@@ -239,7 +239,7 @@ async fn media_upload_metadata_download_and_deletion_require_owned_access() {
     let b = call(
         &app,
         Method::POST,
-        "/_emulator/wabas",
+        "/_palomar/wabas",
         "EMULATOR_TOKEN",
         Some(json!({"name":"B"})),
     )
@@ -251,7 +251,7 @@ async fn media_upload_metadata_download_and_deletion_require_owned_access() {
     let other = call(
         &app,
         Method::POST,
-        "/_emulator/credentials",
+        "/_palomar/credentials",
         "EMULATOR_TOKEN",
         Some(json!({"name":"Other","waba_id":b,"access":"read_write"})),
     )
@@ -297,7 +297,7 @@ async fn credentials_are_bounded_redacted_ephemeral_and_never_fall_back_after_re
             call(
                 &app,
                 Method::POST,
-                "/_emulator/credentials",
+                "/_palomar/credentials",
                 "EMULATOR_TOKEN",
                 Some(body)
             )
@@ -309,9 +309,9 @@ async fn credentials_are_bounded_redacted_ephemeral_and_never_fall_back_after_re
     let issued = issue(&app, "read_only").await;
     let token = issued["access_token"].as_str().unwrap();
     for path in [
-        "/_emulator/credentials",
-        "/_emulator/state",
-        "/_emulator/requests",
+        "/_palomar/credentials",
+        "/_palomar/state",
+        "/_palomar/requests",
     ] {
         assert!(
             !call(&app, Method::GET, path, "EMULATOR_TOKEN", None)
@@ -336,7 +336,7 @@ async fn credentials_are_bounded_redacted_ephemeral_and_never_fall_back_after_re
         call(
             &app,
             Method::POST,
-            "/_emulator/credentials",
+            "/_palomar/credentials",
             "EMULATOR_TOKEN",
             Some(json!({"name":"Full","waba_id":A,"access":"read_only"}))
         )
@@ -347,7 +347,7 @@ async fn credentials_are_bounded_redacted_ephemeral_and_never_fall_back_after_re
     call(
         &app,
         Method::POST,
-        "/_emulator/reset",
+        "/_palomar/reset",
         "EMULATOR_TOKEN",
         None,
     )
@@ -362,7 +362,7 @@ async fn credentials_are_bounded_redacted_ephemeral_and_never_fall_back_after_re
         call(
             &app,
             Method::GET,
-            "/_emulator/credentials",
+            "/_palomar/credentials",
             "EMULATOR_TOKEN",
             None
         )
@@ -468,7 +468,7 @@ async fn template_nodes_query_tokens_and_header_precedence_cannot_bypass_scope()
     let b = call(
         &app,
         Method::POST,
-        "/_emulator/wabas",
+        "/_palomar/wabas",
         "EMULATOR_TOKEN",
         Some(json!({"name":"B"})),
     )
@@ -519,7 +519,7 @@ async fn deleting_an_empty_waba_revokes_its_credentials_without_touching_other_a
     let b = call(
         &app,
         Method::POST,
-        "/_emulator/wabas",
+        "/_palomar/wabas",
         "EMULATOR_TOKEN",
         Some(json!({"name":"Temporary"})),
     )
@@ -531,7 +531,7 @@ async fn deleting_an_empty_waba_revokes_its_credentials_without_touching_other_a
     let issued = call(
         &app,
         Method::POST,
-        "/_emulator/credentials",
+        "/_palomar/credentials",
         "EMULATOR_TOKEN",
         Some(json!({"name":"Temporary","waba_id":b,"access":"read_only"})),
     )
@@ -542,7 +542,7 @@ async fn deleting_an_empty_waba_revokes_its_credentials_without_touching_other_a
         call(
             &app,
             Method::DELETE,
-            &format!("/_emulator/wabas/{b}"),
+            &format!("/_palomar/wabas/{b}"),
             "EMULATOR_TOKEN",
             None
         )
@@ -566,7 +566,7 @@ async fn deleting_an_empty_waba_revokes_its_credentials_without_touching_other_a
         call(
             &app,
             Method::GET,
-            "/_emulator/credentials",
+            "/_palomar/credentials",
             "EMULATOR_TOKEN",
             None
         )

@@ -55,7 +55,7 @@ export function testPreview(value: unknown): TestPreview {
 }
 export async function loadFields(signal: AbortSignal) {
   return fieldCatalog(
-    await readJson(await request("/_emulator/webhook-fields", { signal })),
+    await readJson(await request("/_palomar/webhook-fields", { signal })),
   );
 }
 async function jsonCommand(
@@ -77,12 +77,12 @@ export function saveFields(settings: {
   fields: string[];
   versions: Record<string, string>;
 }) {
-  return jsonCommand("/_emulator/webhook-fields", "PUT", settings);
+  return jsonCommand("/_palomar/webhook-fields", "PUT", settings);
 }
 export async function previewTest(command: TestCommand, signal: AbortSignal) {
   return testPreview(
     await jsonCommand(
-      "/_emulator/webhook-tests/preview",
+      "/_palomar/webhook-tests/preview",
       "POST",
       command,
       signal,
@@ -90,7 +90,7 @@ export async function previewTest(command: TestCommand, signal: AbortSignal) {
   );
 }
 export async function sendTest(command: TestCommand): Promise<string> {
-  const value = await jsonCommand("/_emulator/webhook-tests", "POST", command);
+  const value = await jsonCommand("/_palomar/webhook-tests", "POST", command);
   if (!record(value) || typeof value.data !== "string")
     throw new Error("Invalid webhook test capture response.");
   return value.data;

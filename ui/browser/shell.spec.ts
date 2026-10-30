@@ -52,7 +52,7 @@ test.beforeEach(async ({ page }) => {
   const dist = resolve("dist");
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
-    if (url.pathname === "/_emulator/events") {
+    if (url.pathname === "/_palomar/events") {
       const state = {
         ...snapshot,
         requests: [
@@ -73,7 +73,7 @@ test.beforeEach(async ({ page }) => {
       return;
     }
     if (
-      url.pathname === "/_emulator/webhook-fields" &&
+      url.pathname === "/_palomar/webhook-fields" &&
       route.request().method() === "GET"
     ) {
       await route.fulfill({
@@ -86,11 +86,11 @@ test.beforeEach(async ({ page }) => {
       });
       return;
     }
-    if (url.pathname === "/_emulator/credentials") {
+    if (url.pathname === "/_palomar/credentials") {
       await route.fulfill({ status: 200, json: { data: [] } });
       return;
     }
-    if (url.pathname === "/_emulator/reset") {
+    if (url.pathname === "/_palomar/reset") {
       expect(route.request().method()).toBe("POST");
       await route.fulfill({ status: 200, json: { success: true } });
       return;
@@ -486,7 +486,7 @@ test("creates a simulated user with normalized server fields", async ({
   page,
 }) => {
   await useSnapshot(page, snapshot);
-  await page.route("**/_emulator/sessions", async (route) => {
+  await page.route("**/_palomar/sessions", async (route) => {
     expect(route.request().method()).toBe("POST");
     expect(route.request().postDataJSON()).toEqual({
       wa_id: "+15551230003",
@@ -511,7 +511,7 @@ test("updates runtime settings and adds a scoped failure rule", async ({
   page,
 }) => {
   await useSnapshot(page, snapshot);
-  await page.route("**/_emulator/settings", async (route) => {
+  await page.route("**/_palomar/settings", async (route) => {
     expect(route.request().method()).toBe("PUT");
     expect(route.request().postDataJSON()).toEqual({ enforce_window: true });
     await route.fulfill({
@@ -519,7 +519,7 @@ test("updates runtime settings and adds a scoped failure rule", async ({
       json: { data: { ...snapshot.settings, enforce_window: true } },
     });
   });
-  await page.route("**/_emulator/faults", async (route) => {
+  await page.route("**/_palomar/faults", async (route) => {
     expect(route.request().postDataJSON()).toEqual({
       recipient: "15551230001",
       waba_id: "1000000000000101",
@@ -549,7 +549,7 @@ test("updates runtime settings and adds a scoped failure rule", async ({
 test("sends a location from a simulated user", async ({ page }) => {
   await useSnapshot(page, snapshot);
   await page.route(
-    "**/_emulator/sessions/15551230001/messages",
+    "**/_palomar/sessions/15551230001/messages",
     async (route) => {
       expect(route.request().postDataJSON()).toEqual({
         type: "location",
@@ -609,7 +609,7 @@ test("selects a delivered interactive button and emits reply context", async ({
   };
   await useSnapshot(page, state);
   await page.route(
-    "**/_emulator/sessions/15551230001/messages",
+    "**/_palomar/sessions/15551230001/messages",
     async (route) => {
       expect(route.request().postDataJSON()).toEqual({
         type: "interactive",
@@ -650,7 +650,7 @@ test("quotes a delivered message in a simulator text reply", async ({
     data: { ...snapshot.data, messages: [message] },
   });
   await page.route(
-    "**/_emulator/sessions/15551230001/messages",
+    "**/_palomar/sessions/15551230001/messages",
     async (route) => {
       expect(route.request().postDataJSON()).toEqual({
         phone_number_id: "1000000000000201",
@@ -709,7 +709,7 @@ test("removes a user reaction without adding a standalone chat bubble", async ({
     data: { ...snapshot.data, messages: [message, reaction] },
   });
   await page.route(
-    "**/_emulator/sessions/15551230001/messages",
+    "**/_palomar/sessions/15551230001/messages",
     async (route) => {
       expect(route.request().postDataJSON()).toEqual({
         phone_number_id: "1000000000000201",
@@ -820,7 +820,7 @@ test("creates a WABA from a live event and renders an empty scoped account", asy
     name: "Beta workspace",
     catalog_id: null,
   };
-  await page.route("**/_emulator/wabas", async (route) => {
+  await page.route("**/_palomar/wabas", async (route) => {
     expect(route.request().postDataJSON()).toEqual({
       name: waba.name,
       business_id: "1000000000000000",
@@ -906,7 +906,7 @@ test("a simulated user keeps separate drafts and sends to numbers in two WABAs",
   await useSnapshot(page, state);
   const sent: string[] = [];
   await page.route(
-    "**/_emulator/sessions/15551230001/messages",
+    "**/_palomar/sessions/15551230001/messages",
     async (route) => {
       sent.push(route.request().postDataJSON().phone_number_id);
       await route.fulfill({ status: 200, json: { data: {} } });
@@ -954,7 +954,7 @@ test("creates a business and provisions a WABA with that explicit owner", async 
     name: "Second WABA",
     catalog_id: null,
   };
-  await page.route("**/_emulator/businesses", async (route) => {
+  await page.route("**/_palomar/businesses", async (route) => {
     expect(route.request().postDataJSON()).toEqual({ name: business.name });
     await route.fulfill({ status: 200, json: { data: business } });
     await page.evaluate(
@@ -971,7 +971,7 @@ test("creates a business and provisions a WABA with that explicit owner", async 
       business,
     );
   });
-  await page.route("**/_emulator/wabas", async (route) => {
+  await page.route("**/_palomar/wabas", async (route) => {
     expect(route.request().postDataJSON()).toEqual({
       name: waba.name,
       business_id: business.id,
@@ -1060,7 +1060,7 @@ test("issues a scoped credential once and revokes it from instance settings", as
   };
   const token = "palomar_scoped_" + "a".repeat(64);
   let active = false;
-  await page.route("**/_emulator/credentials", async (route) => {
+  await page.route("**/_palomar/credentials", async (route) => {
     if (route.request().method() === "POST") {
       expect(route.request().postDataJSON()).toEqual({
         name: data.name,
@@ -1075,7 +1075,7 @@ test("issues a scoped credential once and revokes it from instance settings", as
         json: { data: active ? [data] : [] },
       });
   });
-  await page.route(`**/_emulator/credentials/${data.id}`, async (route) => {
+  await page.route(`**/_palomar/credentials/${data.id}`, async (route) => {
     expect(route.request().method()).toBe("DELETE");
     active = false;
     await route.fulfill({ status: 200, json: { success: true } });
@@ -1292,7 +1292,7 @@ test("composer supports Enter, Shift+Enter and composition without accidental se
   await useSnapshot(page, snapshot);
   let sent = 0;
   await page.route(
-    "**/_emulator/sessions/15551230001/messages",
+    "**/_palomar/sessions/15551230001/messages",
     async (route) => {
       sent += 1;
       await route.fulfill({
@@ -1323,7 +1323,7 @@ test("user deletion names the target and cancellation makes no request", async (
 }) => {
   await useSnapshot(page, snapshot);
   let deletes = 0;
-  await page.route("**/_emulator/sessions/15551230001", async (route) => {
+  await page.route("**/_palomar/sessions/15551230001", async (route) => {
     deletes += 1;
     await route.fulfill({ status: 200, json: { success: true } });
   });
@@ -1433,7 +1433,7 @@ test("webhook fields save subscriptions and versions independently of callback v
 }) => {
   await useSnapshot(page, snapshot);
   let saved = false;
-  await page.route("**/_emulator/webhook-fields", async (route) => {
+  await page.route("**/_palomar/webhook-fields", async (route) => {
     if (route.request().method() === "GET") {
       await route.fallback();
       return;
@@ -1507,7 +1507,7 @@ test("webhook test previews do not send and synthetic delivery appears in the jo
 }) => {
   await useSnapshot(page, snapshot);
   let sent = 0;
-  await page.route("**/_emulator/webhook-tests/preview", async (route) => {
+  await page.route("**/_palomar/webhook-tests/preview", async (route) => {
     expect(route.request().postDataJSON().waba_id).toBe("1000000000000101");
     await route.fulfill({
       status: 200,
@@ -1518,7 +1518,7 @@ test("webhook test previews do not send and synthetic delivery appears in the jo
       },
     });
   });
-  await page.route("**/_emulator/webhook-tests", async (route) => {
+  await page.route("**/_palomar/webhook-tests", async (route) => {
     const body = route.request().postDataJSON();
     expect(body).toMatchObject({
       field: "messages",
@@ -1591,7 +1591,7 @@ test("webhook tests require a verified callback and leave subscriptions unchange
   page,
 }) => {
   await useSnapshot(page, snapshot);
-  await page.route("**/_emulator/webhook-tests/preview", async (route) =>
+  await page.route("**/_palomar/webhook-tests/preview", async (route) =>
     route.fulfill({
       status: 200,
       json: { body: "{}", endpoint: null, subscribed: false },
@@ -1701,7 +1701,7 @@ for (const field of ["account_update", "phone_number_quality_update"]) {
   }) => {
     await useSnapshot(page, snapshot);
     let sent = false;
-    await page.route("**/_emulator/webhook-tests/preview", async (route) => {
+    await page.route("**/_palomar/webhook-tests/preview", async (route) => {
       const body = route.request().postDataJSON();
       expect(body.field).toBe(field);
       expect(body.phone_number_id).toBe(
@@ -1718,7 +1718,7 @@ for (const field of ["account_update", "phone_number_quality_update"]) {
         },
       });
     });
-    await page.route("**/_emulator/webhook-tests", async (route) => {
+    await page.route("**/_palomar/webhook-tests", async (route) => {
       expect(route.request().postDataJSON().field).toBe(field);
       sent = true;
       await route.fulfill({ status: 200, json: { data: "management.test" } });
@@ -1771,7 +1771,7 @@ test("redelivery marks the attempts it started and headers can be copied", async
     ...snapshot,
     data: { ...snapshot.data, webhooks: [hook] },
   });
-  await page.route("**/_emulator/webhooks/*/redeliver", async (route) => {
+  await page.route("**/_palomar/webhooks/*/redeliver", async (route) => {
     await route.fulfill({ status: 200, json: { success: true } });
     await page.evaluate(
       (hook) =>

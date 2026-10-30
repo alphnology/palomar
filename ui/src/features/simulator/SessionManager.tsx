@@ -55,7 +55,7 @@ export function SessionManager({
         onSubmit={(event) => {
           event.preventDefault();
           void run(async () => {
-            await change("/_emulator/sessions", "POST", { wa_id: id, name });
+            await change("/_palomar/sessions", "POST", { wa_id: id, name });
             setId("");
             setName("");
           }, "User created.");
@@ -87,7 +87,7 @@ export function SessionManager({
           void run(
             () =>
               change(
-                `/_emulator/sessions/${encodeURIComponent(selected)}`,
+                `/_palomar/sessions/${encodeURIComponent(selected)}`,
                 "PATCH",
                 { name: updatedName },
               ),
@@ -153,7 +153,7 @@ export function SessionManager({
               onClick={() =>
                 void run(async () => {
                   await change(
-                    `/_emulator/sessions/${encodeURIComponent(confirm)}`,
+                    `/_palomar/sessions/${encodeURIComponent(confirm)}`,
                     "DELETE",
                   );
                   setConfirm(null);

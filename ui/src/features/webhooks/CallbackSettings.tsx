@@ -5,9 +5,9 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import type { Snapshot, Webhook } from "../../protocol";
 
-async function configure(payload: unknown, path = "/_emulator/webhook") {
+async function configure(payload: unknown, path = "/_palomar/webhook") {
   await fetch(path, {
-    method: path === "/_emulator/webhook" ? "PUT" : "POST",
+    method: path === "/_palomar/webhook" ? "PUT" : "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
     signal: AbortSignal.timeout(15000),
@@ -91,7 +91,7 @@ export function CallbackSettings({
           verify_token: token,
           phone_number_id: phone?.id,
         },
-        "/_emulator/webhook/verify",
+        "/_palomar/webhook/verify",
       );
       setNotice(
         "Saved callback answered the verification challenge. Nothing changed.",
@@ -247,7 +247,7 @@ export function DeliveryDetails({
     setStarted(null);
     try {
       await fetch(
-        `/_emulator/webhooks/${encodeURIComponent(webhook.id)}/redeliver`,
+        `/_palomar/webhooks/${encodeURIComponent(webhook.id)}/redeliver`,
         { method: "POST", signal: AbortSignal.timeout(10000) },
       );
       setStarted({

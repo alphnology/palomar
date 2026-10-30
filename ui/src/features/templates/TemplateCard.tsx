@@ -29,7 +29,7 @@ export function TemplateCard({
     (component) => component.type === "FOOTER",
   );
   function review(status: TemplateStatus) {
-    return run(`/_emulator/templates/${template.id}/review`, "POST", {
+    return run(`/_palomar/templates/${template.id}/review`, "POST", {
       status,
     });
   }

@@ -54,7 +54,7 @@ async fn sync_faults_match_recipients_and_do_not_consume_on_invalid_input() {
     call(
         &app,
         Method::POST,
-        "/_emulator/faults",
+        "/_palomar/faults",
         Some(json!({"code":190,"mode":"sync","count":1,"recipient":"+15551230001"})),
     )
     .await;
@@ -84,7 +84,7 @@ async fn sync_faults_match_recipients_and_do_not_consume_on_invalid_input() {
         error["error"]["error_data"]["details"],
         "Your access token has expired."
     );
-    let (_, log) = call(&app, Method::GET, "/_emulator/requests", None).await;
+    let (_, log) = call(&app, Method::GET, "/_palomar/requests", None).await;
     let logged = log["data"]
         .as_array()
         .unwrap()
@@ -99,7 +99,7 @@ async fn sync_faults_match_recipients_and_do_not_consume_on_invalid_input() {
             .0,
         StatusCode::OK
     );
-    let (_, rules) = call(&app, Method::GET, "/_emulator/faults", None).await;
+    let (_, rules) = call(&app, Method::GET, "/_palomar/faults", None).await;
     assert_eq!(rules["data"][0]["remaining"], 0);
     state.shutdown();
     state.wait_for_shutdown().await;
@@ -111,7 +111,7 @@ async fn async_faults_emit_terminal_failure_webhooks_then_allow_normal_delivery(
     call(
         &app,
         Method::POST,
-        "/_emulator/faults",
+        "/_palomar/faults",
         Some(json!({"code":131_049,"count":1})),
     )
     .await;
@@ -124,7 +124,7 @@ async fn async_faults_emit_terminal_failure_webhooks_then_allow_normal_delivery(
     tokio::task::yield_now().await;
     tokio::time::advance(Duration::from_millis(100)).await;
     tokio::task::yield_now().await;
-    let (_, history) = call(&app, Method::GET, "/_emulator/conversations", None).await;
+    let (_, history) = call(&app, Method::GET, "/_palomar/conversations", None).await;
     assert_eq!(history["data"][0]["status"], "failed");
     assert_eq!(history["data"][0]["error"]["code"], 131_049);
     assert_eq!(
@@ -133,7 +133,7 @@ async fn async_faults_emit_terminal_failure_webhooks_then_allow_normal_delivery(
     );
     // 131049 has no title elsewhere in Palomar, so it keeps the fallback.
     assert_eq!(history["data"][0]["error"]["title"], "Injected error");
-    let (_, journal) = call(&app, Method::GET, "/_emulator/webhooks", None).await;
+    let (_, journal) = call(&app, Method::GET, "/_palomar/webhooks", None).await;
     let body: Value = serde_json::from_str(journal["data"][0]["body"].as_str().unwrap()).unwrap();
     assert_eq!(
         body["entry"][0]["changes"][0]["value"]["statuses"][0]["errors"][0]["code"],
@@ -145,7 +145,7 @@ async fn async_faults_emit_terminal_failure_webhooks_then_allow_normal_delivery(
         tokio::time::advance(Duration::from_millis(100)).await;
         tokio::task::yield_now().await;
     }
-    let (_, history) = call(&app, Method::GET, "/_emulator/conversations", None).await;
+    let (_, history) = call(&app, Method::GET, "/_palomar/conversations", None).await;
     assert_eq!(history["data"][0]["status"], "failed");
     assert_eq!(history["data"][1]["status"], "delivered");
     state.shutdown();
@@ -164,7 +164,7 @@ async fn fault_rules_validate_limits_support_deletion_and_reset() {
         json!({"code":1,"message_type":"unknown"}),
     ] {
         assert_eq!(
-            call(&app, Method::POST, "/_emulator/faults", Some(input))
+            call(&app, Method::POST, "/_palomar/faults", Some(input))
                 .await
                 .0,
             StatusCode::BAD_REQUEST
@@ -173,11 +173,11 @@ async fn fault_rules_validate_limits_support_deletion_and_reset() {
     let (_, rule) = call(
         &app,
         Method::POST,
-        "/_emulator/faults",
+        "/_palomar/faults",
         Some(json!({"code":131_026})),
     )
     .await;
-    let path = format!("/_emulator/faults/{}", rule["data"]["id"].as_str().unwrap());
+    let path = format!("/_palomar/faults/{}", rule["data"]["id"].as_str().unwrap());
     assert_eq!(
         call(&app, Method::DELETE, &path, None).await.0,
         StatusCode::OK
@@ -187,7 +187,7 @@ async fn fault_rules_validate_limits_support_deletion_and_reset() {
             call(
                 &app,
                 Method::POST,
-                "/_emulator/faults",
+                "/_palomar/faults",
                 Some(json!({"code":131_026}))
             )
             .await
@@ -199,16 +199,16 @@ async fn fault_rules_validate_limits_support_deletion_and_reset() {
         call(
             &app,
             Method::POST,
-            "/_emulator/faults",
+            "/_palomar/faults",
             Some(json!({"code":131_026}))
         )
         .await
         .0,
         StatusCode::TOO_MANY_REQUESTS
     );
-    call(&app, Method::POST, "/_emulator/reset", None).await;
+    call(&app, Method::POST, "/_palomar/reset", None).await;
     assert_eq!(
-        call(&app, Method::GET, "/_emulator/faults", None).await.1["data"],
+        call(&app, Method::GET, "/_palomar/faults", None).await.1["data"],
         json!([])
     );
     state.shutdown();

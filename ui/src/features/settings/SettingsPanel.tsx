@@ -47,7 +47,7 @@ export function SettingsPanel({
             setBusy(true);
             setIssue(null);
             setNotice(null);
-            void controlRequest("/_emulator/settings", "PUT", draft)
+            void controlRequest("/_palomar/settings", "PUT", draft)
               .then(() => {
                 setDraft({});
                 setNotice("Settings saved.");

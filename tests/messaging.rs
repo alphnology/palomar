@@ -22,8 +22,8 @@ use tower::ServiceExt;
 const PHONE: &str = "1000000000000201";
 const USER: &str = "15551230001";
 const SEND: &str = "/v26.0/1000000000000201/messages";
-const INBOUND: &str = "/_emulator/sessions/15551230001/messages";
-const READ: &str = "/_emulator/sessions/15551230001/read";
+const INBOUND: &str = "/_palomar/sessions/15551230001/messages";
+const READ: &str = "/_palomar/sessions/15551230001/read";
 
 #[derive(Debug)]
 struct TestClock(AtomicU64);
@@ -72,13 +72,13 @@ async fn tick(milliseconds: u64) {
 }
 
 async fn messages(app: &Router) -> Value {
-    call(app, Method::GET, "/_emulator/conversations", None)
+    call(app, Method::GET, "/_palomar/conversations", None)
         .await
         .1["data"]
         .clone()
 }
 async fn webhooks(app: &Router) -> Value {
-    call(app, Method::GET, "/_emulator/webhooks", None).await.1["data"].clone()
+    call(app, Method::GET, "/_palomar/webhooks", None).await.1["data"].clone()
 }
 fn payload(webhook: &Value) -> Value {
     serde_json::from_str(webhook["body"].as_str().unwrap()).unwrap()
@@ -128,7 +128,7 @@ async fn text_is_accepted_then_sent_delivered_and_read_with_exact_status_payload
 #[tokio::test(start_paused = true)]
 async fn offline_delivery_waits_for_online_and_does_not_duplicate_receipts() {
     let (app, state, _) = application(&[]);
-    let path = format!("/_emulator/sessions/{USER}");
+    let path = format!("/_palomar/sessions/{USER}");
     call(&app, Method::PATCH, &path, Some(json!({"online":false}))).await;
     call(&app, Method::POST, SEND, Some(text(USER))).await;
     tick(100).await;
@@ -149,7 +149,7 @@ async fn offline_delivery_waits_for_online_and_does_not_duplicate_receipts() {
 #[tokio::test(start_paused = true)]
 async fn reconnecting_before_delivery_is_due_does_not_bypass_the_delay() {
     let (app, state, _) = application(&[]);
-    let path = format!("/_emulator/sessions/{USER}");
+    let path = format!("/_palomar/sessions/{USER}");
     call(&app, Method::PATCH, &path, Some(json!({"online":false}))).await;
     call(&app, Method::POST, SEND, Some(text(USER))).await;
     tick(100).await;
@@ -196,7 +196,7 @@ async fn inbound_payload_and_signature_match_an_independent_utf8_fixture() {
 async fn unknown_users_are_auto_created_or_fail_asynchronously_when_disabled() {
     let (app, state, _) = application(&[]);
     call(&app, Method::POST, SEND, Some(text("15551239999"))).await;
-    let (_, snapshot) = call(&app, Method::GET, "/_emulator/state", None).await;
+    let (_, snapshot) = call(&app, Method::GET, "/_palomar/state", None).await;
     assert_eq!(snapshot["data"]["sessions"]["15551239999"]["online"], true);
     state.shutdown();
     state.wait_for_shutdown().await;
@@ -252,7 +252,7 @@ async fn inbound_text_opens_the_window_and_its_exact_24_hour_boundary_expires() 
 async fn reset_cancels_old_workers_and_does_not_reuse_message_ids() {
     let (app, state, _) = application(&[]);
     let (_, first) = call(&app, Method::POST, SEND, Some(text(USER))).await;
-    call(&app, Method::POST, "/_emulator/reset", None).await;
+    call(&app, Method::POST, "/_palomar/reset", None).await;
     let (_, second) = call(&app, Method::POST, SEND, Some(text(USER))).await;
     assert_ne!(first["messages"][0]["id"], second["messages"][0]["id"]);
     tick(100).await;
@@ -326,7 +326,7 @@ async fn pending_work_is_bounded_and_capacity_recovers_after_reset() {
         call(&app, Method::POST, SEND, Some(text(USER))).await.0,
         StatusCode::TOO_MANY_REQUESTS
     );
-    call(&app, Method::POST, "/_emulator/reset", None).await;
+    call(&app, Method::POST, "/_palomar/reset", None).await;
     tokio::task::yield_now().await;
     assert_eq!(
         call(&app, Method::POST, SEND, Some(text(USER))).await.0,
@@ -383,7 +383,7 @@ async fn urlencoded_text_and_reply_context_preserve_the_conversation() {
 #[tokio::test(start_paused = true)]
 async fn business_read_marks_only_earlier_inbound_messages_in_that_conversation() {
     let (app, _, _) = application(&[]);
-    let other = "/_emulator/sessions/15551230002/messages";
+    let other = "/_palomar/sessions/15551230002/messages";
     call(
         &app,
         Method::POST,
@@ -429,7 +429,7 @@ async fn full_history_drops_the_oldest_settled_message_instead_of_rejecting_send
     call(
         &app,
         Method::PATCH,
-        "/_emulator/sessions/15551230002",
+        "/_palomar/sessions/15551230002",
         Some(json!({"online":false})),
     )
     .await;
@@ -462,7 +462,7 @@ async fn full_history_drops_the_oldest_settled_message_instead_of_rejecting_send
         webhook_value(&journal[0])["messages"][0]["id"],
         history[768]["id"]
     );
-    call(&app, Method::POST, "/_emulator/reset", None).await;
+    call(&app, Method::POST, "/_palomar/reset", None).await;
     assert!(messages(&app).await.as_array().unwrap().is_empty());
     assert!(webhooks(&app).await.as_array().unwrap().is_empty());
 }
