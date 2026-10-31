@@ -73,6 +73,11 @@ impl AppState {
             if db.messages.iter().any(|message| message.wa_id == recipient && message.direction == Direction::Outbound && matches!(message.status, MessageStatus::Accepted | MessageStatus::Sent)) {
                 return Err(EngineError::Invalid("Wait for pending messages to finish before deleting this session; bring offline users online to drain delivery."));
             }
+            let phones: Vec<_> = db.typing.iter().filter(|entry| entry.wa_id == recipient).map(|entry| entry.phone_number_id.clone()).collect();
+            for phone in phones { crate::activity::clear_typing(db, events, &phone, recipient); }
+            for message in db.messages.iter_mut().filter(|message| message.wa_id == recipient) {
+                message.read_due = None;
+            }
             db.sessions.remove(recipient);
             db.windows.retain(|(_, user), _| user != recipient);
             events.publish(EventKind::SessionDeleted(recipient.into()));

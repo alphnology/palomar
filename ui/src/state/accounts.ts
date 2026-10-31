@@ -68,6 +68,7 @@ export function accountSnapshot(
           owns(qr.phone_number_id),
         ),
       ),
+      typing: data.typing?.filter((entry) => owns(entry.phone_number_id)),
       messages: data.messages.filter((message) =>
         owns(message.phone_number_id),
       ),

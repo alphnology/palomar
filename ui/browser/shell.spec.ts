@@ -530,6 +530,91 @@ test("simulator loads one attachment on demand and closes its preview", async ({
   ).toHaveCount(2);
 });
 
+test("typing follows its conversation and clears on live updates and reset", async ({
+  page,
+}) => {
+  const phone = "1000000000000201";
+  const second = "2000000000000201";
+  const user = "15551230001";
+  const state: Snapshot = structuredClone(snapshot);
+  state.data.phone_numbers[second] = {
+    ...state.data.phone_numbers[phone]!,
+    id: second,
+    verified_name: "Second business",
+    display_phone_number: "+1 555-010-0002",
+  };
+  state.data.phone_settings[second] = structuredClone(
+    state.data.phone_settings[phone]!,
+  );
+  state.data.typing = [{ phone_number_id: phone, wa_id: user }];
+  await useSnapshot(page, state);
+  await page.goto("/simulator");
+  const ana = page.getByRole("article", { name: "Ana's simulated phone" });
+  const indicator = ana.locator(".typing-indicator");
+  const status = ana.getByRole("status").filter({
+    hasText: "Emulator Business is typing",
+  });
+  await expect(indicator).toHaveCount(1);
+  await expect(status).toHaveCount(1);
+  await page.screenshot({
+    path: "../local/typing-indicator-preview.png",
+    fullPage: true,
+  });
+  await page.setViewportSize({ width: 375, height: 900 });
+  await expect(indicator).toBeVisible();
+  await page.screenshot({
+    path: "../local/typing-indicator-mobile-preview.png",
+    fullPage: true,
+  });
+  const choice = page.getByRole("combobox", {
+    name: "Business number for Ana",
+    exact: true,
+  });
+  await choice.selectOption(second);
+  await expect(indicator).toHaveCount(0);
+  await expect(status).toHaveCount(0);
+  await choice.selectOption(phone);
+  await expect(indicator).toHaveCount(1);
+  await page.evaluate(
+    ({ phone, user }) => {
+      window.dispatchEvent(
+        new CustomEvent("palomar:fixture-event", {
+          detail: JSON.stringify({
+            id: 2,
+            type: "typing_changed",
+            data: { phone_number_id: phone, wa_id: user, active: false },
+          }),
+        }),
+      );
+    },
+    { phone, user },
+  );
+  await expect(indicator).toHaveCount(0);
+  await page.evaluate(
+    ({ phone, user }) => {
+      window.dispatchEvent(
+        new CustomEvent("palomar:fixture-event", {
+          detail: JSON.stringify({
+            id: 3,
+            type: "typing_changed",
+            data: { phone_number_id: phone, wa_id: user, active: true },
+          }),
+        }),
+      );
+    },
+    { phone, user },
+  );
+  await expect(indicator).toHaveCount(1);
+  await page.evaluate((state) => {
+    window.dispatchEvent(
+      new CustomEvent("palomar:fixture-event", {
+        detail: JSON.stringify({ id: 4, type: "state_reset", data: state }),
+      }),
+    );
+  }, snapshot);
+  await expect(indicator).toHaveCount(0);
+});
+
 test("creates a simulated user with normalized server fields", async ({
   page,
 }) => {
@@ -553,6 +638,46 @@ test("creates a simulated user with normalized server fields", async ({
   await expect(
     page.getByRole("status").filter({ hasText: "User created." }),
   ).toBeVisible();
+});
+
+test("runtime settings opt into automatic reads with a bounded delay", async ({
+  page,
+}) => {
+  await useSnapshot(page, snapshot);
+  let patch: unknown;
+  await page.route("**/_palomar/settings", async (route) => {
+    patch = route.request().postDataJSON();
+    await route.fulfill({
+      status: 200,
+      json: {
+        data: {
+          ...snapshot.settings,
+          auto_read: true,
+          auto_read_delay_ms: 1500,
+        },
+      },
+    });
+  });
+  await page.goto("/portal/settings");
+  const automatic = page.getByRole("checkbox", {
+    name: "Read delivered messages automatically while users are online",
+    exact: true,
+  });
+  await expect(automatic).not.toBeChecked();
+  await automatic.check();
+  const delay = page.getByLabel("Delivered → automatic read delay (ms)", {
+    exact: true,
+  });
+  await expect(delay).toHaveAttribute("min", "0");
+  await expect(delay).toHaveAttribute("max", "60000");
+  await delay.fill("1500");
+  await page
+    .getByRole("button", { name: "Save runtime settings", exact: true })
+    .click();
+  await expect(
+    page.getByText("Settings saved.", { exact: true }),
+  ).toBeVisible();
+  expect(patch).toEqual({ auto_read: true, auto_read_delay_ms: 1500 });
 });
 
 test("updates runtime settings and adds a scoped failure rule", async ({

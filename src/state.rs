@@ -216,7 +216,9 @@ impl AppState {
         result
     }
 
-    /// Takes the mutation locks without signalling a change; for consistent reads only.
+    /// Takes the mutation locks without signalling a change: for consistent reads, and
+    /// for transient changes that are never checkpointed. Persisted changes made here
+    /// must signal for themselves, as new resource IDs do.
     pub(crate) fn locked<T>(&self, operation: impl FnOnce(&mut Db, &mut EventBus) -> T) -> T {
         let mut events = self.inner.events.lock();
         let mut db = self.inner.db.write();

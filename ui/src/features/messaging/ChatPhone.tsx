@@ -99,6 +99,13 @@ export function ChatPhone({
   const composer = useRef<HTMLTextAreaElement>(null);
   const tools = useRef<HTMLDivElement>(null);
   const last = messages.at(-1);
+  const typing =
+    connected &&
+    session.online &&
+    state.data.typing?.some(
+      (entry) =>
+        entry.phone_number_id === phone?.id && entry.wa_id === session.wa_id,
+    );
   const visible = messages.filter(
     (message) => message.rich?.type !== "reaction",
   );
@@ -138,7 +145,7 @@ export function ChatPhone({
   }
   useEffect(() => {
     if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
-  }, [last?.id, last?.status, showChats, phone?.id]);
+  }, [last?.id, last?.status, showChats, phone?.id, typing]);
   useEffect(() => {
     const input = composer.current;
     if (input) {
@@ -389,6 +396,17 @@ export function ChatPhone({
                   </div>
                 </Fragment>
               ))}
+              {/* The live region stays mounted so its text change is announced. */}
+              <p className="sr-only" role="status">
+                {typing
+                  ? `${phone?.verified_name ?? "Business"} is typing`
+                  : ""}
+              </p>
+              {typing && (
+                <div className="typing-indicator" aria-hidden="true">
+                  ● ● ●
+                </div>
+              )}
             </div>
             {phone &&
               state.data.blocked_users[phone.id]?.includes(session.wa_id) && (

@@ -236,6 +236,7 @@ export interface Snapshot {
     templates: Record<string, Template>;
     sessions: Record<string, Session>;
     media: Record<string, Media>;
+    typing?: { phone_number_id: string; wa_id: string }[];
     messages: Message[];
     webhooks: Webhook[];
     subscriptions: SubscriptionView;
@@ -245,6 +246,8 @@ export interface Snapshot {
     auth_mode: "lenient" | "strict";
     sent_delay_ms: number;
     delivered_delay_ms: number;
+    auto_read: boolean;
+    auto_read_delay_ms: number;
     enforce_window: boolean;
     auto_create_sessions: boolean;
     auto_review_templates: boolean;
@@ -256,6 +259,11 @@ export interface Snapshot {
   requests: RequestLog[];
 }
 export type LiveEvent =
+  | {
+      id: number;
+      type: "typing_changed";
+      data: { phone_number_id: string; wa_id: string; active: boolean };
+    }
   | { id: number; type: "business_changed"; data: Business }
   | { id: number; type: "business_deleted"; data: string }
   | { id: number; type: "waba_changed"; data: Waba }

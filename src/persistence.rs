@@ -156,11 +156,13 @@ impl Checkpoint {
                     .iter()
                     .map(|(id, endpoint)| (format!("phone:{id}"), endpoint.0.to_string())),
             );
+            let mut data = db.clone();
+            data.typing.clear();
             (
                 Self {
                     version: VERSION,
                     next_id: state.inner.resource_sequence.load(Ordering::Relaxed),
-                    data: db.clone(),
+                    data,
                     pins,
                     callbacks,
                     windows: db

@@ -62,3 +62,22 @@ it("pins incoming and pending reaction targets, then releases them after settlem
     expect(next.some((entry) => entry.id === "wamid.0")).toBe(false);
   }
 });
+
+it("refreshes typing without duplicates and clears only the named conversation", async () => {
+  const { applyEvent, initialModel } = await import("./model");
+  const { snapshot } = await import("../test/fixtures");
+  let model: import("./model").LiveModel = { ...initialModel, snapshot };
+  const event = (id: number, wa_id: string, active: boolean) => ({
+    id,
+    type: "typing_changed" as const,
+    data: { phone_number_id: "1000000000000201", wa_id, active },
+  });
+  model = applyEvent(model, event(1, "15551230001", true));
+  model = applyEvent(model, event(2, "15551230001", true));
+  model = applyEvent(model, event(3, "15551230002", true));
+  expect(model.snapshot?.data.typing).toHaveLength(2);
+  model = applyEvent(model, event(4, "15551230001", false));
+  expect(model.snapshot?.data.typing?.map((entry) => entry.wa_id)).toEqual([
+    "15551230002",
+  ]);
+});

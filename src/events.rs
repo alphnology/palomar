@@ -16,10 +16,18 @@ pub(crate) const EVENT_CAPACITY: usize = 128;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "The runtime settings JSON is flat and documented, and serde cannot flatten \
+              grouped toggles under deny_unknown_fields; Settings::auto_read_delay interprets \
+              the automatic-read pair."
+)]
 pub(crate) struct Settings {
     pub auth_mode: AuthMode,
     pub sent_delay_ms: u64,
     pub delivered_delay_ms: u64,
+    pub auto_read: bool,
+    pub auto_read_delay_ms: u64,
     pub enforce_window: bool,
     pub auto_create_sessions: bool,
     pub auto_review_templates: bool,
@@ -58,6 +66,11 @@ pub(crate) enum EventKind {
     SettingsChanged(Settings),
     RequestRecorded(RequestLog),
     MessageChanged(Message),
+    TypingChanged {
+        phone_number_id: String,
+        wa_id: String,
+        active: bool,
+    },
     MediaStored(crate::media::Media),
     MediaDeleted(String),
     SessionChanged(Session),

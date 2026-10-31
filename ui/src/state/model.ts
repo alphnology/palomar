@@ -155,6 +155,23 @@ export function applyEvent(model: LiveModel, event: LiveEvent): LiveModel {
       snapshot: { ...model.snapshot, data: { ...data, media } },
     };
   }
+  if (event.type === "typing_changed") {
+    const typing = (data.typing ?? []).filter(
+      (entry) =>
+        entry.phone_number_id !== event.data.phone_number_id ||
+        entry.wa_id !== event.data.wa_id,
+    );
+    if (event.data.active)
+      typing.push({
+        phone_number_id: event.data.phone_number_id,
+        wa_id: event.data.wa_id,
+      });
+    return {
+      ...model,
+      lastEvent: event.id,
+      snapshot: { ...model.snapshot, data: { ...data, typing } },
+    };
+  }
   if (event.type === "message_changed") {
     const found = data.messages.some((message) => message.id === event.data.id);
     return {

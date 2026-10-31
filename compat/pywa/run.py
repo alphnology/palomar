@@ -163,6 +163,11 @@ def exercise(palomar, stack, report):
     check(message.from_user.wa_id == USER, "Inbound sender was not parsed")
     bsuid = message.from_user.bsuid
     check(bsuid == expected_user_id(BUSINESS, USER), f"Pywa parsed an unexpected BSUID: {bsuid!r}")
+    check(bool(sdk.indicate_typing(message_id=message.id)), "SDK typing request was rejected")
+    activity = palomar.control("GET", "/_palomar/state")["data"]
+    check(any(entry["phone_number_id"] == PHONE and entry["wa_id"] == USER
+              for entry in activity.get("typing", [])), "SDK typing did not reach the simulator")
+    report["passed"].append("SDK typing indicator and inbound read receipt")
     # Pywa's default identifier priority replies by BSUID through `recipient`.
     reply = message.reply_text("Recibido")
     check(reply.id.startswith("wamid."), "SDK reply was not accepted")
@@ -172,6 +177,15 @@ def exercise(palomar, stack, report):
               for item in stored), "The BSUID reply did not reach the simulated user")
     report["passed"].append("inbound text webhook parsed by Pywa with its BSUID; reply_text "
                             "sent by BSUID and delivered")
+
+    check(not palomar.control("GET", "/_palomar/state")["data"].get("typing"), "Delivered reply did not stop typing")
+    palomar.control("PUT", "/_palomar/settings", {"auto_read": True, "auto_read_delay_ms": 10})
+    automatic = sdk.send_message(to=USER, text="Read automatically")
+    until(lambda: statuses, lambda value: (automatic.id, "read") in value)
+    check([status for message, status in statuses if message == automatic.id] == ["sent", "delivered", "read"],
+          "SDK automatic read status order changed")
+    palomar.control("PUT", "/_palomar/settings", {"auto_read": False})
+    report["passed"].append("automatic read status webhook parsed by Pywa")
 
     # A real PNG, encoded as multipart by HTTPX through the SDK upload method.
     image = base64.b64decode(

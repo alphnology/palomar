@@ -17,6 +17,10 @@ pub enum AuthMode {
 
 /// CLI flags override their corresponding environment variables.
 #[derive(Clone, Debug, Parser)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "Independent CLI feature toggles do not represent mutually exclusive states."
+)]
 #[command(version, about = "WhatsApp Cloud API, locally")]
 pub struct Config {
     /// Address to listen on (loopback by default).
@@ -37,6 +41,12 @@ pub struct Config {
     /// Delay between sent and delivered for an online user (milliseconds).
     #[arg(long, env = "PALOMAR_DELIVERED_DELAY_MS", default_value_t = 100, value_parser = clap::value_parser!(u64).range(0..=60000))]
     pub delivered_delay_ms: u64,
+    /// Automatically mark delivered messages read while the simulated user is online.
+    #[arg(long, env = "PALOMAR_AUTO_READ")]
+    pub auto_read: bool,
+    /// Delay from delivery to an automatic read (milliseconds); requires --auto-read.
+    #[arg(long, env = "PALOMAR_AUTO_READ_DELAY_MS", default_value_t = 1000, value_parser = clap::value_parser!(u64).range(0..=60000))]
+    pub auto_read_delay_ms: u64,
     /// Fail unknown recipients asynchronously instead of creating a session.
     #[arg(long, env = "PALOMAR_NO_AUTO_CREATE_SESSIONS")]
     pub no_auto_create_sessions: bool,

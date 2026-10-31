@@ -132,6 +132,11 @@ fn samples() -> Vec<EventKind> {
         EventKind::WebhookUpdated(webhook),
         EventKind::SubscriptionsChanged(db.subscriptions.view()),
         EventKind::FaultsChanged(vec![fault]),
+        EventKind::TypingChanged {
+            phone_number_id: PHONE_ID.into(),
+            wa_id: "15551230001".into(),
+            active: true,
+        },
     ]
 }
 
@@ -148,6 +153,7 @@ fn variant(event: &EventKind) -> &'static str {
         EventKind::SettingsChanged(..) => "settings_changed",
         EventKind::RequestRecorded(..) => "request_recorded",
         EventKind::MessageChanged(..) => "message_changed",
+        EventKind::TypingChanged { .. } => "typing_changed",
         EventKind::MediaStored(..) => "media_stored",
         EventKind::MediaDeleted(..) => "media_deleted",
         EventKind::SessionChanged(..) => "session_changed",

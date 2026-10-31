@@ -362,6 +362,26 @@ function attempt(value: unknown): value is Attempt {
       ))
   );
 }
+/** Mirrors `TYPING_CAPACITY` in `src/activity.rs`. */
+export const TYPING_CAPACITY = 4096;
+
+function typing(
+  value: unknown,
+): value is { phone_number_id: string; wa_id: string } {
+  return (
+    record(value) &&
+    typeof value.phone_number_id === "string" &&
+    typeof value.wa_id === "string"
+  );
+}
+function typingChange(
+  value: unknown,
+): value is { phone_number_id: string; wa_id: string; active: boolean } {
+  return (
+    typing(value) && "active" in value && typeof value.active === "boolean"
+  );
+}
+
 function snapshot(value: unknown): value is Snapshot {
   if (
     !record(value) ||
@@ -412,6 +432,10 @@ function snapshot(value: unknown): value is Snapshot {
     ) &&
     ["lenient", "strict"].includes(String(value.settings.auth_mode)) &&
     value.requests.every(request) &&
+    (data.typing === undefined ||
+      (Array.isArray(data.typing) &&
+        data.typing.length <= TYPING_CAPACITY &&
+        data.typing.every(typing))) &&
     Array.isArray(data.messages) &&
     data.messages.every(message) &&
     Array.isArray(data.webhooks) &&
@@ -430,9 +454,12 @@ function settings(value: unknown): value is Snapshot["settings"] {
   return (
     record(value) &&
     ["lenient", "strict"].includes(String(value.auth_mode)) &&
-    ["sent_delay_ms", "delivered_delay_ms", "template_review_delay_ms"].every(
-      (key) => integer(value[key]) && (value[key] as number) <= 60000,
-    ) &&
+    [
+      "sent_delay_ms",
+      "delivered_delay_ms",
+      "template_review_delay_ms",
+      "auto_read_delay_ms",
+    ].every((key) => integer(value[key]) && (value[key] as number) <= 60000) &&
     ["webhook_timeout_ms", "webhook_retry_delay_ms"].every(
       (key) =>
         integer(value[key]) &&
@@ -442,9 +469,12 @@ function settings(value: unknown): value is Snapshot["settings"] {
     integer(value.webhook_max_attempts) &&
     value.webhook_max_attempts >= 1 &&
     value.webhook_max_attempts <= 5 &&
-    ["enforce_window", "auto_create_sessions", "auto_review_templates"].every(
-      (key) => typeof value[key] === "boolean",
-    )
+    [
+      "enforce_window",
+      "auto_create_sessions",
+      "auto_review_templates",
+      "auto_read",
+    ].every((key) => typeof value[key] === "boolean")
   );
 }
 
@@ -543,6 +573,16 @@ export function parseEvent(text: string): LiveEvent {
       return { id: value.id, type: "media_stored", data: value.data };
     if (value.type === "media_deleted" && typeof value.data === "string")
       return { id: value.id, type: "media_deleted", data: value.data };
+    if (value.type === "typing_changed" && typingChange(value.data))
+      return {
+        id: value.id,
+        type: "typing_changed",
+        data: {
+          phone_number_id: value.data.phone_number_id,
+          wa_id: value.data.wa_id,
+          active: value.data.active,
+        },
+      };
     if (value.type === "message_changed" && message(value.data))
       return { id: value.id, type: "message_changed", data: value.data };
     if (value.type === "settings_changed" && settings(value.data))

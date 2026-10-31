@@ -1,6 +1,7 @@
 //! Application assembly is independent of the listener so contracts test the real router.
 
 mod accounts;
+mod activity;
 mod business_numbers;
 pub mod clock;
 pub mod config;

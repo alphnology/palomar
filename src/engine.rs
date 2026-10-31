@@ -60,6 +60,8 @@ pub(crate) struct Runtime {
     pub tasks: TaskTracker,
     pub permits: Arc<Semaphore>,
     pub epoch: Mutex<CancellationToken>,
+    pub activity_started: std::sync::atomic::AtomicBool,
+    pub activity_changed: tokio::sync::Notify,
 }
 
 impl Runtime {
@@ -68,12 +70,15 @@ impl Runtime {
             tasks: TaskTracker::new(),
             permits: Arc::new(Semaphore::new(MAX_IN_FLIGHT)),
             epoch: Mutex::new(shutdown.child_token()),
+            activity_started: std::sync::atomic::AtomicBool::new(false),
+            activity_changed: tokio::sync::Notify::new(),
         }
     }
     pub fn reset(&self, shutdown: &CancellationToken) {
         let mut epoch = self.epoch.lock();
         epoch.cancel();
         *epoch = shutdown.child_token();
+        self.activity_changed.notify_one();
     }
 }
 
@@ -184,6 +189,8 @@ impl AppState {
             make_room(db, eviction);
             db.messages.push_back(message.clone());
             events.publish(EventKind::MessageChanged(message.clone()));
+            // Meta dismisses typing once the business responds, whatever the reply's fate.
+            crate::activity::clear_typing(db, events, phone, recipient);
             Ok((message, self.inner.engine.epoch.lock().clone()))
         })?;
         let state = self.clone();
@@ -306,6 +313,8 @@ impl AppState {
                 for id in queued {
                     deliver_if_ready(self, db, events, &id)?;
                 }
+                // Coming online can make pending reads due; going offline only defers them.
+                self.wake_activity();
             }
             Ok(session)
         })
@@ -395,35 +404,6 @@ impl AppState {
         })
     }
 
-    pub(crate) fn read_inbound(&self, phone: &str, id: &str) -> Result<(), EngineError> {
-        self.mutate(|db, events| {
-            self.ensure_running()?;
-            validate_phone(db, phone)?;
-            let index = db
-                .messages
-                .iter()
-                .position(|message| {
-                    message.id == id
-                        && message.phone_number_id == phone
-                        && message.direction == Direction::Inbound
-                })
-                .ok_or(EngineError::Invalid(
-                    "Unknown inbound message for this business number.",
-                ))?;
-            let recipient = db.messages[index].wa_id.clone();
-            for message in db.messages.iter_mut().take(index + 1).filter(|message| {
-                message.direction == Direction::Inbound
-                    && message.phone_number_id == phone
-                    && message.wa_id == recipient
-                    && message.status == MessageStatus::Delivered
-            }) {
-                message.status = MessageStatus::Read;
-                events.publish(EventKind::MessageChanged(message.clone()));
-            }
-            Ok(())
-        })
-    }
-
     fn new_message(
         &self,
         waba: &str,
@@ -451,10 +431,11 @@ impl AppState {
             reply_to: metadata.reply_to,
             to_user_id: metadata.to_user_id,
             delivery_due: None,
+            read_due: None,
         }
     }
 
-    fn transition(
+    pub(crate) fn transition(
         &self,
         db: &mut Db,
         events: &mut EventBus,
@@ -475,6 +456,14 @@ impl AppState {
                 tokio::time::Instant::now()
                     + Duration::from_millis(self.settings().delivered_delay_ms),
             );
+        }
+        if next == MessageStatus::Delivered {
+            if let Some(delay) = self.settings().auto_read_delay() {
+                message.read_due = Some(tokio::time::Instant::now() + delay);
+                self.wake_activity();
+            }
+        } else if matches!(next, MessageStatus::Read | MessageStatus::Failed) {
+            message.read_due = None;
         }
         let timestamp = self.now().to_string();
         let webhook = self.capture(
@@ -618,7 +607,7 @@ fn make_room(db: &mut Db, eviction: Option<usize>) {
     }
 }
 
-fn validate_phone(db: &Db, phone: &str) -> Result<(), EngineError> {
+pub(crate) fn validate_phone(db: &Db, phone: &str) -> Result<(), EngineError> {
     if db.phone_numbers.contains_key(phone) {
         if db
             .phone_settings

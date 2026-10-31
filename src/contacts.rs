@@ -38,6 +38,11 @@ impl AppState {
                 phone_number_id: phone.into(),
                 users: list.iter().cloned().collect(),
             });
+            if matches!(action, BlockAction::Add) {
+                for user in users {
+                    crate::activity::clear_typing(db, events, phone, user);
+                }
+            }
             Ok(())
         })
     }

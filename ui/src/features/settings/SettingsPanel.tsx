@@ -5,12 +5,14 @@ import type { Snapshot } from "../../protocol";
 const delays = [
   ["sent_delay_ms", "Accepted → sent delay", 0, 60000],
   ["delivered_delay_ms", "Sent → delivered delay", 0, 60000],
+  ["auto_read_delay_ms", "Delivered → automatic read delay", 0, 60000],
   ["template_review_delay_ms", "Template review delay", 0, 60000],
   ["webhook_timeout_ms", "Webhook timeout", 1, 10000],
   ["webhook_retry_delay_ms", "Webhook retry backoff", 1, 10000],
   ["webhook_max_attempts", "Webhook attempts", 1, 5],
 ] as const;
 const toggles = [
+  ["auto_read", "Read delivered messages automatically while users are online"],
   ["enforce_window", "Enforce 24-hour service window"],
   ["auto_create_sessions", "Create unknown users automatically"],
   ["auto_review_templates", "Review new templates automatically"],
@@ -37,8 +39,8 @@ export function SettingsPanel({
       <p className="muted">
         Changes apply to future scheduling and validation. Existing deadlines
         and active webhook retry runs retain their settings. Disabling automatic
-        review does not cancel already scheduled reviews. Reset preserves these
-        preferences; restart restores CLI/environment defaults.
+        review or automatic reads does not cancel already scheduled work. Reset
+        preserves these preferences; restart restores CLI/environment defaults.
       </p>
       {current && (
         <form

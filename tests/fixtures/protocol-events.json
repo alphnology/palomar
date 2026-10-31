@@ -94,6 +94,8 @@
         "settings": {
           "auth_mode": "lenient",
           "auto_create_sessions": true,
+          "auto_read": false,
+          "auto_read_delay_ms": 1000,
           "auto_review_templates": true,
           "delivered_delay_ms": 100,
           "enforce_window": false,
@@ -201,6 +203,8 @@
       "settings": {
         "auth_mode": "lenient",
         "auto_create_sessions": true,
+        "auto_read": false,
+        "auto_read_delay_ms": 1000,
         "auto_review_templates": true,
         "delivered_delay_ms": 100,
         "enforce_window": false,
@@ -246,6 +250,8 @@
     "data": {
       "auth_mode": "lenient",
       "auto_create_sessions": true,
+      "auto_read": false,
+      "auto_read_delay_ms": 1000,
       "auto_review_templates": true,
       "delivered_delay_ms": 100,
       "enforce_window": false,
@@ -500,5 +506,14 @@
     ],
     "id": 24,
     "type": "faults_changed"
+  },
+  {
+    "data": {
+      "active": true,
+      "phone_number_id": "1000000000000201",
+      "wa_id": "15551230001"
+    },
+    "id": 25,
+    "type": "typing_changed"
   }
 ]

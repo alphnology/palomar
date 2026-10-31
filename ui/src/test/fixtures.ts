@@ -72,6 +72,8 @@ export const snapshot: Snapshot = {
     auth_mode: "lenient",
     sent_delay_ms: 100,
     delivered_delay_ms: 100,
+    auto_read: false,
+    auto_read_delay_ms: 1000,
     enforce_window: false,
     auto_create_sessions: true,
     auto_review_templates: true,

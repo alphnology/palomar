@@ -3,6 +3,7 @@
 use serde_json::{Value, json};
 
 use crate::{
+    activity::TypingIndicator,
     engine::EngineError,
     params::{Params, wa_id},
     state::AppState,
@@ -18,8 +19,25 @@ pub(super) fn post(state: &AppState, phone: &str, params: &Params) -> Result<Val
                 "Only the read status operation is supported.",
             ));
         }
-        state.read_inbound(phone, params.required("message_id")?)?;
+        let indicator = params
+            .object("typing_indicator")?
+            .map(|value| {
+                if value.len() == 1 && value.get("type").and_then(Value::as_str) == Some("text") {
+                    Ok(TypingIndicator::Text)
+                } else {
+                    Err(EngineError::Invalid(
+                        "typing_indicator must contain only type: text.",
+                    ))
+                }
+            })
+            .transpose()?;
+        state.read_inbound(phone, params.required("message_id")?, indicator)?;
         return Ok(json!({"success": true}));
+    }
+    if params.contains("typing_indicator") {
+        return Err(EngineError::Invalid(
+            "typing_indicator requires status: read.",
+        ));
     }
     // Meta: `to` (phone number) takes precedence over `recipient` (BSUID); either suffices.
     let (input, recipient, to_user_id) = if let Some(input) = params.string("to")? {

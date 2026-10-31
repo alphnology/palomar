@@ -187,6 +187,33 @@ read or online actions does not duplicate status webhooks. Inbound text starts a
 `delivered`; Graph `status: "read"` marks it and earlier inbound messages in that
 conversation read, without emitting another inbound webhook.
 
+Add `"typing_indicator":{"type":"text"}` to the same Graph read request to show
+that business typing in the simulated user's chat. The request requires the inbound
+message ID and write access to its owning phone. Other indicator types and extra
+indicator keys fail before read state changes. For a blocked or deleted simulated
+user, the request still succeeds and marks the message read, but no indicator is
+shown; Meta documents no typing-specific errors. An indicator lasts 25 seconds;
+repeating the request refreshes it. As on Meta, a business reply clears the
+indicator once accepted, even before delivery or if delivery later fails; blocking
+the user, deleting the user, or reset also clears it. At most 4096 indicators are
+active; a new one replaces the one closest to expiring rather than failing the
+request. Live snapshots restore currently active
+indicators after reconnect; indicators are hidden while the simulator is disconnected
+or the user is offline. Typing is transient and does not survive restart. This follows
+Meta's [typing indicators](https://developers.facebook.com/docs/whatsapp/cloud-api/typing-indicators)
+documentation and matches the request emitted by pinned Pywa's `indicate_typing` method.
+
+Automatic reads are disabled by default. Enable them with `--auto-read` /
+`PALOMAR_AUTO_READ=true` or runtime `auto_read: true`. Set the delivery-to-read delay
+with `--auto-read-delay-ms` / `PALOMAR_AUTO_READ_DELAY_MS` or runtime
+`auto_read_delay_ms` (0–60000 ms, default 1000). Only delivered messages are eligible;
+an offline user waits until coming online. Manual reads and automatic reads share
+one monotonic status transition, so they emit a single signed read webhook.
+Existing automatic-read deadlines keep their settings when preferences change.
+Deleting a user cancels their pending automatic reads; reset and restart discard
+all pending activity. Restoring a checkpoint retains delivered history without
+scheduling new reads. One tracked scheduler handles bounded typing and read activity.
+
 Unknown recipients are auto-created by default. With `--no-auto-create-sessions`,
 they instead fail asynchronously with code `131026`. With `--enforce-window`, a
 simulated user must send inbound text within the preceding 24 hours; otherwise the
@@ -321,7 +348,8 @@ original body and signature, never creates another capture, and refuses concurre
 runs for the same capture. Receivers should deduplicate repeated message IDs.
 Reset and shutdown cancel pending verification, delivery, and retry work. Eviction
 from the 256-entry journal stops further retries; an already-sent request cannot be
-recalled. Inbound media, typing, and billing metadata remain planned.
+recalled. Inbound media is supported; billing metadata remains planned. Typing
+activity is delivered through the local live stream rather than a message webhook.
 
 ## Text template management
 
@@ -746,7 +774,8 @@ ticks, and a rounded text composer. The back arrow opens the business chat list;
 selecting a business preserves each phone/user draft. The attachment icon opens the
 existing uploaded-media tools below the screen. Locations, contacts, online/offline,
 and explicit read controls remain available as simulator tools. Preview resources are
-released when switching conversations; unsupported calling/typing actions are not shown.
+released when switching conversations. Business typing appears as a conversation-scoped
+bubble; calling controls remain planned.
 
 ## WABA-scoped local credentials
 
@@ -885,8 +914,8 @@ preserve reaction history and captured bytes without replaying actions on restor
 partial update atomically, rejecting unknown keys, wrong types, or invalid ranges:
 
 - `auth_mode`: `lenient` or `strict`.
-- `sent_delay_ms`, `delivered_delay_ms`, `template_review_delay_ms`: 0–60000.
-- `enforce_window`, `auto_create_sessions`, `auto_review_templates`: booleans.
+- `sent_delay_ms`, `delivered_delay_ms`, `template_review_delay_ms`, `auto_read_delay_ms`: 0–60000.
+- `enforce_window`, `auto_create_sessions`, `auto_review_templates`, `auto_read`: booleans.
 - `webhook_timeout_ms`, `webhook_retry_delay_ms`: 1–10000.
 - `webhook_max_attempts`: 1–5.
 
@@ -993,8 +1022,9 @@ Build features in independently verifiable increments:
 | M6c: business owners | Bounded business CRUD, explicit WABA owners, live UI, restart/isolation contracts | Implemented locally; browser execution restricted |
 | M6b: account workspace | Multi-WABA ownership, scoped subscriptions/resources, v1 migration, routed feature UI | Implemented locally; browser execution restricted |
 | M6a: portal controls | Add business numbers, runtime settings, fault-rule management | Implemented locally |
+| M5c: chat activity | Graph typing indicators, simulator typing bubbles, opt-in delayed read receipts | Implemented locally |
 | M5b: conversation actions | Quoted text replies, inbound/outbound reactions, replacement/removal badges | Implemented locally; browser execution restricted |
-| M5–M6: full UIs | Remaining interactive families, typing/automatic reads, OpenUI adoption | Remaining |
+| M5–M6: full UIs | Remaining interactive families, OpenUI adoption | Remaining |
 | M7–M8: advanced API | Encrypted Flows, commerce, call signaling; contract fixtures | Planned |
 | M9a: persistence | Versioned atomic manifest, media checkpoints, exclusive process lease, conservative restart semantics | Implemented locally |
 | M9b: distribution | Container build/smoke CI and manual cross-platform artifact workflow | Added; container execution requires Docker access |

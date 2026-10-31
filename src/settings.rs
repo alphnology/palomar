@@ -14,6 +14,8 @@ impl Settings {
             auth_mode: config.auth_mode,
             sent_delay_ms: config.sent_delay_ms,
             delivered_delay_ms: config.delivered_delay_ms,
+            auto_read: config.auto_read,
+            auto_read_delay_ms: config.auto_read_delay_ms,
             enforce_window: config.enforce_window,
             auto_create_sessions: !config.no_auto_create_sessions,
             auto_review_templates: !config.no_auto_review_templates,
@@ -23,9 +25,15 @@ impl Settings {
             webhook_retry_delay_ms: config.webhook_retry_delay_ms,
         }
     }
+    /// The delay is kept while automatic reads are off, so re-enabling restores it.
+    pub(crate) fn auto_read_delay(&self) -> Option<std::time::Duration> {
+        self.auto_read
+            .then(|| std::time::Duration::from_millis(self.auto_read_delay_ms))
+    }
     pub(crate) fn validate(&self) -> Result<(), EngineError> {
         if self.sent_delay_ms > 60_000
             || self.delivered_delay_ms > 60_000
+            || self.auto_read_delay_ms > 60_000
             || self.template_review_delay_ms > 60_000
             || !(1..=10_000).contains(&self.webhook_timeout_ms)
             || !(1..=10_000).contains(&self.webhook_retry_delay_ms)

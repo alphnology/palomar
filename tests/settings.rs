@@ -59,6 +59,8 @@ async fn settings_patch_is_atomic_bounded_secret_free_and_preserved_by_reset() {
     for body in [
         json!({"sent_delay_ms":60001}),
         json!({"delivered_delay_ms":-1}),
+        json!({"auto_read_delay_ms":60001}),
+        json!({"auto_read":"true"}),
         json!({"sent_delay_ms":1.5}),
         json!({"webhook_timeout_ms":0}),
         json!({"webhook_retry_delay_ms":10001}),

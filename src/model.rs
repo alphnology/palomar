@@ -32,6 +32,8 @@ pub(crate) struct Db {
     pub faults: Vec<crate::faults::Fault>,
     #[serde(skip)]
     pub windows: BTreeMap<(String, String), u64>,
+    #[serde(default, skip_deserializing, skip_serializing_if = "Vec::is_empty")]
+    pub typing: Vec<crate::activity::Typing>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -108,6 +110,7 @@ impl Db {
             subscriptions: crate::subscriptions::Subscriptions::default(),
             faults: Vec::new(),
             windows: BTreeMap::new(),
+            typing: Vec::new(),
         }
     }
 
@@ -192,4 +195,6 @@ pub(crate) struct Message {
     pub to_user_id: bool,
     #[serde(skip)]
     pub delivery_due: Option<tokio::time::Instant>,
+    #[serde(skip)]
+    pub read_due: Option<tokio::time::Instant>,
 }
