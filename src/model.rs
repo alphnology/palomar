@@ -34,6 +34,9 @@ pub(crate) struct Db {
     pub windows: BTreeMap<(String, String), u64>,
     #[serde(default, skip_deserializing, skip_serializing_if = "Vec::is_empty")]
     pub typing: Vec<crate::activity::Typing>,
+    /// Resumable Upload API handles; absent in checkpoints saved before they existed.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub uploads: BTreeMap<String, crate::uploads::UploadedFile>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,6 +114,7 @@ impl Db {
             faults: Vec::new(),
             windows: BTreeMap::new(),
             typing: Vec::new(),
+            uploads: BTreeMap::new(),
         }
     }
 

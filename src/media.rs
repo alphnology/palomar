@@ -305,7 +305,7 @@ fn parse_mime(value: &str) -> Result<mime::Mime, MediaError> {
         .map_err(|_| MediaError::Invalid("Invalid media MIME type."))
 }
 
-fn validate_file(mime: &mime::Mime, data: &[u8]) -> Result<(), MediaError> {
+pub(crate) fn validate_file(mime: &mime::Mime, data: &[u8]) -> Result<(), MediaError> {
     let (limit, recognized) = match mime.essence_str() {
         "image/png" => (5 * MIB, data.starts_with(b"\x89PNG\r\n\x1a\n")),
         "image/jpeg" => (5 * MIB, data.starts_with(b"\xff\xd8\xff")),

@@ -56,6 +56,12 @@ async fn dispatch(
         return Err(GraphError::invalid(trace, "API version must match vNN.N."));
     }
     let method = request.method().clone();
+    // Upload sessions authenticate from the header and stream a raw file body.
+    if edge.is_none() && id.starts_with("upload:") {
+        return crate::uploads::session(state, trace, id, request)
+            .await
+            .map(Json);
+    }
     if edge == Some("media") && method == Method::POST {
         return crate::media::upload(state, id, trace, request)
             .await
@@ -83,6 +89,11 @@ async fn dispatch(
         )
         .map(Json)
         .map_err(|error| GraphError::engine(trace, error));
+    }
+    if matches!((kind, edge), (NodeKind::App, Some("uploads"))) && method == Method::POST {
+        return crate::uploads::start(state, &params)
+            .map(Json)
+            .map_err(|error| GraphError::engine(trace, error));
     }
     if matches!((kind, edge), (NodeKind::Phone, Some("messages"))) && method == Method::POST {
         return messages::post(state, id, &params)

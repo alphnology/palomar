@@ -35,6 +35,7 @@ pub(crate) struct Inner {
     pub settings: RwLock<Settings>,
     pub db: RwLock<Db>,
     pub media: crate::media::Store,
+    pub uploads: crate::uploads::Sessions,
     requests: Mutex<VecDeque<RequestLog>>,
     sequence: AtomicU64,
     // Mutation order: event bus, then database/logs. Never reverse this lock order.
@@ -114,6 +115,7 @@ impl AppState {
                 credentials: Mutex::new(crate::credentials::Store::default()),
                 db: RwLock::new(Db::seeded()),
                 media: crate::media::Store::new(),
+                uploads: crate::uploads::Sessions::default(),
                 requests: Mutex::new(VecDeque::with_capacity(REQUEST_LOG_CAPACITY)),
                 sequence: AtomicU64::new(1),
                 events: Mutex::new(EventBus::new()),
@@ -253,6 +255,7 @@ impl AppState {
         {
             let mut db = self.inner.db.write();
             self.inner.media.clear();
+            self.inner.uploads.clear();
             *db = Db::seeded();
             self.inner.credentials.lock().clear();
         }

@@ -351,6 +351,36 @@ from the 256-entry journal stops further retries; an already-sent request cannot
 recalled. Inbound media is supported; billing metadata remains planned. Typing
 activity is delivered through the local live stream rather than a message webhook.
 
+## Resumable uploads
+
+Meta's [Resumable Upload API](https://developers.facebook.com/docs/graph-api/guides/upload)
+issues the file handles that media template headers use as examples. Start a session on
+the app, upload the bytes with a `file_offset` header, and use the returned handle:
+
+```sh
+curl -X POST -H 'Authorization: Bearer EMULATOR_TOKEN' \
+  'http://127.0.0.1:4590/v26.0/1000000000000001/uploads?file_name=header.png&file_length=2048&file_type=image/png'
+# {"id":"upload:session.0000000000000005"}
+curl -X POST -H 'Authorization: OAuth EMULATOR_TOKEN' -H 'file_offset: 0' \
+  --data-binary @header.png 'http://127.0.0.1:4590/v26.0/upload:session.0000000000000005'
+# {"h":"4::handle.0000000000000006"}
+```
+
+`file_type` is `application/pdf`, `image/jpeg`, `image/jpg`, `image/png`, or `video/mp4`,
+and `file_length` is 1 byte to 100 MiB. Steps 2 and 3 accept `OAuth` (Meta's examples)
+or `Bearer` (as SDKs send) authorization; scoped WABA credentials cannot use these
+app-level routes. `GET /upload:<id>` returns `{"id":…,"file_offset":n}` to resume from.
+Meta documents only the completed `{"h":…}` response; a body that stops short keeps
+the session open and returns the same offset object, and an offset other than the
+bytes already received is rejected. Completed bytes must match `file_type` and its
+media size limit; they are hashed and dropped, never stored or served. A failed
+completion closes the session.
+
+At most 64 sessions stay open, and their declared lengths share the media storage
+budget. Up to 128 handles are kept with file name, type, size and SHA-256, appear in
+`/_palomar/state` under `uploads`, and survive checkpoints; open sessions and reset do
+not. Meta documents no handle lifetime, so handles do not expire.
+
 ## Template management
 
 Create a text template using Paloma's request shape:

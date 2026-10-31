@@ -36,6 +36,7 @@ mod template_send;
 mod templates;
 pub mod transport;
 mod ui;
+mod uploads;
 mod users;
 mod webhook;
 mod webhook_console;

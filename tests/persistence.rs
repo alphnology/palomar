@@ -1081,3 +1081,49 @@ async fn shutdown_bypasses_autosave_retry_backoff() {
     assert_eq!(tokio::time::Instant::now(), stopped_at);
     assert!(workspace.file().is_file());
 }
+
+#[tokio::test]
+async fn upload_handles_survive_restart_but_open_sessions_do_not() {
+    let workspace = Workspace::new();
+    let (app, state) = application(&[]);
+    let png = b"\x89PNG\r\n\x1a\nheader";
+    let mut sessions = Vec::new();
+    for _ in 0..2 {
+        let query = format!(
+            "/v26.0/1000000000000001/uploads?file_name=a.png&file_length={}&file_type=image/png",
+            png.len()
+        );
+        let (status, created) = call(&app, Method::POST, &query, None).await;
+        assert_eq!(status, StatusCode::OK, "{created}");
+        sessions.push(created["id"].as_str().unwrap().to_owned());
+    }
+    let request = Request::builder()
+        .header("host", "localhost:4590")
+        .method(Method::POST)
+        .uri(format!("/v26.0/{}", sessions[0]))
+        .header("authorization", "OAuth EMULATOR_TOKEN")
+        .header("file_offset", "0")
+        .body(Body::from(png.to_vec()))
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let done: Value =
+        serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let handle = done["h"].as_str().unwrap();
+    state.save_checkpoint(&workspace.file()).unwrap();
+    let (other, restored) = application(&[]);
+    restored.restore_checkpoint(&workspace.file()).unwrap();
+    let data = call(&other, Method::GET, "/_palomar/state", None).await.1["data"].clone();
+    assert_eq!(data["uploads"][handle]["file_name"], "a.png");
+    assert_eq!(
+        call(
+            &other,
+            Method::GET,
+            &format!("/v26.0/{}", sessions[1]),
+            None
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+}

@@ -301,6 +301,7 @@ impl Checkpoint {
         }
         self.validate_message_references()?;
         self.validate_accounts()?;
+        self.validate_uploads()?;
         self.validate_ids()?;
         let total = db
             .media
@@ -311,6 +312,17 @@ impl Checkpoint {
             return Err(invalid(
                 "Checkpoint media exceeds configured storage capacity.",
             ));
+        }
+        Ok(())
+    }
+    fn validate_uploads(&self) -> io::Result<()> {
+        let uploads = &self.data.uploads;
+        if uploads.len() > crate::uploads::HANDLE_CAPACITY
+            || uploads
+                .iter()
+                .any(|(handle, file)| handle != &file.handle || !hash(&file.sha256))
+        {
+            return Err(invalid("Checkpoint contains inconsistent upload handles."));
         }
         Ok(())
     }
