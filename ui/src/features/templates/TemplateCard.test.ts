@@ -13,6 +13,7 @@ const template: Template = {
   name: "order_update",
   language: "en_US",
   category: "UTILITY",
+  parameter_format: "POSITIONAL",
   status: "APPROVED",
   rejected_reason: null,
   components: [

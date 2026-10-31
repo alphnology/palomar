@@ -45,7 +45,42 @@ function request(value: unknown): value is RequestLog {
         typeof value.error.details === "string"))
   );
 }
+function strings(value: unknown): value is string[] {
+  return (
+    Array.isArray(value) && value.every((text) => typeof text === "string")
+  );
+}
+function namedExamples(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (example) =>
+        record(example) &&
+        typeof example.param_name === "string" &&
+        typeof example.example === "string",
+    )
+  );
+}
+function templateButton(value: unknown): boolean {
+  if (!record(value)) return false;
+  if (value.type === "COPY_CODE") return typeof value.example === "string";
+  if (typeof value.text !== "string") return false;
+  if (value.type === "QUICK_REPLY") return true;
+  if (value.type === "PHONE_NUMBER")
+    return typeof value.phone_number === "string";
+  return (
+    value.type === "URL" &&
+    typeof value.url === "string" &&
+    (value.example === undefined || strings(value.example))
+  );
+}
 function templateComponent(value: unknown): value is TemplateComponent {
+  if (record(value) && value.type === "BUTTONS")
+    return (
+      Array.isArray(value.buttons) &&
+      value.buttons.length <= 10 &&
+      value.buttons.every(templateButton)
+    );
   if (!record(value) || typeof value.text !== "string") return false;
   if (value.type === "FOOTER") return true;
   if (value.type === "HEADER")
@@ -53,18 +88,20 @@ function templateComponent(value: unknown): value is TemplateComponent {
       value.format === "TEXT" &&
       (value.example === undefined ||
         (record(value.example) &&
-          Array.isArray(value.example.header_text) &&
-          value.example.header_text.every((text) => typeof text === "string")))
+          (value.example.header_text === undefined ||
+            strings(value.example.header_text)) &&
+          (value.example.header_text_named_params === undefined ||
+            namedExamples(value.example.header_text_named_params))))
     );
   return (
     value.type === "BODY" &&
     (value.example === undefined ||
       (record(value.example) &&
-        Array.isArray(value.example.body_text) &&
-        value.example.body_text.every(
-          (row) =>
-            Array.isArray(row) && row.every((text) => typeof text === "string"),
-        )))
+        (value.example.body_text === undefined ||
+          (Array.isArray(value.example.body_text) &&
+            value.example.body_text.every(strings))) &&
+        (value.example.body_text_named_params === undefined ||
+          namedExamples(value.example.body_text_named_params))))
   );
 }
 function template(value: unknown): value is Template {
@@ -75,6 +112,7 @@ function template(value: unknown): value is Template {
     typeof value.name === "string" &&
     typeof value.language === "string" &&
     ["MARKETING", "UTILITY"].includes(String(value.category)) &&
+    ["POSITIONAL", "NAMED"].includes(String(value.parameter_format)) &&
     ["PENDING", "APPROVED", "REJECTED", "PAUSED", "DISABLED"].includes(
       String(value.status),
     ) &&
@@ -146,7 +184,21 @@ function renderedTemplate(value: unknown): value is RenderedTemplate {
     typeof value.language === "string" &&
     ["MARKETING", "UTILITY"].includes(String(value.category)) &&
     (value.header === null || typeof value.header === "string") &&
-    (value.footer === null || typeof value.footer === "string")
+    (value.footer === null || typeof value.footer === "string") &&
+    (value.buttons === undefined ||
+      (Array.isArray(value.buttons) &&
+        value.buttons.length <= 10 &&
+        value.buttons.every(renderedButton)))
+  );
+}
+function renderedButton(value: unknown): boolean {
+  if (!record(value)) return false;
+  if (value.type === "copy_code") return typeof value.code === "string";
+  if (typeof value.text !== "string") return false;
+  if (value.type === "quick_reply") return typeof value.payload === "string";
+  if (value.type === "url") return typeof value.url === "string";
+  return (
+    value.type === "phone_number" && typeof value.phone_number === "string"
   );
 }
 function sentMedia(value: unknown): value is SentMedia {
@@ -173,6 +225,12 @@ function rich(value: unknown): value is RichContent {
     );
   if (value.type === "interactive") return isInteractive(value.data);
   if (value.type === "reply") return isInteractiveReply(value.data);
+  if (value.type === "button")
+    return (
+      record(value.data) &&
+      typeof value.data.payload === "string" &&
+      typeof value.data.text === "string"
+    );
   if (value.type === "location")
     return (
       record(value.data) &&

@@ -420,6 +420,7 @@
       "id": "2000000000000002",
       "language": "en_US",
       "name": "fixture",
+      "parameter_format": "POSITIONAL",
       "rejected_reason": null,
       "status": "APPROVED",
       "waba_id": "1000000000000101"

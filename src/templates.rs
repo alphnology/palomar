@@ -4,7 +4,7 @@ use crate::{
     engine::EngineError,
     events::EventKind,
     state::AppState,
-    template_components::Component,
+    template_components::{self, Component, ParameterFormat},
     webhook::{Webhook, WebhookField},
 };
 use serde_json::json;
@@ -16,10 +16,12 @@ pub(crate) struct Draft {
     pub name: String,
     pub language: String,
     pub category: Category,
+    pub parameter_format: ParameterFormat,
     pub components: Vec<Component>,
 }
 pub(crate) struct Patch {
     pub category: Option<Category>,
+    pub parameter_format: Option<ParameterFormat>,
     pub components: Option<Vec<Component>>,
 }
 
@@ -53,6 +55,7 @@ impl AppState {
                 name: draft.name,
                 language: draft.language,
                 category: draft.category,
+                parameter_format: draft.parameter_format,
                 status: Status::Pending,
                 components: draft.components,
                 rejected_reason: None,
@@ -78,9 +81,16 @@ impl AppState {
                 .revision
                 .checked_add(1)
                 .ok_or(EngineError::Capacity("Template revision limit reached."))?;
+            // A format change revalidates the retained components against it.
+            let format = patch.parameter_format.unwrap_or(template.parameter_format);
+            template_components::validate(
+                format,
+                patch.components.as_deref().unwrap_or(&template.components),
+            )?;
             if let Some(category) = patch.category {
                 template.category = category;
             }
+            template.parameter_format = format;
             if let Some(components) = patch.components {
                 template.components = components;
             }

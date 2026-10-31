@@ -344,6 +344,11 @@ impl AppState {
             {
                 reply.validate(db, phone, recipient, input.context.reply_to.as_deref())?;
             }
+            if let Submission::Rich(crate::rich_messages::RichContent::Button(reply)) =
+                &input.content
+            {
+                reply.validate(db, phone, recipient, input.context.reply_to.as_deref())?;
+            }
             if let Submission::Rich(crate::rich_messages::RichContent::Reaction(reaction)) = &input.content
                 && !reaction.valid_target(db, phone, recipient, self.now()) {
                     return Err(EngineError::Invalid("Reaction target must be a retained, delivered message in this conversation within 30 days, and cannot be another reaction."));

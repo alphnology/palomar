@@ -17,6 +17,7 @@ const template: Template = {
   name: "order_update",
   language: "en_US",
   category: "UTILITY",
+  parameter_format: "POSITIONAL",
   status: "APPROVED",
   rejected_reason: null,
   components: [
@@ -193,4 +194,160 @@ it("renders frozen template content safely even after the definition is deleted"
   ])
     expect(html).toContain(text);
   expect(html).not.toContain("<script>");
+});
+
+it("sends named parameters with the parameter_name each value fills", () => {
+  const named: Template = {
+    ...template,
+    parameter_format: "NAMED",
+    components: [
+      {
+        type: "BODY",
+        text: "Thank you, {{first_name}}! Order {{order_number}}.",
+      },
+    ],
+  };
+  expect(
+    variableCount(
+      "Thank you, {{first_name}}! Order {{order_number}}.",
+      "NAMED",
+    ),
+  ).toBe(2);
+  expect(
+    templateSendPayload(named, "15551230001", [], ["Jessica", "SKBUP2-4CPIG9"])
+      .template.components,
+  ).toEqual([
+    {
+      type: "body",
+      parameters: [
+        { type: "text", parameter_name: "first_name", text: "Jessica" },
+        { type: "text", parameter_name: "order_number", text: "SKBUP2-4CPIG9" },
+      ],
+    },
+  ]);
+});
+
+const withButtons: Template = {
+  ...template,
+  components: [
+    { type: "BODY", text: "Shop now." },
+    {
+      type: "BUTTONS",
+      buttons: [
+        { type: "QUICK_REPLY", text: "Unsubscribe" },
+        { type: "QUICK_REPLY", text: "Stop" },
+        {
+          type: "URL",
+          text: "Shop Now",
+          url: "https://shop.test/?promo={{1}}",
+          example: ["summer"],
+        },
+        { type: "URL", text: "Help", url: "https://shop.test/help" },
+        { type: "PHONE_NUMBER", text: "Call", phone_number: "15550051310" },
+        { type: "COPY_CODE", example: "250FF" },
+      ],
+    },
+  ],
+};
+
+it("sends url, copy-code and optional quick-reply button components by index", () => {
+  expect(
+    templateSendPayload(
+      withButtons,
+      "15551230001",
+      [],
+      [],
+      ["", "stop-promos", "Gon%C3%A7alves", "", "", "WINTER25"],
+    ).template.components,
+  ).toEqual([
+    {
+      type: "button",
+      sub_type: "quick_reply",
+      index: 1,
+      parameters: [{ type: "payload", payload: "stop-promos" }],
+    },
+    {
+      type: "button",
+      sub_type: "url",
+      index: 2,
+      parameters: [{ type: "text", text: "Gon%C3%A7alves" }],
+    },
+    {
+      type: "button",
+      sub_type: "copy_code",
+      index: 5,
+      parameters: [{ type: "coupon_code", coupon_code: "WINTER25" }],
+    },
+  ]);
+  const html = renderToStaticMarkup(
+    createElement(TemplateSender, {
+      state: {
+        ...snapshot,
+        data: { ...snapshot.data, templates: { [template.id]: withButtons } },
+      },
+      disabled: false,
+      run: async () => true,
+    }),
+  );
+  for (const label of [
+    "URL variable for “Shop Now”",
+    "Coupon code to copy",
+    "Optional payload for “Stop”",
+    "Copy offer code",
+  ])
+    expect(html).toContain(label);
+  expect(html).not.toContain("URL variable for “Help”");
+});
+
+it("renders delivered template buttons, taps quick replies and refuses script links", () => {
+  const delivered: Message = {
+    ...message,
+    template: {
+      ...message.template!,
+      buttons: [
+        { type: "quick_reply", text: "Stop", payload: "stop-promos" },
+        { type: "url", text: "Shop", url: "https://shop.test/?promo=a" },
+        { type: "url", text: "Bad", url: "javascript:alert(1)" },
+        { type: "phone_number", text: "Call", phone_number: "15550051310" },
+        { type: "copy_code", code: "WINTER25" },
+      ],
+    },
+  };
+  const parsed = parseEvent(
+    JSON.stringify({ id: 1, type: "message_changed", data: delivered }),
+  );
+  expect(parsed.type).toBe("message_changed");
+  expect(() =>
+    parseEvent(
+      JSON.stringify({
+        id: 2,
+        type: "message_changed",
+        data: {
+          ...delivered,
+          template: { ...delivered.template, buttons: [{ type: "url" }] },
+        },
+      }),
+    ),
+  ).toThrow();
+  const html = renderToStaticMarkup(
+    createElement(Simulator, {
+      model: {
+        ...initialModel,
+        snapshot: {
+          ...snapshot,
+          data: { ...snapshot.data, messages: [delivered] },
+        },
+      },
+      connected: true,
+    }),
+  );
+  expect(html).toContain('href="https://shop.test/?promo=a"');
+  expect(html).not.toContain("javascript:");
+  for (const text of [
+    "Stop",
+    "Bad",
+    "Call · 15550051310",
+    "Copy offer code WINTER25",
+  ])
+    expect(html).toContain(text);
 });

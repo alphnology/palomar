@@ -1,7 +1,8 @@
 import { Button } from "../../components/ui/Primitives";
 import type { Template, TemplateStatus } from "../../lib/protocol";
 import { TemplateEditor } from "./TemplateEditor";
-import { templatePreview } from "./preview";
+import { exampleValues, templatePreview } from "./preview";
+import { buttonLabel, templateButtons } from "./TemplateSender";
 export type Run = (
   path: string,
   method: string,
@@ -21,7 +22,6 @@ export function TemplateCard({
   const body = template.components.find(
     (component) => component.type === "BODY",
   );
-  const examples = body?.example?.body_text[0] ?? [];
   const header = template.components.find(
     (component) => component.type === "HEADER",
   );
@@ -54,22 +54,34 @@ export function TemplateCard({
           <strong className="template-preview-header">
             {templatePreview(
               header.text,
-              header.type === "HEADER"
-                ? (header.example?.header_text ?? [])
-                : [],
+              exampleValues(header, template.parameter_format),
+              template.parameter_format,
             )}
           </strong>
         )}
-        <p>{templatePreview(body?.text ?? "", examples)}</p>
+        <p>
+          {templatePreview(
+            body?.text ?? "",
+            exampleValues(body, template.parameter_format),
+            template.parameter_format,
+          )}
+        </p>
         {footer && (
           <small className="template-preview-footer">{footer.text}</small>
+        )}
+        {templateButtons(template).length > 0 && (
+          <ul className="template-preview-buttons">
+            {templateButtons(template).map((button, index) => (
+              <li key={index}>{buttonLabel(button)}</li>
+            ))}
+          </ul>
         )}
       </div>
       {template.rejected_reason && (
         <p className="notice error">{template.rejected_reason}</p>
       )}
       <details className="disclosure">
-        <summary>Edit text components</summary>
+        <summary>Edit components</summary>
         <TemplateEditor
           wabaId={waba}
           initial={template}
@@ -77,6 +89,7 @@ export function TemplateCard({
           save={(value) =>
             run(`/v26.0/${template.id}`, "POST", {
               category: value.category,
+              parameter_format: value.parameter_format,
               components: value.components,
             })
           }

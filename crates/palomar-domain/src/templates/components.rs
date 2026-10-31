@@ -1,4 +1,5 @@
-//! A typed text-only component subset rejects unsupported formats instead of preserving opaque JSON.
+//! A typed text component subset rejects unsupported formats instead of preserving opaque JSON.
+//! Placeholders are parsed once; no regex, recursion, or arbitrary expressions.
 
 use crate::validation::ValidationError;
 use serde::{Deserialize, Serialize};
@@ -6,51 +7,111 @@ use std::collections::BTreeSet;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "SCREAMING_SNAKE_CASE", deny_unknown_fields)]
+/// Meta's examples spell component types in either case; storage is uppercase.
 pub enum Component {
+    #[serde(alias = "header")]
     Header {
         format: TextFormat,
         text: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         example: Option<HeaderExample>,
     },
+    #[serde(alias = "body")]
     Body {
         text: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         example: Option<BodyExample>,
     },
-    Footer {
+    #[serde(alias = "footer")]
+    Footer { text: String },
+    #[serde(alias = "buttons")]
+    Buttons { buttons: Vec<Button> },
+}
+/// Template buttons Meta documents for utility and marketing templates.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(tag = "type", rename_all = "SCREAMING_SNAKE_CASE", deny_unknown_fields)]
+pub enum Button {
+    #[serde(alias = "quick_reply")]
+    QuickReply { text: String },
+    /// `example` holds the one sample value required when `url` ends in a variable.
+    #[serde(alias = "url")]
+    Url {
         text: String,
+        url: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        example: Option<Vec<String>>,
     },
+    #[serde(alias = "phone_number")]
+    PhoneNumber { text: String, phone_number: String },
+    /// The code to copy is supplied when sending; `example` is its sample.
+    #[serde(alias = "copy_code")]
+    CopyCode { example: String },
+}
+impl Button {
+    #[must_use]
+    pub const fn is_quick_reply(&self) -> bool {
+        matches!(self, Self::QuickReply { .. })
+    }
 }
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum TextFormat {
+    #[serde(alias = "text")]
     Text,
 }
+/// Meta's template `parameter_format`; omitted means positional.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ParameterFormat {
+    #[default]
+    Positional,
+    Named,
+}
+/// Exactly one field is set, matching the template's parameter format.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct HeaderExample {
-    pub header_text: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub header_text: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub header_text_named_params: Option<Vec<NamedExample>>,
 }
+/// Exactly one field is set, matching the template's parameter format.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct BodyExample {
-    pub body_text: Vec<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body_text: Option<Vec<Vec<String>>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body_text_named_params: Option<Vec<NamedExample>>,
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct NamedExample {
+    pub param_name: String,
+    pub example: String,
 }
 
 /// Validate the supported text-template component set.
 ///
 /// # Errors
 /// Rejects unsupported, duplicate, missing, oversized, or malformed components/examples.
-pub fn validate(components: &[Component]) -> Result<(), ValidationError> {
-    if !(1..=3).contains(&components.len()) {
+pub fn validate(format: ParameterFormat, components: &[Component]) -> Result<(), ValidationError> {
+    if !(1..=4).contains(&components.len()) {
         return Err(invalid(
-            "Supply one BODY, optionally a TEXT HEADER and FOOTER.",
+            "Supply one BODY, optionally a TEXT HEADER, FOOTER, and BUTTONS.",
         ));
     }
     let mut seen = BTreeSet::new();
     for component in components {
         let (kind, text, limit, max_params) = match component {
+            Component::Buttons { buttons } => {
+                if !seen.insert("BUTTONS") {
+                    return Err(invalid("Each template component type may occur only once."));
+                }
+                validate_buttons(format, buttons)?;
+                continue;
+            }
             Component::Header { text, .. } => ("HEADER", text, 60, 1),
             Component::Body { text, .. } => ("BODY", text, 1024, 10),
             Component::Footer { text } => ("FOOTER", text, 60, 0),
@@ -68,30 +129,15 @@ pub fn validate(components: &[Component]) -> Result<(), ValidationError> {
                 "Component text is empty, exceeds its limit, or contains control characters.",
             ));
         }
-        let count = parameters(text, max_params)?;
+        let variables = variables(text, format, max_params)?;
         match component {
             Component::Header { example, .. } => {
-                if count > 0 && example.is_none() {
-                    return Err(invalid("A variable header requires example.header_text."));
-                }
-                if let Some(example) = example {
-                    validate_examples(&example.header_text, count)?;
-                }
+                header_examples(format, &variables, example.as_ref())?;
             }
             Component::Body { example, .. } => {
-                if count > 0 && example.is_none() {
-                    return Err(invalid("A variable body requires example.body_text."));
-                }
-                if let Some(example) = example {
-                    if !(1..=10).contains(&example.body_text.len()) {
-                        return Err(invalid("Supply 1 to 10 body example rows."));
-                    }
-                    for row in &example.body_text {
-                        validate_examples(row, count)?;
-                    }
-                }
+                body_examples(format, &variables, example.as_ref())?;
             }
-            Component::Footer { .. } => {}
+            Component::Footer { .. } | Component::Buttons { .. } => {}
         }
     }
     if !seen.contains("BODY") {
@@ -100,15 +146,141 @@ pub fn validate(components: &[Component]) -> Result<(), ValidationError> {
     Ok(())
 }
 
-fn validate_examples(values: &[String], count: usize) -> Result<(), ValidationError> {
-    if count == 0
-        || values.len() != count
-        || values.iter().any(|value| {
-            value.trim().is_empty()
-                || value.chars().count() > 256
-                || value.chars().any(char::is_control)
-        })
+/// Meta's limits: 10 buttons, at most two URL, one phone-number and one copy-code
+/// button, with quick replies grouped before or after all other buttons.
+fn validate_buttons(format: ParameterFormat, buttons: &[Button]) -> Result<(), ValidationError> {
+    let count = |kind: fn(&Button) -> bool| buttons.iter().filter(|button| kind(button)).count();
+    if !(1..=10).contains(&buttons.len())
+        || count(|button| matches!(button, Button::Url { .. })) > 2
+        || count(|button| matches!(button, Button::PhoneNumber { .. })) > 1
+        || count(|button| matches!(button, Button::CopyCode { .. })) > 1
     {
+        return Err(invalid(
+            "Supply 1 to 10 buttons with at most two URL, one PHONE_NUMBER, and one COPY_CODE button.",
+        ));
+    }
+    if buttons
+        .windows(2)
+        .filter(|pair| pair[0].is_quick_reply() != pair[1].is_quick_reply())
+        .count()
+        > 1
+    {
+        return Err(invalid(
+            "Group QUICK_REPLY buttons together, before or after the other buttons.",
+        ));
+    }
+    for button in buttons {
+        match button {
+            Button::QuickReply { text } => label(text)?,
+            Button::Url { text, url, example } => {
+                label(text)?;
+                if !bounded(url, 2000) || url.chars().any(char::is_whitespace) {
+                    return Err(invalid(
+                        "A button URL contains 1 to 2000 characters without spaces.",
+                    ));
+                }
+                let variables = variables(url, format, 1)?;
+                if !variables.is_empty() && !url.ends_with("}}") {
+                    return Err(invalid(
+                        "A URL button variable must be at the end of the URL.",
+                    ));
+                }
+                match (variables.len(), example) {
+                    (0, None) => {}
+                    (1, Some(values)) if values.len() == 1 && bounded(&values[0], 2000) => {}
+                    _ => {
+                        return Err(invalid(
+                            "A URL ending in a variable requires one example value; a fixed URL takes none.",
+                        ));
+                    }
+                }
+            }
+            Button::PhoneNumber { text, phone_number } => {
+                label(text)?;
+                if !bounded(phone_number, 20) || phone_number.chars().any(char::is_whitespace) {
+                    return Err(invalid(
+                        "A button phone number contains 1 to 20 characters without spaces.",
+                    ));
+                }
+            }
+            Button::CopyCode { example } => {
+                if !bounded(example, 20) {
+                    return Err(invalid("A COPY_CODE example contains 1 to 20 characters."));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn label(text: &str) -> Result<(), ValidationError> {
+    if bounded(text, 25) {
+        Ok(())
+    } else {
+        Err(invalid("Button labels contain 1 to 25 characters."))
+    }
+}
+
+fn bounded(value: &str, max: usize) -> bool {
+    !value.trim().is_empty() && value.chars().count() <= max && !value.chars().any(char::is_control)
+}
+
+fn header_examples(
+    format: ParameterFormat,
+    variables: &[String],
+    example: Option<&HeaderExample>,
+) -> Result<(), ValidationError> {
+    let Some(example) = example else {
+        return if variables.is_empty() {
+            Ok(())
+        } else {
+            Err(invalid("A variable header requires an example."))
+        };
+    };
+    match (
+        format,
+        &example.header_text,
+        &example.header_text_named_params,
+    ) {
+        (ParameterFormat::Positional, Some(values), None) => {
+            positional_examples(values, variables.len())
+        }
+        (ParameterFormat::Named, None, Some(values)) => named_examples(values, variables),
+        _ => Err(invalid(
+            "Header examples use header_text for POSITIONAL and header_text_named_params for NAMED templates.",
+        )),
+    }
+}
+
+fn body_examples(
+    format: ParameterFormat,
+    variables: &[String],
+    example: Option<&BodyExample>,
+) -> Result<(), ValidationError> {
+    let Some(example) = example else {
+        return if variables.is_empty() {
+            Ok(())
+        } else {
+            Err(invalid("A variable body requires an example."))
+        };
+    };
+    match (format, &example.body_text, &example.body_text_named_params) {
+        (ParameterFormat::Positional, Some(rows), None) => {
+            if !(1..=10).contains(&rows.len()) {
+                return Err(invalid("Supply 1 to 10 body example rows."));
+            }
+            rows.iter()
+                .try_for_each(|row| positional_examples(row, variables.len()))
+        }
+        (ParameterFormat::Named, None, Some(values)) => named_examples(values, variables),
+        _ => Err(invalid(
+            "Body examples use body_text for POSITIONAL and body_text_named_params for NAMED templates.",
+        )),
+    }
+}
+
+fn positional_examples(values: &[String], count: usize) -> Result<(), ValidationError> {
+    if count == 0 || values.len() != count || !values.iter().all(|value| example_value(value)) {
         return Err(invalid(
             "Example values must match the variable count and contain 1 to 256 characters.",
         ));
@@ -116,42 +288,103 @@ fn validate_examples(values: &[String], count: usize) -> Result<(), ValidationEr
     Ok(())
 }
 
-// Numbered placeholders are parsed once; no regex, recursion, named parameters, or arbitrary expressions.
-/// Count consecutive numbered placeholders without expanding expressions.
+/// Named examples may appear in any order but must name each variable exactly once.
+fn named_examples(values: &[NamedExample], variables: &[String]) -> Result<(), ValidationError> {
+    let names: BTreeSet<_> = values
+        .iter()
+        .map(|value| value.param_name.as_str())
+        .collect();
+    if variables.is_empty()
+        || names.len() != values.len()
+        || names != variables.iter().map(String::as_str).collect()
+        || !values.iter().all(|value| example_value(&value.example))
+    {
+        return Err(invalid(
+            "Named examples must name each variable once and contain 1 to 256 characters.",
+        ));
+    }
+    Ok(())
+}
+
+fn example_value(value: &str) -> bool {
+    !value.trim().is_empty() && value.chars().count() <= 256 && !value.chars().any(char::is_control)
+}
+
+/// List a component's variables in order of first appearance without expanding them:
+/// positional texts yield `"1"`..`"n"`, named texts yield their names.
 ///
 /// # Errors
-/// Rejects malformed, nonconsecutive, or excessive placeholder indices.
-pub fn parameters(text: &str, max: usize) -> Result<usize, ValidationError> {
+/// Rejects placeholders of the other format, malformed or excessive placeholders,
+/// nonconsecutive positions, and repeated names.
+pub fn variables(
+    text: &str,
+    format: ParameterFormat,
+    max: usize,
+) -> Result<Vec<String>, ValidationError> {
+    let malformed = match format {
+        ParameterFormat::Positional => "Variables must use numbered {{1}} placeholders.",
+        ParameterFormat::Named => {
+            "Variables must use named placeholders of lowercase letters and underscores."
+        }
+    };
     let mut rest = text;
-    let mut seen = BTreeSet::new();
+    let mut numbers = BTreeSet::new();
+    let mut names: Vec<String> = Vec::new();
     while let Some(index) = rest.find(['{', '}']) {
         rest = &rest[index..];
-        let inner = rest
+        let Some((token, tail)) = rest
             .strip_prefix("{{")
-            .and_then(|value| value.split_once("}}"));
-        let Some((number, tail)) = inner else {
-            return Err(invalid("Variables must use numbered {{1}} placeholders."));
+            .and_then(|value| value.split_once("}}"))
+        else {
+            return Err(invalid(malformed));
         };
-        if number.is_empty()
-            || number.starts_with('0')
-            || !number.bytes().all(|byte| byte.is_ascii_digit())
-        {
-            return Err(invalid("Variables must use numbered {{1}} placeholders."));
+        match format {
+            ParameterFormat::Positional => {
+                if token.is_empty()
+                    || token.starts_with('0')
+                    || !token.bytes().all(|byte| byte.is_ascii_digit())
+                {
+                    return Err(invalid(malformed));
+                }
+                let number = token
+                    .parse::<usize>()
+                    .ok()
+                    .filter(|number| (1..=max).contains(number))
+                    .ok_or(invalid("Too many variables for this component."))?;
+                numbers.insert(number);
+            }
+            ParameterFormat::Named => {
+                if token.is_empty()
+                    || !token
+                        .bytes()
+                        .all(|byte| byte.is_ascii_lowercase() || byte == b'_')
+                {
+                    return Err(invalid(malformed));
+                }
+                if names.iter().any(|name| name == token) {
+                    return Err(invalid(
+                        "Named variables must be unique within a component.",
+                    ));
+                }
+                if names.len() == max {
+                    return Err(invalid("Too many variables for this component."));
+                }
+                names.push(token.into());
+            }
         }
-        let number = number
-            .parse::<usize>()
-            .ok()
-            .filter(|number| (1..=max).contains(number))
-            .ok_or(invalid("Too many variables for this component."))?;
-        seen.insert(number);
         rest = tail;
     }
-    if seen.iter().copied().ne(1..=seen.len()) {
+    if format == ParameterFormat::Named {
+        return Ok(names);
+    }
+    if numbers.iter().copied().ne(1..=numbers.len()) {
         return Err(invalid(
             "Variable numbers must be consecutive starting at {{1}}.",
         ));
     }
-    Ok(seen.len())
+    Ok((1..=numbers.len())
+        .map(|number| number.to_string())
+        .collect())
 }
 fn invalid(message: &'static str) -> ValidationError {
     ValidationError(message)

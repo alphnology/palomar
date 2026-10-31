@@ -211,6 +211,7 @@ test("portal sends approved templates with positional parameters", async ({
     name: "hello_world",
     language: "en_US",
     category: "UTILITY",
+    parameter_format: "POSITIONAL",
     status: "APPROVED",
     rejected_reason: null,
     components: [
@@ -803,6 +804,63 @@ test("selects a delivered interactive button and emits reply context", async ({
     .click();
 });
 
+test("taps a template quick reply and reports Meta's button payload", async ({
+  page,
+}) => {
+  const state: Snapshot = {
+    ...snapshot,
+    data: {
+      ...snapshot.data,
+      messages: [
+        {
+          id: "wamid.template",
+          phone_number_id: "1000000000000201",
+          wa_id: "15551230001",
+          direction: "outbound",
+          body: "Shop now.",
+          status: "delivered",
+          timestamp: "1700000000",
+          error: null,
+          callback_data: null,
+          reply_to: null,
+          template: {
+            id: "2000000000000001",
+            name: "promo",
+            language: "en_US",
+            category: "MARKETING",
+            header: null,
+            footer: null,
+            buttons: [
+              { type: "quick_reply", text: "Stop", payload: "stop-promos" },
+              { type: "url", text: "Shop", url: "https://shop.test/" },
+            ],
+          },
+        },
+      ],
+    },
+  };
+  await useSnapshot(page, state);
+  await page.route(
+    "**/_palomar/sessions/15551230001/messages",
+    async (route) => {
+      expect(route.request().postDataJSON()).toEqual({
+        type: "button",
+        context: { message_id: "wamid.template" },
+        phone_number_id: "1000000000000201",
+        button: { payload: "stop-promos", text: "Stop" },
+      });
+      await route.fulfill({ status: 200, json: { data: {} } });
+    },
+  );
+  await page.goto("/simulator");
+  const phone = page.getByRole("article", { name: "Ana's simulated phone" });
+  await expect(phone.getByRole("link", { name: "Shop" })).toHaveAttribute(
+    "href",
+    "https://shop.test/",
+  );
+  await phone.getByRole("button", { name: "Stop", exact: true }).click();
+});
+
 test("quotes a delivered message in a simulator text reply", async ({
   page,
 }) => {
@@ -914,6 +972,7 @@ test("switches WABAs without leaking template lists and retains account drafts",
     name: "alpha_only",
     language: "en_US",
     category: "UTILITY",
+    parameter_format: "POSITIONAL",
     status: "APPROVED",
     rejected_reason: null,
     components: [{ type: "BODY", text: "Alpha body" }],

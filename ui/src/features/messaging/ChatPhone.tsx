@@ -15,6 +15,7 @@ import {
   indexReactions,
 } from "./ConversationActions";
 import { InteractiveMessage } from "./InteractiveMessage";
+import { TemplateButtons } from "./TemplateButtons";
 import { StructuredComposer, StructuredDetails } from "./StructuredMessages";
 import { InboundMedia } from "../simulator/InboundMedia";
 import { Button } from "../../components/ui/Primitives";
@@ -360,6 +361,17 @@ export function ChatPhone({
                         {message.template.footer}
                       </small>
                     )}
+                    <TemplateButtons
+                      message={message}
+                      disabled={!enabled || !session.online}
+                      reply={(payload) =>
+                        action(
+                          `/_palomar/sessions/${session.wa_id}/messages`,
+                          "POST",
+                          { ...payload, phone_number_id: phone?.id },
+                        )
+                      }
+                    />
                     <MessageMeta
                       message={message}
                       label={statusLabel(message)}

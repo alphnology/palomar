@@ -289,7 +289,11 @@ impl Checkpoint {
         }) || db.templates.iter().any(|(id, template)| {
             id != &template.id
                 || !db.wabas.contains_key(&template.waba_id)
-                || crate::template_components::validate(&template.components).is_err()
+                || crate::template_components::validate(
+                    template.parameter_format,
+                    &template.components,
+                )
+                .is_err()
         }) {
             return Err(invalid(
                 "Checkpoint contains inconsistent resource ownership or template components.",

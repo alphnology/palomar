@@ -53,6 +53,8 @@ pub enum MessageType {
     Contacts,
     Interactive,
     Reaction,
+    /// A simulated user's tap on a template quick-reply button; inbound only.
+    Button,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

@@ -83,7 +83,7 @@ async fn creates_reads_edits_and_deletes_specific_languages_or_all_translations(
     let es = create(&app, "hello_world", "es").await;
     assert_eq!(
         get(&app, &en).await,
-        json!({"id":en,"name":"hello_world","language":"en_US","category":"UTILITY","status":"PENDING","components":[{"type":"BODY","text":"Hello world"}],"rejected_reason":null})
+        json!({"id":en,"name":"hello_world","language":"en_US","category":"UTILITY","parameter_format":"POSITIONAL","status":"PENDING","components":[{"type":"BODY","text":"Hello world"}],"rejected_reason":null})
     );
     assert_eq!(
         call(
@@ -229,7 +229,7 @@ async fn validates_names_locales_categories_and_all_components_before_committing
         ("name", json!("")),
         ("language", json!("en-us")),
         ("category", json!("AUTHENTICATION")),
-        ("parameter_format", json!("NAMED")),
+        ("parameter_format", json!("MIXED")),
         ("allow_category_change", json!(true)),
         ("components", json!([])),
         (
@@ -331,6 +331,75 @@ async fn validates_numbered_variables_and_example_shapes_in_json_and_form_data()
         app.clone().oneshot(request).await.unwrap().status(),
         StatusCode::OK
     );
+}
+
+#[tokio::test]
+async fn named_templates_follow_metas_fundamentals_example_and_keep_one_format() {
+    let app = manual();
+    // Meta's template fundamentals example, verbatim apart from the WABA path.
+    let (status, created) = call(
+        &app,
+        Method::POST,
+        WABA,
+        Some(json!({"name":"order_confirmation","language":"en_US","category":"utility","parameter_format":"named","components":[{"type":"body","text":"Thank you, {{first_name}}! Your order number is {{order_number}}.","example":{"body_text_named_params":[{"param_name":"first_name","example":"Pablo"},{"param_name":"order_number","example":"860198-230332"}]}}]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{created}");
+    let example = get(&app, created["id"].as_str().unwrap()).await;
+    assert_eq!(example["category"], "UTILITY");
+    assert_eq!(example["components"][0]["type"], "BODY");
+    call(
+        &app,
+        Method::DELETE,
+        &format!("{WABA}?name=order_confirmation"),
+        None,
+    )
+    .await;
+    let named = json!({"name":"order_confirmation","language":"en_US","category":"UTILITY","parameter_format":"named","components":[{"type":"HEADER","format":"TEXT","text":"Hi {{first_name}}","example":{"header_text_named_params":[{"param_name":"first_name","example":"Pablo"}]}},{"type":"BODY","text":"Thank you, {{first_name}}! Your order number is {{order_number}}.","example":{"body_text_named_params":[{"param_name":"order_number","example":"860198-230332"},{"param_name":"first_name","example":"Pablo"}]}}]});
+    let (status, created) = call(&app, Method::POST, WABA, Some(named.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{created}");
+    let id = created["id"].as_str().unwrap();
+    let stored = get(&app, id).await;
+    assert_eq!(stored["parameter_format"], "NAMED");
+    assert_eq!(stored["components"], named["components"]);
+    for components in [
+        json!([{"type":"BODY","text":"Hi {{1}}","example":{"body_text":[["Ana"]]}}]),
+        json!([{"type":"BODY","text":"Hi {{name}}","example":{"body_text":[["Ana"]]}}]),
+        json!([{"type":"BODY","text":"Hi {{name}} {{name}}","example":{"body_text_named_params":[{"param_name":"name","example":"Ana"}]}}]),
+        json!([{"type":"BODY","text":"Hi {{name}}","example":{"body_text_named_params":[{"param_name":"other","example":"Ana"}]}}]),
+        json!([{"type":"BODY","text":"Hi {{Name}}","example":{"body_text_named_params":[{"param_name":"Name","example":"Ana"}]}}]),
+    ] {
+        let mut bad = named.clone();
+        bad["name"] = json!("bad_named");
+        bad["components"] = components;
+        assert_eq!(
+            call(&app, Method::POST, WABA, Some(bad)).await.0,
+            StatusCode::BAD_REQUEST
+        );
+    }
+    // Changing the format revalidates the retained components, atomically.
+    let before = get(&app, id).await;
+    let switch = call(
+        &app,
+        Method::POST,
+        &format!("/v26.0/{id}"),
+        Some(json!({"parameter_format":"POSITIONAL"})),
+    )
+    .await;
+    assert_eq!(switch.0, StatusCode::BAD_REQUEST, "{}", switch.1);
+    assert_eq!(get(&app, id).await, before);
+    let positional = call(
+        &app,
+        Method::POST,
+        &format!("/v26.0/{id}"),
+        Some(json!({"parameter_format":"POSITIONAL","components":[{"type":"BODY","text":"Hi {{1}}","example":{"body_text":[["Ana"]]}}]})),
+    )
+    .await;
+    assert_eq!(positional.0, StatusCode::OK, "{}", positional.1);
+    assert_eq!(get(&app, id).await["parameter_format"], "POSITIONAL");
+    // Templates created without a format stay positional.
+    let plain = create(&app, "plain", "en_US").await;
+    assert_eq!(get(&app, &plain).await["parameter_format"], "POSITIONAL");
 }
 
 #[tokio::test(start_paused = true)]

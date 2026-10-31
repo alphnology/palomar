@@ -1,38 +1,115 @@
 import { PhonePicker, resolvePhone } from "../phones/PhonePicker";
 import { Button, Choices } from "../../components/ui/Primitives";
-import { templatePreview } from "./preview";
+import { templatePreview, templateVariables } from "./preview";
 import { useState } from "react";
 import type { FormEvent } from "react";
-import type { Snapshot, Template } from "../../protocol";
+import type { Snapshot, Template, TemplateButton } from "../../protocol";
 
-export function variableCount(text: string): number {
-  return new Set(
-    [...text.matchAll(/\{\{([1-9][0-9]*)\}\}/g)].map((match) => match[1]),
-  ).size;
+export function variableCount(
+  text: string,
+  format: Template["parameter_format"] = "POSITIONAL",
+): number {
+  return templateVariables(text, format).length;
+}
+// Named templates send each value with the parameter_name it fills.
+function parameters(
+  template: Template,
+  kind: "HEADER" | "BODY",
+  values: string[],
+) {
+  const text = componentText(template, kind);
+  const names = templateVariables(text, template.parameter_format);
+  return values.map((value, index) =>
+    template.parameter_format === "NAMED"
+      ? { type: "text", parameter_name: names[index], text: value }
+      : { type: "text", text: value },
+  );
+}
+function componentText(template: Template, kind: "HEADER" | "BODY") {
+  const component = template.components.find(
+    (component) => component.type === kind,
+  );
+  return component && "text" in component ? component.text : "";
+}
+export function buttonLabel(button: TemplateButton): string {
+  return button.type === "COPY_CODE" ? "Copy offer code" : button.text;
+}
+export function templateButtons(template: Template): TemplateButton[] {
+  const component = template.components.find(
+    (component) => component.type === "BUTTONS",
+  );
+  return component?.type === "BUTTONS" ? component.buttons : [];
+}
+// What a button needs when sending: a URL variable or coupon code is required,
+// and a quick-reply payload is optional (the label is reported otherwise).
+export function buttonInput(
+  button: TemplateButton,
+  format: Template["parameter_format"],
+): "url" | "coupon" | "payload" | null {
+  if (button.type === "URL")
+    return templateVariables(button.url, format).length ? "url" : null;
+  if (button.type === "COPY_CODE") return "coupon";
+  return button.type === "QUICK_REPLY" ? "payload" : null;
+}
+function buttonComponent(
+  button: TemplateButton,
+  index: number,
+  value: string,
+  format: Template["parameter_format"],
+) {
+  const input = buttonInput(button, format);
+  if (input === "url" && button.type === "URL") {
+    const [name] = templateVariables(button.url, format);
+    return {
+      type: "button",
+      sub_type: "url",
+      index,
+      parameters: [
+        format === "NAMED"
+          ? { type: "text", parameter_name: name, text: value }
+          : { type: "text", text: value },
+      ],
+    };
+  }
+  if (input === "coupon")
+    return {
+      type: "button",
+      sub_type: "copy_code",
+      index,
+      parameters: [{ type: "coupon_code", coupon_code: value }],
+    };
+  if (input === "payload" && value)
+    return {
+      type: "button",
+      sub_type: "quick_reply",
+      index,
+      parameters: [{ type: "payload", payload: value }],
+    };
+  return null;
 }
 export function templateSendPayload(
   template: Template,
   to: string,
   header: string[],
   body: string[],
+  buttons: string[] = [],
 ) {
   const components = [
     ...(header.length
-      ? [
-          {
-            type: "header",
-            parameters: header.map((text) => ({ type: "text", text })),
-          },
-        ]
+      ? [{ type: "header", parameters: parameters(template, "HEADER", header) }]
       : []),
     ...(body.length
-      ? [
-          {
-            type: "body",
-            parameters: body.map((text) => ({ type: "text", text })),
-          },
-        ]
+      ? [{ type: "body", parameters: parameters(template, "BODY", body) }]
       : []),
+    ...templateButtons(template).flatMap((button, index) => {
+      const component = buttonComponent(
+        button,
+        index,
+        buttons[index] ?? "",
+        template.parameter_format,
+      );
+      return component ? [component] : [];
+    }),
   ];
   return {
     messaging_product: "whatsapp",
@@ -113,6 +190,8 @@ function SendForm({
   const [phoneId, setPhoneId] = useState<string | null>(null);
   const [headerValues, setHeaderValues] = useState<string[]>([]);
   const [bodyValues, setBodyValues] = useState<string[]>([]);
+  const [buttonValues, setButtonValues] = useState<string[]>([]);
+  const buttons = templateButtons(template);
   const header = template.components.find(
     (component) => component.type === "HEADER",
   );
@@ -122,8 +201,14 @@ function SendForm({
   const footer = template.components.find(
     (component) => component.type === "FOOTER",
   );
-  const headerCount = variableCount(header?.text ?? "");
-  const bodyCount = variableCount(body?.text ?? "");
+  const format = template.parameter_format;
+  const headerNames = templateVariables(
+    componentText(template, "HEADER"),
+    format,
+  );
+  const bodyNames = templateVariables(componentText(template, "BODY"), format);
+  const headerCount = headerNames.length;
+  const bodyCount = bodyNames.length;
   const phone = resolvePhone(state.data.phone_numbers, phoneId);
   const headerParams = Array.from(
     { length: headerCount },
@@ -141,7 +226,13 @@ function SendForm({
     await run(
       `/v26.0/${phone.id}/messages`,
       "POST",
-      templateSendPayload(template, recipient, headerParams, bodyParams),
+      templateSendPayload(
+        template,
+        recipient,
+        headerParams,
+        bodyParams,
+        buttonValues,
+      ),
     );
   }
   const unavailable = disabled || !registered;
@@ -168,7 +259,8 @@ function SendForm({
         />
         {headerParams.map((value, index) => (
           <label key={`h${index}`}>
-            Header variable {index + 1}
+            Header variable{" "}
+            {format === "NAMED" ? headerNames[index] : index + 1}
             <input
               required
               maxLength={1024}
@@ -186,7 +278,7 @@ function SendForm({
         ))}
         {bodyParams.map((value, index) => (
           <label key={`b${index}`}>
-            Body variable {index + 1}
+            Body variable {format === "NAMED" ? bodyNames[index] : index + 1}
             <input
               required
               maxLength={1024}
@@ -202,13 +294,53 @@ function SendForm({
             />
           </label>
         ))}
+        {buttons.map((button, index) => {
+          const input = buttonInput(button, format);
+          if (!input) return null;
+          const label =
+            button.type === "COPY_CODE"
+              ? "Coupon code to copy"
+              : input === "url"
+                ? `URL variable for “${button.text}”`
+                : `Optional payload for “${"text" in button ? button.text : ""}”`;
+          return (
+            <label key={`button${index}`}>
+              {label}
+              <input
+                required={input !== "payload"}
+                maxLength={input === "coupon" ? 20 : 1024}
+                placeholder={
+                  input === "payload"
+                    ? "Defaults to the button label"
+                    : undefined
+                }
+                value={buttonValues[index] ?? ""}
+                onChange={(event) =>
+                  setButtonValues((values) => {
+                    const updated = [...values];
+                    updated[index] = event.target.value;
+                    return updated;
+                  })
+                }
+                disabled={unavailable}
+              />
+            </label>
+          );
+        })}
       </div>
       <div className="template-preview" aria-label="Template send preview">
         {header && (
-          <strong>{templatePreview(header.text, headerParams)}</strong>
+          <strong>{templatePreview(header.text, headerParams, format)}</strong>
         )}
-        <p>{templatePreview(body?.text ?? "", bodyParams)}</p>
+        <p>{templatePreview(body?.text ?? "", bodyParams, format)}</p>
         {footer && <small>{footer.text}</small>}
+        {buttons.length > 0 && (
+          <ul className="template-preview-buttons">
+            {buttons.map((button, index) => (
+              <li key={index}>{buttonLabel(button)}</li>
+            ))}
+          </ul>
+        )}
       </div>
       {!registered && (
         <p className="muted">Register a business number before sending.</p>
@@ -217,7 +349,12 @@ function SendForm({
         variant="primary"
         disabled={
           unavailable ||
-          [...headerParams, ...bodyParams].some((value) => !value.trim())
+          [...headerParams, ...bodyParams].some((value) => !value.trim()) ||
+          buttons.some(
+            (button, index) =>
+              ["url", "coupon"].includes(buttonInput(button, format) ?? "") &&
+              !buttonValues[index]?.trim(),
+          )
         }
       >
         Send template message

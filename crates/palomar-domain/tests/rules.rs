@@ -2,7 +2,9 @@
 use palomar_domain::{
     messages::MessageStatus,
     phone::{Command, ManagedPhone, Pin, Registration, Verification},
-    templates::components::{BodyExample, Component, validate},
+    templates::components::{
+        BodyExample, Component, NamedExample, ParameterFormat, validate, variables,
+    },
     validation::{account_name, session_name, wa_id},
 };
 use serde_json::json;
@@ -124,25 +126,174 @@ fn template_components_validate_examples_and_retain_the_existing_wire_shape() {
     let valid = Component::Body {
         text: "Hi {{1}}, order {{2}} is ready.".into(),
         example: Some(BodyExample {
-            body_text: vec![vec!["Ana".into(), "42".into()]],
+            body_text: Some(vec![vec!["Ana".into(), "42".into()]]),
+            body_text_named_params: None,
         }),
     };
-    validate(std::slice::from_ref(&valid)).unwrap();
+    let positional = ParameterFormat::Positional;
+    validate(positional, std::slice::from_ref(&valid)).unwrap();
     let encoded = serde_json::to_value(&valid).unwrap();
     assert_eq!(
         encoded,
         json!({"type":"BODY","text":"Hi {{1}}, order {{2}} is ready.","example":{"body_text":[["Ana","42"]]}})
     );
     let decoded = serde_json::from_value(encoded).unwrap();
-    validate(&[decoded]).unwrap();
-    assert!(validate(&[valid.clone(), valid]).is_err());
-    for text in ["Hi {{2}}", "Hi {{01}}", "Hi {{1}}", "Hi {name}"] {
+    validate(positional, &[decoded]).unwrap();
+    assert!(validate(positional, &[valid.clone(), valid.clone()]).is_err());
+    assert!(validate(ParameterFormat::Named, &[valid]).is_err());
+    for text in [
+        "Hi {{2}}",
+        "Hi {{01}}",
+        "Hi {{1}}",
+        "Hi {name}",
+        "Hi {{name}}",
+    ] {
         assert!(
-            validate(&[Component::Body {
-                text: text.into(),
-                example: None
-            }])
+            validate(
+                positional,
+                &[Component::Body {
+                    text: text.into(),
+                    example: None
+                }]
+            )
             .is_err()
         );
     }
+}
+
+#[test]
+fn named_variables_follow_meta_rules_and_examples_name_each_variable_once() {
+    let named = ParameterFormat::Named;
+    assert_eq!(
+        variables(
+            "Thank you, {{first_name}}! Order {{order_number}}.",
+            named,
+            10
+        )
+        .unwrap(),
+        ["first_name", "order_number"]
+    );
+    for text in [
+        "{{1}}",
+        "{{First}}",
+        "{{first-name}}",
+        "{{a}} {{a}}",
+        "{{}}",
+        "{{a2}}",
+    ] {
+        assert!(variables(text, named, 10).is_err(), "{text}");
+    }
+    let example = |pairs: &[(&str, &str)]| {
+        Some(BodyExample {
+            body_text: None,
+            body_text_named_params: Some(
+                pairs
+                    .iter()
+                    .map(|(name, value)| NamedExample {
+                        param_name: (*name).into(),
+                        example: (*value).into(),
+                    })
+                    .collect(),
+            ),
+        })
+    };
+    let body = |example| Component::Body {
+        text: "Thank you, {{first_name}}! Order {{order_number}}.".into(),
+        example,
+    };
+    // Meta's fundamentals example; named examples may appear in any order.
+    validate(
+        named,
+        &[body(example(&[
+            ("order_number", "860198-230332"),
+            ("first_name", "Pablo"),
+        ]))],
+    )
+    .unwrap();
+    for pairs in [
+        &[("first_name", "Pablo")][..],
+        &[
+            ("first_name", "Pablo"),
+            ("first_name", "Ana"),
+            ("order_number", "1"),
+        ],
+        &[("first_name", "Pablo"), ("order", "1")],
+        &[("first_name", ""), ("order_number", "1")],
+    ] {
+        assert!(validate(named, &[body(example(pairs))]).is_err());
+    }
+    assert!(
+        validate(
+            ParameterFormat::Positional,
+            &[body(example(&[("first_name", "P"), ("order_number", "1")]))]
+        )
+        .is_err()
+    );
+    assert_eq!(
+        serde_json::to_value(body(example(&[
+            ("first_name", "Pablo"),
+            ("order_number", "1")
+        ])))
+        .unwrap()["example"],
+        json!({"body_text_named_params":[{"param_name":"first_name","example":"Pablo"},{"param_name":"order_number","example":"1"}]})
+    );
+}
+
+#[test]
+fn template_buttons_follow_metas_counts_grouping_and_url_variable_rules() {
+    let positional = ParameterFormat::Positional;
+    let with = |buttons: serde_json::Value| -> Vec<Component> {
+        serde_json::from_value(json!([
+            {"type":"BODY","text":"Hello"},
+            {"type":"BUTTONS","buttons":buttons}
+        ]))
+        .unwrap()
+    };
+    // Meta's documented valid groupings and per-type examples.
+    for buttons in [
+        json!([{"type":"QUICK_REPLY","text":"Unsubscribe from Promos"},{"type":"QUICK_REPLY","text":"Yes"}]),
+        json!([{"type":"QUICK_REPLY","text":"A"},{"type":"QUICK_REPLY","text":"B"},{"type":"URL","text":"Shop Now","url":"https://www.luckyshrub.com/shop?promo={{1}}","example":["summer2023"]},{"type":"PHONE_NUMBER","text":"Call","phone_number":"15550051310"}]),
+        json!([{"type":"URL","text":"Shop Now","url":"https://www.luckyshrub.com/shop/"},{"type":"PHONE_NUMBER","text":"Call","phone_number":"15550051310"},{"type":"QUICK_REPLY","text":"A"},{"type":"QUICK_REPLY","text":"B"}]),
+        json!([{"type":"COPY_CODE","example":"250FF"}]),
+        json!([{"type":"quick_reply","text":"Lowercase types"}]),
+    ] {
+        validate(positional, &with(buttons.clone()))
+            .unwrap_or_else(|error| panic!("{buttons}: {error}"));
+    }
+    let quick = json!({"type":"QUICK_REPLY","text":"Q"});
+    let url = json!({"type":"URL","text":"U","url":"https://x.test/"});
+    for buttons in [
+        json!([]),
+        json!(vec![quick.clone(); 11]),
+        json!([quick, url, quick]),
+        json!([url, quick, url]),
+        json!([url, url, url]),
+        json!([{"type":"PHONE_NUMBER","text":"A","phone_number":"1"},{"type":"PHONE_NUMBER","text":"B","phone_number":"2"}]),
+        json!([{"type":"COPY_CODE","example":"A"},{"type":"COPY_CODE","example":"B"}]),
+        json!([{"type":"QUICK_REPLY","text":"x".repeat(26)}]),
+        json!([{"type":"PHONE_NUMBER","text":"Call","phone_number":"1".repeat(21)}]),
+        json!([{"type":"COPY_CODE","example":"x".repeat(21)}]),
+        json!([{"type":"URL","text":"U","url":"https://x.test/{{1}}"}]),
+        json!([{"type":"URL","text":"U","url":"https://x.test/{{1}}/end","example":["a"]}]),
+        json!([{"type":"URL","text":"U","url":"https://x.test/","example":["a"]}]),
+        json!([{"type":"URL","text":"U","url":"https://x.test/{{1}}{{2}}","example":["a"]}]),
+    ] {
+        assert!(
+            validate(positional, &with(buttons.clone())).is_err(),
+            "{buttons}"
+        );
+    }
+    // URL variables follow the template's parameter format.
+    let named = with(
+        json!([{"type":"URL","text":"U","url":"https://x.test/{{customer_name}}","example":["Ana"]}]),
+    );
+    validate(ParameterFormat::Named, &named).unwrap();
+    assert!(validate(positional, &named).is_err());
+    let twice: Vec<Component> = serde_json::from_value(json!([
+        {"type":"BODY","text":"Hello"},
+        {"type":"BUTTONS","buttons":[{"type":"QUICK_REPLY","text":"A"}]},
+        {"type":"BUTTONS","buttons":[{"type":"QUICK_REPLY","text":"B"}]}
+    ]))
+    .unwrap();
+    assert!(validate(positional, &twice).is_err());
 }

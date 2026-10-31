@@ -23,21 +23,43 @@ export interface PhoneNumber {
 }
 export type TemplateStatus =
   "PENDING" | "APPROVED" | "REJECTED" | "PAUSED" | "DISABLED";
+export type ParameterFormat = "POSITIONAL" | "NAMED";
+export interface NamedExample {
+  param_name: string;
+  example: string;
+}
 export type TemplateComponent =
   | {
       type: "HEADER";
       format: "TEXT";
       text: string;
-      example?: { header_text: string[] };
+      example?: {
+        header_text?: string[];
+        header_text_named_params?: NamedExample[];
+      };
     }
-  | { type: "BODY"; text: string; example?: { body_text: string[][] } }
-  | { type: "FOOTER"; text: string };
+  | {
+      type: "BODY";
+      text: string;
+      example?: {
+        body_text?: string[][];
+        body_text_named_params?: NamedExample[];
+      };
+    }
+  | { type: "FOOTER"; text: string }
+  | { type: "BUTTONS"; buttons: TemplateButton[] };
+export type TemplateButton =
+  | { type: "QUICK_REPLY"; text: string }
+  | { type: "URL"; text: string; url: string; example?: string[] }
+  | { type: "PHONE_NUMBER"; text: string; phone_number: string }
+  | { type: "COPY_CODE"; example: string };
 export interface Template {
   waba_id: string;
   id: string;
   name: string;
   language: string;
   category: "MARKETING" | "UTILITY";
+  parameter_format: ParameterFormat;
   status: TemplateStatus;
   components: TemplateComponent[];
   rejected_reason: string | null;
@@ -101,6 +123,16 @@ export interface RenderedTemplate {
   category: "MARKETING" | "UTILITY";
   header: string | null;
   footer: string | null;
+  buttons?: RenderedButton[];
+}
+export type RenderedButton =
+  | { type: "quick_reply"; text: string; payload: string }
+  | { type: "url"; text: string; url: string }
+  | { type: "phone_number"; text: string; phone_number: string }
+  | { type: "copy_code"; code: string };
+export interface ButtonReply {
+  payload: string;
+  text: string;
 }
 export type MediaKind = "image" | "document" | "audio" | "video" | "sticker";
 export interface SentMedia {
@@ -135,7 +167,8 @@ export type RichContent =
   | { type: "interactive"; data: Interactive }
   | { type: "reply"; data: InteractiveReply }
   | { type: "location"; data: Location }
-  | { type: "contacts"; data: Contact[] };
+  | { type: "contacts"; data: Contact[] }
+  | { type: "button"; data: ButtonReply };
 export interface Message {
   waba_id?: string;
   id: string;

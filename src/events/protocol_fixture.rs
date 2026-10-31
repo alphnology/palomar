@@ -54,6 +54,7 @@ fn samples() -> Vec<EventKind> {
         name: "fixture".into(),
         language: "en_US".into(),
         category: crate::templates::Category::Utility,
+        parameter_format: crate::template_components::ParameterFormat::Positional,
         status: crate::templates::Status::Approved,
         components: vec![crate::template_components::Component::Body {
             text: "hello".into(),

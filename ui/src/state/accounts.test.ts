@@ -15,6 +15,7 @@ function twoAccounts(): Snapshot {
     name: "same_name",
     language: "en_US",
     category: "UTILITY",
+    parameter_format: "POSITIONAL",
     status: "APPROVED",
     components: [{ type: "BODY", text: "Alpha" }],
     rejected_reason: null,

@@ -319,6 +319,271 @@ async fn validates_parameter_counts_types_duplicates_and_rendered_size_atomicall
     );
 }
 
+fn named(kind: &str, values: &[(&str, &str)]) -> Value {
+    json!({"type":kind,"parameters":values.iter().map(|(name, text)|json!({"type":"text","parameter_name":name,"text":text})).collect::<Vec<_>>()})
+}
+
+#[tokio::test(start_paused = true)]
+async fn named_templates_match_parameters_by_name_in_any_order() {
+    let (app, _) = application(&[]);
+    let (status, created) = call(
+        &app,
+        Method::POST,
+        WABA,
+        Some(json!({"name":"order_confirmation","language":"en_US","category":"UTILITY","parameter_format":"NAMED","components":[{"type":"HEADER","format":"TEXT","text":"Hi {{first_name}}","example":{"header_text_named_params":[{"param_name":"first_name","example":"Pablo"}]}},{"type":"BODY","text":"Thank you, {{first_name}}! Your order number is {{order_number}}.","example":{"body_text_named_params":[{"param_name":"first_name","example":"Pablo"},{"param_name":"order_number","example":"860198-230332"}]}}]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{created}");
+    review(&app, created["id"].as_str().unwrap(), "APPROVED").await;
+    for (components, code) in [
+        (
+            json!([
+                named("header", &[("first_name", "Jessica")]),
+                component("body", &["Jessica", "SKBUP2-4CPIG9"])
+            ]),
+            132_012,
+        ),
+        (
+            json!([
+                named("header", &[("first_name", "Jessica")]),
+                named("body", &[("first_name", "Jessica")])
+            ]),
+            132_000,
+        ),
+        (
+            json!([
+                named("header", &[("first_name", "Jessica")]),
+                named("body", &[("first_name", "Jessica"), ("first_name", "Ana")])
+            ]),
+            132_012,
+        ),
+        (
+            json!([
+                named("header", &[("first_name", "Jessica")]),
+                named("body", &[("first_name", "Jessica"), ("order", "1")])
+            ]),
+            132_012,
+        ),
+        (
+            json!([
+                named("header", &[("first_name", "Jessica")]),
+                named("body", &[("first_name", ""), ("order_number", "1")])
+            ]),
+            132_012,
+        ),
+    ] {
+        let result = call(
+            &app,
+            Method::POST,
+            PHONE,
+            Some(send("order_confirmation", "en_US", components)),
+        )
+        .await;
+        assert_eq!(result.0, StatusCode::BAD_REQUEST, "{}", result.1);
+        assert_eq!(result.1["error"]["code"], code);
+    }
+    assert_eq!(messages(&app).await, json!([]));
+    // Meta's named send example, with the values in reverse order.
+    let (status, accepted) = call(
+        &app,
+        Method::POST,
+        PHONE,
+        Some(send(
+            "order_confirmation",
+            "en_US",
+            json!([
+                named("header", &[("first_name", "{{order_number}}")]),
+                named(
+                    "body",
+                    &[("order_number", "SKBUP2-4CPIG9"), ("first_name", "Jessica")]
+                )
+            ]),
+        )),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{accepted}");
+    let stored = messages(&app).await;
+    assert_eq!(
+        stored[0]["body"],
+        "Thank you, Jessica! Your order number is SKBUP2-4CPIG9."
+    );
+    assert_eq!(stored[0]["template"]["header"], "Hi {{order_number}}");
+}
+
+async fn tap(app: &Router, message_id: &str, button: Value) -> (StatusCode, Value) {
+    call(
+        app,
+        Method::POST,
+        "/_palomar/sessions/15551230001/messages",
+        Some(json!({"phone_number_id":"1000000000000201","type":"button","button":button,"context":{"message_id":message_id}})),
+    )
+    .await
+}
+
+async fn button_template(app: &Router) {
+    let id = create(
+        app,
+        "seasonal_promotion",
+        "en_US",
+        json!([
+            {"type":"BODY","text":"Shop now and use code {{1}}.","example":{"body_text":[["25OFF"]]}},
+            {"type":"BUTTONS","buttons":[
+                {"type":"QUICK_REPLY","text":"Unsubscribe"},
+                {"type":"QUICK_REPLY","text":"Stop promotions"},
+                {"type":"URL","text":"Shop Now","url":"https://www.luckyshrub.com/shop?promo={{1}}","example":["summer2023"]},
+                {"type":"PHONE_NUMBER","text":"Call","phone_number":"15550051310"},
+                {"type":"COPY_CODE","example":"250FF"}
+            ]}
+        ]),
+    )
+    .await;
+    review(app, &id, "APPROVED").await;
+}
+fn url_button() -> Value {
+    json!({"type":"button","sub_type":"url","index":"2","parameters":[{"type":"text","text":"Gon%C3%A7alves"}]})
+}
+fn coupon_button() -> Value {
+    json!({"type":"button","sub_type":"copy_code","index":4,"parameters":[{"type":"coupon_code","coupon_code":"WINTER25"}]})
+}
+/// Pywa's quick-reply shape: an integer index with a payload parameter.
+async fn send_buttons(app: &Router) -> String {
+    let quick = json!({"type":"button","sub_type":"quick_reply","index":1,"parameters":[{"type":"payload","payload":"stop-promos"}]});
+    let components = json!([
+        component("body", &["25OFF"]),
+        url_button(),
+        coupon_button(),
+        quick
+    ]);
+    let (status, accepted) = call(
+        app,
+        Method::POST,
+        PHONE,
+        Some(send("seasonal_promotion", "en_US", components)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{accepted}");
+    accepted["messages"][0]["id"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test(start_paused = true)]
+async fn template_button_components_match_their_buttons_and_render_with_the_message() {
+    let (app, _) = application(&[]);
+    button_template(&app).await;
+    let (body, url, coupon) = (component("body", &["25OFF"]), url_button(), coupon_button());
+    for (components, code) in [
+        (json!([body, url]), 132_000),
+        (json!([body, coupon]), 132_000),
+        (
+            json!([body, url, coupon, {"type":"button","sub_type":"url","index":3,"parameters":[]}]),
+            132_012,
+        ),
+        (
+            json!([body, url, coupon, {"type":"button","sub_type":"copy_code","index":2,"parameters":[]}]),
+            132_012,
+        ),
+        (
+            json!([body, url, coupon, {"type":"button","sub_type":"quick_reply","index":9,"parameters":[]}]),
+            132_012,
+        ),
+        (json!([body, url, url, coupon]), 132_012),
+        (
+            json!([body, url, {"type":"button","sub_type":"copy_code","index":4,"parameters":[{"type":"coupon_code","coupon_code":"x".repeat(21)}]}]),
+            132_012,
+        ),
+        (
+            json!([body, coupon, {"type":"button","sub_type":"url","index":2,"parameters":[{"type":"payload","payload":"x"}]}]),
+            132_012,
+        ),
+        (
+            json!([body, url, coupon, {"type":"button","sub_type":"flow","index":0,"parameters":[]}]),
+            132_012,
+        ),
+    ] {
+        let result = call(
+            &app,
+            Method::POST,
+            PHONE,
+            Some(send("seasonal_promotion", "en_US", components.clone())),
+        )
+        .await;
+        assert_eq!(
+            result.0,
+            StatusCode::BAD_REQUEST,
+            "{components}: {}",
+            result.1
+        );
+        assert_eq!(result.1["error"]["code"], code, "{components}");
+    }
+    assert_eq!(messages(&app).await, json!([]));
+    send_buttons(&app).await;
+    assert_eq!(
+        messages(&app).await[0]["template"]["buttons"],
+        json!([
+            {"type":"quick_reply","text":"Unsubscribe","payload":"Unsubscribe"},
+            {"type":"quick_reply","text":"Stop promotions","payload":"stop-promos"},
+            {"type":"url","text":"Shop Now","url":"https://www.luckyshrub.com/shop?promo=Gon%C3%A7alves"},
+            {"type":"phone_number","text":"Call","phone_number":"15550051310"},
+            {"type":"copy_code","code":"WINTER25"}
+        ])
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn quick_reply_taps_answer_delivered_templates_with_metas_button_webhook() {
+    let (app, _) = application(&[]);
+    button_template(&app).await;
+    let message_id = send_buttons(&app).await;
+    // A tap needs a delivered template message offering that exact button.
+    assert_eq!(
+        tap(
+            &app,
+            &message_id,
+            json!({"payload":"Unsubscribe","text":"Unsubscribe"})
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+    tick(100).await;
+    tick(100).await;
+    assert_eq!(messages(&app).await[0]["status"], "delivered");
+    for button in [
+        json!({"payload":"stop-promos","text":"Unsubscribe"}),
+        json!({"payload":"Shop Now","text":"Shop Now"}),
+        json!({"text":"Unsubscribe"}),
+    ] {
+        assert_eq!(
+            tap(&app, &message_id, button).await.0,
+            StatusCode::BAD_REQUEST
+        );
+    }
+    let (status, reply) = tap(
+        &app,
+        &message_id,
+        json!({"payload":"stop-promos","text":"Stop promotions"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{reply}");
+    let hooks = call(&app, Method::GET, "/_palomar/webhooks", None).await.1["data"].clone();
+    let last = hooks.as_array().unwrap().last().unwrap();
+    let body: Value = serde_json::from_str(last["body"].as_str().unwrap()).unwrap();
+    let value = &body["entry"][0]["changes"][0]["value"];
+    // Meta's quick-reply button webhook shape, plus Palomar's business-scoped user ID.
+    assert_eq!(
+        value["messages"][0],
+        json!({
+            "context":{"from":value["metadata"]["display_phone_number"],"id":message_id},
+            "from":"15551230001",
+            "from_user_id":value["contacts"][0]["user_id"],
+            "id":reply["data"]["id"],
+            "timestamp":"1700000000",
+            "type":"button",
+            "button":{"payload":"stop-promos","text":"Stop promotions"}
+        })
+    );
+    assert_eq!(messages(&app).await[1]["body"], "Stop promotions");
+}
+
 #[tokio::test(start_paused = true)]
 async fn accepted_messages_survive_template_edits_deletion_and_offline_queueing() {
     let (app, _) = application(&[]);

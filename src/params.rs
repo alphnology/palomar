@@ -236,6 +236,13 @@ impl Params {
                 )),
                 context: self.message_context()?,
             }
+        } else if self.string("type")? == Some("button") {
+            Outbound {
+                content: Submission::Rich(crate::rich_messages::RichContent::Button(
+                    crate::template_send::ButtonReply::parse(self)?,
+                )),
+                context: self.message_context()?,
+            }
         } else {
             self.outbound()?
         };

@@ -53,6 +53,7 @@ pub(crate) enum RichContent {
     Reply(crate::interactive::Reply),
     Location(Location),
     Contacts(Vec<Contact>),
+    Button(crate::template_send::ButtonReply),
 }
 
 fn coordinate<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
@@ -215,6 +216,7 @@ impl RichContent {
             Self::Reaction(_) => MessageType::Reaction,
             Self::Location(_) => MessageType::Location,
             Self::Contacts(_) => MessageType::Contacts,
+            Self::Button(_) => MessageType::Button,
         }
     }
     pub fn into_message(self) -> MessageContent {
@@ -222,6 +224,7 @@ impl RichContent {
             Self::Reaction(reaction) => reaction.emoji.clone(),
             Self::Interactive(interactive) => interactive.body.text.clone(),
             Self::Reply(reply) => reply.choice().title.clone(),
+            Self::Button(reply) => reply.text.clone(),
             Self::Location(location) => format!(
                 "{}{}, {}{}",
                 location
@@ -250,6 +253,7 @@ impl RichContent {
             Self::Reply(value) => ("interactive", serde_json::json!(value)),
             Self::Location(value) => ("location", serde_json::json!(value)),
             Self::Contacts(value) => ("contacts", serde_json::json!(value)),
+            Self::Button(value) => ("button", serde_json::json!(value)),
         }
     }
 }

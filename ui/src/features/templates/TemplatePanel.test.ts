@@ -7,6 +7,7 @@ import {
   templatePreview,
 } from "./TemplatePanel";
 import { CallbackSettings } from "../webhooks/CallbackSettings";
+import { fields } from "./form";
 import { snapshot } from "../../test/fixtures";
 import { applyEvent, initialModel, parseEvent } from "../../protocol";
 import type { Template } from "../../protocol";
@@ -17,6 +18,7 @@ const template: Template = {
   name: "hello_world",
   language: "en_US",
   category: "UTILITY",
+  parameter_format: "POSITIONAL",
   status: "PENDING",
   rejected_reason: null,
   components: [
@@ -88,6 +90,7 @@ it("rejects unsupported template wire shapes", () => {
 
 it("builds Paloma-compatible numbered examples and preserves unchanged sample rows", () => {
   const fields = {
+    parameterFormat: "POSITIONAL" as const,
     header: "Hello {{1}}",
     headerExample: "Ana",
     body: "Hi {{1}}, order {{2}}.",
@@ -150,4 +153,63 @@ it("keeps callback configuration separate from field subscriptions", () => {
   );
   expect(html).toContain("Webhook callbacks");
   expect(html).not.toContain("Subscribe to template status updates");
+});
+
+it("builds Meta's named examples in variable order and previews by name", () => {
+  const components = templateComponents({
+    parameterFormat: "NAMED",
+    header: "Hi {{first_name}}",
+    headerExample: "Pablo",
+    body: "Thank you, {{first_name}}! Order {{order_number}}. {{first_name}}",
+    bodyExamples: "Pablo\n860198-230332",
+    footer: "",
+  });
+  expect(components).toEqual([
+    {
+      type: "HEADER",
+      format: "TEXT",
+      text: "Hi {{first_name}}",
+      example: {
+        header_text_named_params: [
+          { param_name: "first_name", example: "Pablo" },
+        ],
+      },
+    },
+    {
+      type: "BODY",
+      text: "Thank you, {{first_name}}! Order {{order_number}}. {{first_name}}",
+      example: {
+        body_text_named_params: [
+          { param_name: "first_name", example: "Pablo" },
+          { param_name: "order_number", example: "860198-230332" },
+        ],
+      },
+    },
+  ]);
+  expect(
+    templatePreview(
+      "{{order_number}} for {{first_name}} {{1}}",
+      ["$&", "<b>"],
+      "NAMED",
+    ),
+  ).toBe("$& for <b> {{1}}");
+  // Stored named examples load back in the order the editor shows them.
+  const stored = {
+    ...template,
+    parameter_format: "NAMED" as const,
+    components: [
+      {
+        type: "BODY" as const,
+        text: "{{a}} then {{b}}",
+        example: {
+          body_text_named_params: [
+            { param_name: "b", example: "second" },
+            { param_name: "a", example: "first" },
+          ],
+        },
+      },
+    ],
+  };
+  expect(fields(stored).bodyExamples).toBe("first\nsecond");
+  expect(fields(stored).parameterFormat).toBe("NAMED");
 });

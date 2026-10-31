@@ -396,3 +396,37 @@
   background: #f4f4f3;
   padding: 12px;
 }
+
+/* Template buttons sit under the bubble text like WhatsApp's stacked actions. */
+.template-buttons {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.template-buttons > button,
+.template-buttons > a,
+.template-buttons > span {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  border-top: 1px solid rgb(0 0 0 / 8%);
+  text-align: center;
+  color: #027eb5;
+}
+
+.template-preview-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.template-preview-buttons li {
+  padding: 2px 8px;
+  border: 1px solid #d4d8d4;
+  border-radius: 999px;
+  font-size: 12px;
+}

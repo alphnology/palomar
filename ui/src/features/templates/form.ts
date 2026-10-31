@@ -1,26 +1,37 @@
-import type { Template, TemplateComponent } from "../../lib/protocol";
+import type {
+  ParameterFormat,
+  Template,
+  TemplateButton,
+  TemplateComponent,
+} from "../../lib/protocol";
+import { exampleValues, templateVariables } from "./preview";
 export interface Fields {
   name: string;
   language: string;
   category: "MARKETING" | "UTILITY";
+  parameterFormat: ParameterFormat;
   header: string;
   headerExample: string;
   body: string;
   bodyExamples: string;
   footer: string;
+  buttons: TemplateButton[];
 }
 export const empty: Fields = {
   name: "",
   language: "en_US",
   category: "UTILITY",
+  parameterFormat: "POSITIONAL",
   header: "",
   headerExample: "",
   body: "",
   bodyExamples: "",
   footer: "",
+  buttons: [],
 };
 export function fields(template?: Template): Fields {
   if (!template) return empty;
+  const format = template.parameter_format;
   const header = template.components.find(
     (component) => component.type === "HEADER",
   );
@@ -31,22 +42,41 @@ export function fields(template?: Template): Fields {
     name: template.name,
     language: template.language,
     category: template.category,
+    parameterFormat: format,
     header: header?.text ?? "",
-    headerExample: header?.example?.header_text[0] ?? "",
+    headerExample: exampleValues(header, format)[0] ?? "",
     body: body?.text ?? "",
-    bodyExamples: body?.example?.body_text[0]?.join("\n") ?? "",
+    bodyExamples: exampleValues(body, format).join("\n"),
     footer:
       template.components.find((component) => component.type === "FOOTER")
         ?.text ?? "",
+    buttons: template.components.flatMap((component) =>
+      component.type === "BUTTONS" ? component.buttons : [],
+    ),
   };
+}
+// Named examples pair each line with the variable at the same position, in order
+// of first appearance; Meta accepts them in any order.
+function namedExamples(text: string, values: string[]) {
+  return templateVariables(text, "NAMED").map((param_name, index) => ({
+    param_name,
+    example: values[index] ?? "",
+  }));
 }
 export function templateComponents(
   value: Pick<
     Fields,
-    "header" | "headerExample" | "body" | "bodyExamples" | "footer"
-  >,
+    | "parameterFormat"
+    | "header"
+    | "headerExample"
+    | "body"
+    | "bodyExamples"
+    | "footer"
+  > &
+    Partial<Pick<Fields, "buttons">>,
   original?: TemplateComponent[],
 ): TemplateComponent[] {
+  const named = value.parameterFormat === "NAMED";
   const components: TemplateComponent[] = [];
   if (value.header)
     components.push({
@@ -54,25 +84,42 @@ export function templateComponents(
       format: "TEXT",
       text: value.header,
       ...(value.headerExample
-        ? { example: { header_text: [value.headerExample] } }
+        ? {
+            example: named
+              ? {
+                  header_text_named_params: namedExamples(value.header, [
+                    value.headerExample,
+                  ]),
+                }
+              : { header_text: [value.headerExample] },
+          }
         : {}),
     });
+  const lines = value.bodyExamples.split("\n");
   components.push({
     type: "BODY",
     text: value.body,
     ...(value.bodyExamples
-      ? { example: { body_text: [value.bodyExamples.split("\n")] } }
+      ? {
+          example: named
+            ? { body_text_named_params: namedExamples(value.body, lines) }
+            : { body_text: [lines] },
+        }
       : {}),
   });
+  // Unchanged positional examples keep any additional rows saved earlier.
   const previousBody = original?.find((component) => component.type === "BODY");
   const body = components.find((component) => component.type === "BODY");
   if (
+    !named &&
     body &&
-    previousBody?.example &&
+    previousBody?.example?.body_text &&
     previousBody.text === value.body &&
     previousBody.example.body_text[0]?.join("\n") === value.bodyExamples
   )
     body.example = previousBody.example;
   if (value.footer) components.push({ type: "FOOTER", text: value.footer });
+  if (value.buttons?.length)
+    components.push({ type: "BUTTONS", buttons: value.buttons });
   return components;
 }

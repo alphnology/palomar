@@ -4,7 +4,7 @@ use crate::{
     engine::EngineError,
     params::Params,
     state::AppState,
-    template_components::{self, Component},
+    template_components::{self, Component, ParameterFormat},
     templates::{Category, Draft, Patch, Status, Template},
 };
 use axum::http::Method;
@@ -21,12 +21,16 @@ pub(super) fn dispatch(
 ) -> Result<Value, EngineError> {
     match (is_node, method) {
         (false, &Method::POST) => {
+            let parameter_format = parameter_format(params)?.unwrap_or_default();
+            let components =
+                components(params, true)?.ok_or(EngineError::Missing("components is required."))?;
+            template_components::validate(parameter_format, &components)?;
             let draft = Draft {
                 name: name(params.required("name")?)?.into(),
                 language: language(params.required("language")?)?.into(),
                 category: category(params.required("category")?)?,
-                components: components(params, true)?
-                    .ok_or(EngineError::Missing("components is required."))?,
+                parameter_format,
+                components,
             };
             unsupported(params)?;
             let template = state.create_template(id, draft)?;
@@ -60,16 +64,18 @@ pub(super) fn dispatch(
             }
             unsupported(params)?;
             let category = params.string("category")?.map(category).transpose()?;
+            let parameter_format = parameter_format(params)?;
             let components = components(params, false)?;
-            if category.is_none() && components.is_none() {
+            if category.is_none() && parameter_format.is_none() && components.is_none() {
                 return Err(EngineError::Missing(
-                    "Supply category or components to edit a template.",
+                    "Supply category, parameter_format, or components to edit a template.",
                 ));
             }
             state.edit_template(
                 id,
                 Patch {
                     category,
+                    parameter_format,
                     components,
                 },
             )?;
@@ -79,15 +85,20 @@ pub(super) fn dispatch(
     }
 }
 
-fn unsupported(params: &Params) -> Result<(), EngineError> {
-    if params
+/// Meta's docs show both `NAMED` and `named`; the stored form is uppercase.
+fn parameter_format(params: &Params) -> Result<Option<ParameterFormat>, EngineError> {
+    params
         .string("parameter_format")?
-        .is_some_and(|format| format != "POSITIONAL")
-    {
-        return Err(EngineError::Invalid(
-            "Only POSITIONAL template variables are implemented.",
-        ));
-    }
+        .map(|format| match format {
+            "POSITIONAL" | "positional" => Ok(ParameterFormat::Positional),
+            "NAMED" | "named" => Ok(ParameterFormat::Named),
+            _ => Err(EngineError::Invalid(
+                "parameter_format must be NAMED or POSITIONAL.",
+            )),
+        })
+        .transpose()
+}
+fn unsupported(params: &Params) -> Result<(), EngineError> {
     if params.value("allow_category_change").is_some() && params.boolean("allow_category_change")? {
         return Err(EngineError::Invalid(
             "Automatic template category reassignment is not implemented.",
@@ -103,9 +114,7 @@ fn components(params: &Params, required: bool) -> Result<Option<Vec<Component>>,
             Ok(None)
         };
     };
-    let parsed=decode::<Vec<Component>>(value).map_err(|_|EngineError::Invalid("components must contain BODY text and optional TEXT HEADER/FOOTER; media, buttons, and authentication components are not implemented."))?;
-    template_components::validate(&parsed)?;
-    Ok(Some(parsed))
+    decode::<Vec<Component>>(value).map(Some).map_err(|_|EngineError::Invalid("components must contain BODY text with optional TEXT HEADER, FOOTER, and BUTTONS; media headers and authentication components are not implemented."))
 }
 fn decode<T: DeserializeOwned>(value: &Value) -> Result<T, serde_json::Error> {
     if let Some(text) = value.as_str() {
@@ -145,8 +154,9 @@ fn language(value: &str) -> Result<&str, EngineError> {
 }
 fn category(value: &str) -> Result<Category, EngineError> {
     match value {
-        "MARKETING" => Ok(Category::Marketing),
-        "UTILITY" => Ok(Category::Utility),
+        // Meta's fundamentals examples use lowercase categories.
+        "MARKETING" | "marketing" => Ok(Category::Marketing),
+        "UTILITY" | "utility" => Ok(Category::Utility),
         _ => Err(EngineError::Invalid(
             "Only MARKETING and UTILITY text templates are implemented.",
         )),

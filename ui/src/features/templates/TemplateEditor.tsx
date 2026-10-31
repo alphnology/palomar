@@ -1,10 +1,15 @@
 import { Button } from "../../components/ui/Primitives";
 import type { FormEvent } from "react";
-import type { Template, TemplateComponent } from "../../lib/protocol";
+import type {
+  ParameterFormat,
+  Template,
+  TemplateComponent,
+} from "../../lib/protocol";
 import { fields, templateComponents } from "./form";
 import type { Fields } from "./form";
 import { templatePreview } from "./preview";
 import { useTemplateDraft } from "./drafts";
+import { ButtonsEditor } from "./ButtonsEditor";
 export function TemplateEditor({
   initial,
   wabaId,
@@ -18,6 +23,7 @@ export function TemplateEditor({
     name: string;
     language: string;
     category: "MARKETING" | "UTILITY";
+    parameter_format: ParameterFormat;
     components: TemplateComponent[];
   }) => Promise<boolean>;
 }) {
@@ -26,6 +32,7 @@ export function TemplateEditor({
     initial?.id ?? "new",
   );
   const value = draft ?? fields(initial);
+  const named = value.parameterFormat === "NAMED";
   function change<K extends keyof Fields>(key: K, text: Fields[K]) {
     setDraft({ ...value, [key]: text });
   }
@@ -36,6 +43,7 @@ export function TemplateEditor({
         name: value.name,
         language: value.language,
         category: value.category,
+        parameter_format: value.parameterFormat,
         components: templateComponents(value, initial?.components),
       })
     )
@@ -79,6 +87,19 @@ export function TemplateEditor({
           </select>
         </label>
         <label>
+          Variable format
+          <select
+            value={value.parameterFormat}
+            disabled={disabled}
+            onChange={(event) =>
+              change("parameterFormat", event.target.value as ParameterFormat)
+            }
+          >
+            <option value="POSITIONAL">Positional, such as {"{{1}}"}</option>
+            <option value="NAMED">Named, such as {"{{first_name}}"}</option>
+          </select>
+        </label>
+        <label>
           Optional text header
           <input
             value={value.header}
@@ -88,7 +109,11 @@ export function TemplateEditor({
           />
         </label>
         <label>
-          Header example for {"{{1}}"}
+          {named ? (
+            "Header variable example"
+          ) : (
+            <>Header example for {"{{1}}"}</>
+          )}
           <input
             value={value.headerExample}
             maxLength={256}
@@ -126,10 +151,25 @@ export function TemplateEditor({
         />
       </label>
       <p className="muted">
-        Use consecutive numbered variables such as {"{{1}}"} and {"{{2}}"}.
-        Variable components require examples. Editing replaces all text
-        components and submits them for review.
+        {named ? (
+          <>
+            Name each variable once with lowercase letters and underscores, such
+            as {"{{first_name}}"}. Give body examples in the order the variables
+            first appear.
+          </>
+        ) : (
+          <>
+            Use consecutive numbered variables such as {"{{1}}"} and {"{{2}}"}.
+          </>
+        )}{" "}
+        Variable components require examples. Editing replaces all components
+        and submits them for review.
       </p>
+      <ButtonsEditor
+        buttons={value.buttons}
+        disabled={disabled}
+        change={(buttons) => change("buttons", buttons)}
+      />
       <div className="template-preview-field">
         <span className="field-label">Preview</span>
         <p className="template-preview" aria-label="Template body preview">
@@ -137,6 +177,7 @@ export function TemplateEditor({
             templatePreview(
               value.body,
               value.bodyExamples ? value.bodyExamples.split("\n") : [],
+              value.parameterFormat,
             )
           ) : (
             <span className="muted">
