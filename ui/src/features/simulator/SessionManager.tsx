@@ -1,7 +1,7 @@
 import { Button } from "../../components/ui/Primitives";
 import { Dialog } from "../../components/ui/Primitives";
 import { request as fetch } from "../../lib/api/client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { Snapshot } from "../../protocol";
 
 async function change(path: string, method: string, body?: object) {
@@ -23,6 +23,7 @@ export function SessionManager({
   const [confirm, setConfirm] = useState<string | null>(null);
   const [id, setId] = useState("");
   const [name, setName] = useState("");
+  const draftRevision = useRef(0);
   const [updatedName, setUpdatedName] = useState("");
   const [selected, setSelected] = useState("");
   const [busy, setBusy] = useState(false);
@@ -46,7 +47,6 @@ export function SessionManager({
   }
   return (
     <section className="panel quick-send">
-      <h2>Manage simulated users</h2>
       <p className="muted">
         Up to 128 users. Deletion keeps conversation history and requires
         pending deliveries to finish.
@@ -54,32 +54,47 @@ export function SessionManager({
       <form
         onSubmit={(event) => {
           event.preventDefault();
+          const submittedRevision = draftRevision.current;
           void run(async () => {
             await change("/_palomar/sessions", "POST", { wa_id: id, name });
-            setId("");
-            setName("");
+            if (draftRevision.current === submittedRevision) {
+              setId("");
+              setName("");
+            }
           }, "User created.");
         }}
       >
-        <label>
-          New user number
-          <input
-            value={id}
-            onChange={(event) => setId(event.target.value)}
-            placeholder="15551230003"
-            required
-          />
-        </label>
-        <label>
-          Display name
-          <input
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            maxLength={80}
-            required
-          />
-        </label>
-        <Button disabled={!connected || busy || !state}>Create user</Button>
+        <div className="form-grid">
+          <label>
+            New user number
+            <input
+              value={id}
+              onChange={(event) => {
+                draftRevision.current += 1;
+                setId(event.target.value);
+              }}
+              placeholder="15551230003"
+              required
+            />
+          </label>
+          <label>
+            Display name
+            <input
+              value={name}
+              onChange={(event) => {
+                draftRevision.current += 1;
+                setName(event.target.value);
+              }}
+              maxLength={80}
+              required
+            />
+          </label>
+        </div>
+        <div className="form-actions">
+          <Button variant="primary" disabled={!connected || busy || !state}>
+            Create user
+          </Button>
+        </div>
       </form>
       <form
         onSubmit={(event) => {
@@ -95,42 +110,47 @@ export function SessionManager({
           );
         }}
       >
-        <label>
-          Existing user
-          <select
-            value={exists ? selected : ""}
-            onChange={(event) => {
-              setSelected(event.target.value);
-              setUpdatedName(
-                state?.data.sessions[event.target.value]?.name ?? "",
-              );
-            }}
+        <div className="form-grid">
+          <label>
+            Existing user
+            <select
+              value={exists ? selected : ""}
+              onChange={(event) => {
+                setSelected(event.target.value);
+                setUpdatedName(
+                  state?.data.sessions[event.target.value]?.name ?? "",
+                );
+              }}
+            >
+              <option value="">Choose a user</option>
+              {Object.values(state?.data.sessions ?? {}).map((session) => (
+                <option key={session.wa_id} value={session.wa_id}>
+                  {session.name} (+{session.wa_id})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Updated name
+            <input
+              value={updatedName}
+              onChange={(event) => setUpdatedName(event.target.value)}
+              maxLength={80}
+              required
+            />
+          </label>
+        </div>
+        <div className="form-actions">
+          <Button disabled={!connected || busy || !exists}>Rename user</Button>
+          <Button
+            type="button"
+            variant="danger"
+            disabled={!connected || busy || !exists}
+            onClick={() => setConfirm(selected)}
           >
-            <option value="">Choose a user</option>
-            {Object.values(state?.data.sessions ?? {}).map((session) => (
-              <option key={session.wa_id} value={session.wa_id}>
-                {session.name} (+{session.wa_id})
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Updated name
-          <input
-            value={updatedName}
-            onChange={(event) => setUpdatedName(event.target.value)}
-            maxLength={80}
-            required
-          />
-        </label>
-        <Button disabled={!connected || busy || !exists}>Rename user</Button>
-        <Button
-          type="button"
-          disabled={!connected || busy || !exists}
-          onClick={() => setConfirm(selected)}
-        >
-          Delete user
-        </Button>
+            Delete user
+          </Button>
+        </div>
       </form>
       {confirm && (
         <Dialog

@@ -17,6 +17,7 @@ import {
 import { InteractiveMessage } from "./InteractiveMessage";
 import { StructuredComposer, StructuredDetails } from "./StructuredMessages";
 import { InboundMedia } from "../simulator/InboundMedia";
+import { Button } from "../../components/ui/Primitives";
 import { MediaAttachment } from "./MediaAttachment";
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
@@ -210,7 +211,7 @@ export function ChatPhone({
         role="group"
         aria-label={`Simulation controls for ${session.name}`}
       >
-        <button
+        <Button
           disabled={!enabled}
           aria-label={`${session.online ? "Go offline" : "Go online"} as ${session.name}`}
           onClick={() =>
@@ -220,8 +221,8 @@ export function ChatPhone({
           }
         >
           {session.online ? "Go offline" : "Go online"}
-        </button>
-        <button
+        </Button>
+        <Button
           disabled={!canRead}
           aria-label={`Mark messages read as ${session.name}`}
           onClick={() =>
@@ -231,7 +232,7 @@ export function ChatPhone({
           }
         >
           Mark read
-        </button>
+        </Button>
       </div>
       <label className="conversation-choice">
         Business number

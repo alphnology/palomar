@@ -402,6 +402,43 @@ test("portal media upload still opens the native file picker", async ({
   await expect(page.getByLabel("MIME type", { exact: true })).toHaveValue("");
 });
 
+test("creating a simulated user preserves edits made while the request is pending", async ({
+  page,
+}) => {
+  await useSnapshot(page, snapshot);
+  let release!: () => void;
+  const responseReady = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let entered!: () => void;
+  const requestStarted = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  await page.route("**/_palomar/sessions", async (route) => {
+    expect(route.request().postDataJSON()).toEqual({
+      wa_id: "15551230003",
+      name: "First user",
+    });
+    entered();
+    await responseReady;
+    await route.fulfill({ status: 200, json: { success: true } });
+  });
+  await page.goto("/simulator");
+  await page.getByText("Manage simulated users", { exact: true }).click();
+  const number = page.getByLabel("New user number", { exact: true });
+  const name = page.getByLabel("Display name", { exact: true });
+  await number.fill("15551230003");
+  await name.fill("First user");
+  await page.getByRole("button", { name: "Create user", exact: true }).click();
+  await requestStarted;
+  await number.fill("15551230004");
+  await name.fill("Next user");
+  release();
+  await expect(page.getByText("User created.", { exact: true })).toBeVisible();
+  await expect(number).toHaveValue("15551230004");
+  await expect(name).toHaveValue("Next user");
+});
+
 test("simulator loads one attachment on demand and closes its preview", async ({
   page,
 }) => {

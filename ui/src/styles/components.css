@@ -230,34 +230,6 @@
   border: 0;
 }
 
-/* Simulator tools keep their compact controls; portal forms use styles/forms.css. */
-.simulator-app .quick-send label,
-.conversation-choice {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 11px;
-  color: var(--muted);
-}
-
-.simulator-app .quick-send input,
-.simulator-app .quick-send textarea,
-.simulator-app .quick-send select,
-.conversation-choice select {
-  font: inherit;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 10px;
-  color: var(--navy);
-  background: white;
-  min-width: 0;
-  width: 100%;
-}
-
-.simulator-app .quick-send textarea {
-  resize: vertical;
-}
-
 .simulator-app .send-fields {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -275,17 +247,6 @@
   font-size: 11px;
   color: #a53628;
   margin-top: 10px;
-}
-
-.conversation-choice {
-  background: #fff;
-  padding: 6px 12px 10px;
-  font-size: 9px;
-}
-
-.conversation-choice select {
-  padding: 5px;
-  font-size: 10px;
 }
 
 .from-business {
@@ -398,15 +359,6 @@
 }
 .workspace-app .inline-form label {
   flex: 1 1 180px;
-}
-.simulator-app .send-fields > label {
-  min-width: 0;
-}
-.simulator-app .quick-send input,
-.simulator-app .quick-send select,
-.simulator-app .quick-send textarea {
-  min-width: 0;
-  max-width: 100%;
 }
 .workspace-app .notice.success {
   background: #edf7ee;

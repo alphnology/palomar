@@ -49,6 +49,8 @@ class Palomar:
         self.process = None
         self.port = None
         self.stderr = bytearray()
+        # Keep every harness request on loopback even in a shell with HTTP_PROXY set.
+        self.http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
     def __enter__(self):
         self.process = subprocess.Popen(
@@ -85,7 +87,7 @@ class Palomar:
             self.base + path, method=method,
             data=None if value is None else json.dumps(value).encode(),
             headers={"Authorization": "Bearer " + TOKEN, "Content-Type": "application/json"})
-        with urllib.request.urlopen(request, timeout=5) as response:
+        with self.http.open(request, timeout=5) as response:
             return json.loads(response.read())
 
     def stop(self):

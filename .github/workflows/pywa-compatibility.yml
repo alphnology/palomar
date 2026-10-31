@@ -1,6 +1,15 @@
 name: Pywa SDK compatibility
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "compat/pywa/**"
+      - "scripts/verify-pywa.sh"
+      - "src/**"
+      - "crates/**"
+      - "Cargo.*"
+      - ".github/workflows/pywa-compatibility.yml"
   pull_request:
     paths:
       - "compat/pywa/**"

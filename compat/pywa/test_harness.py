@@ -5,6 +5,7 @@ import sys
 import tempfile
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 import urllib.error
 import urllib.request
 
@@ -48,12 +49,23 @@ class ProcessTests(unittest.TestCase):
             with Palomar() as palomar:
                 request = urllib.request.Request(f"{palomar.base}/v26.0/{PHONE}")
                 with self.assertRaises(urllib.error.HTTPError) as rejected:
-                    urllib.request.urlopen(request, timeout=5)
+                    palomar.http.open(request, timeout=5)
                 self.assertEqual(rejected.exception.code, 401)
                 self.assertEqual(palomar.control("GET", "/_palomar/conversations")["data"], [])
                 palomar.control("POST", "/_palomar/sessions/15551230001/messages",
                                 {"text": {"body": "isolation"}})
             self.assertIsNotNone(palomar.process.poll())
+
+    def test_control_requests_bypass_environment_proxies(self):
+        with patch.dict("os.environ", {"http_proxy": "http://127.0.0.1:1",
+                                      "HTTP_PROXY": "http://127.0.0.1:1",
+                                      "no_proxy": "", "NO_PROXY": ""}):
+            with Palomar() as palomar:
+                self.assertEqual(palomar.control("GET", "/_palomar/conversations")["data"], [])
+                palomar.control("POST", "/_palomar/sessions/15551230001/messages",
+                                {"text": {"body": "direct loopback"}})
+                messages = palomar.control("GET", "/_palomar/conversations")["data"]
+                self.assertEqual(messages[0]["body"], "direct loopback")
 
     def test_startup_timeout_stops_a_silent_process(self):
         with tempfile.TemporaryDirectory() as directory:

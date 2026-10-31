@@ -1,6 +1,15 @@
-/* Portal form baseline. Zero-specificity selectors let feature layouts adjust sizing
-   without restating control styles. The simulator keeps its own compact controls. */
-:where(.portal-app)
+/* Form baseline for the portal and the simulator's controls outside the chat screen.
+   Zero-specificity selectors let feature layouts adjust sizing without restating
+   control styles; the chat composer keeps its WhatsApp styling. */
+:where(
+    .portal-app,
+    .simulator-app
+      :is(
+        .simulator-settings,
+        .session-rail,
+        .simulator-phone-frame > :not(.phone)
+      )
+  )
   :where(
     input:not([type="checkbox"], [type="radio"], [type="file"]),
     select,
@@ -16,10 +25,27 @@
   min-width: 0;
   max-width: 100%;
 }
-:where(.portal-app) :where(textarea) {
+:where(
+    .portal-app,
+    .simulator-app
+      :is(
+        .simulator-settings,
+        .session-rail,
+        .simulator-phone-frame > :not(.phone)
+      )
+  )
+  :where(textarea) {
   resize: vertical;
 }
-:where(.portal-app)
+:where(
+    .portal-app,
+    .simulator-app
+      :is(
+        .simulator-settings,
+        .session-rail,
+        .simulator-phone-frame > :not(.phone)
+      )
+  )
   :where(label:not(:has(input[type="checkbox"], input[type="radio"]))) {
   display: flex;
   flex-direction: column;
@@ -28,7 +54,15 @@
   font-size: 12px;
   color: var(--muted);
 }
-:where(.portal-app)
+:where(
+    .portal-app,
+    .simulator-app
+      :is(
+        .simulator-settings,
+        .session-rail,
+        .simulator-phone-frame > :not(.phone)
+      )
+  )
   :where(
     label > input:not([type="checkbox"], [type="radio"]),
     label > select,
@@ -164,7 +198,15 @@
 }
 
 /* Full-width fields stacked directly in a form or section need the same rhythm as grids. */
-:where(.portal-app)
+:where(
+    .portal-app,
+    .simulator-app
+      :is(
+        .simulator-settings,
+        .session-rail,
+        .simulator-phone-frame > :not(.phone)
+      )
+  )
   :where(form, details, section)
   > :where(label:not(:has(input[type="checkbox"], input[type="radio"]))) {
   margin-bottom: 16px;
