@@ -861,6 +861,69 @@ test("selects a delivered interactive button and emits reply context", async ({
     .click();
 });
 
+test("answers a location request with a location quoting the request", async ({
+  page,
+}) => {
+  const state: Snapshot = {
+    ...snapshot,
+    data: {
+      ...snapshot.data,
+      messages: [
+        {
+          id: "wamid.request",
+          phone_number_id: "1000000000000201",
+          wa_id: "15551230001",
+          direction: "outbound",
+          body: "Share your pickup location.",
+          status: "delivered",
+          timestamp: "1700000000",
+          error: null,
+          callback_data: null,
+          reply_to: null,
+          rich: {
+            type: "interactive",
+            data: {
+              type: "location_request_message",
+              body: { text: "Share your pickup location." },
+              action: { name: "send_location" },
+            },
+          },
+        },
+      ],
+    },
+  };
+  await useSnapshot(page, state);
+  let shared = false;
+  await page.route(
+    "**/_palomar/sessions/15551230001/messages",
+    async (route) => {
+      expect(route.request().postDataJSON()).toEqual({
+        type: "location",
+        context: { message_id: "wamid.request" },
+        phone_number_id: "1000000000000201",
+        location: {
+          latitude: 40.78291,
+          longitude: -73.959075,
+          name: "Guggenheim",
+        },
+      });
+      shared = true;
+      await route.fulfill({ status: 200, json: { data: {} } });
+    },
+  );
+  await page.goto("/simulator");
+  const phone = page.getByRole("article", { name: "Ana's simulated phone" });
+  await phone.getByLabel("Your latitude", { exact: true }).fill("40.78291");
+  await phone.getByLabel("Your longitude", { exact: true }).fill("-73.959075");
+  await phone
+    .getByLabel("Your place name (optional)", { exact: true })
+    .fill("Guggenheim");
+  await phone
+    .getByRole("button", { name: "Send location", exact: true })
+    .click();
+  await expect.poll(() => shared).toBe(true);
+});
+
 test("taps a template quick reply and reports Meta's button payload", async ({
   page,
 }) => {

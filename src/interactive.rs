@@ -1,4 +1,5 @@
 //! Button/list choices are immutable snapshots; simulator replies must match a delivered choice.
+//! CTA URL and location request messages follow Meta's documented subsets.
 
 use crate::{
     engine::EngineError,
@@ -22,11 +23,45 @@ pub(crate) struct Choice {
 pub(crate) struct Text {
     pub text: String,
 }
+/// A text header, or for CTA URL messages an image, video, or document header.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Header {
     pub r#type: String,
-    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<HeaderMedia>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub video: Option<HeaderMedia>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub document: Option<HeaderMedia>,
+}
+/// Meta documents a public `link`; SDKs such as Pywa also send an uploaded `id`.
+/// Links are kept as sent and never fetched.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct HeaderMedia {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum CtaName {
+    CtaUrl,
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum LocationName {
+    SendLocation,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CtaParameters {
+    pub display_text: String,
+    pub url: String,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -50,6 +85,13 @@ pub(crate) enum Action {
         button: String,
         sections: Vec<Section>,
     },
+    CtaUrl {
+        name: CtaName,
+        parameters: CtaParameters,
+    },
+    SendLocation {
+        name: LocationName,
+    },
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -57,7 +99,7 @@ pub(crate) struct Interactive {
     pub r#type: String,
     pub body: Text,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub header: Option<Header>,
+    pub header: Option<Box<Header>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub footer: Option<Text>,
     pub action: Action,
@@ -79,7 +121,7 @@ impl Interactive {
         let value = params
             .object("interactive")?
             .ok_or(EngineError::Missing("interactive is required."))?;
-        let value: Self = serde_json::from_value(serde_json::Value::Object(value)).map_err(|_| EngineError::Invalid("Use a button/list interactive message with text body/header/footer and a matching action."))?;
+        let value: Self = serde_json::from_value(serde_json::Value::Object(value)).map_err(|_| EngineError::Invalid("Use a button, list, cta_url, or location_request_message interactive message with a matching action."))?;
         value.validate()?;
         Ok(value)
     }
@@ -94,7 +136,7 @@ impl Interactive {
             || self
                 .header
                 .as_ref()
-                .is_some_and(|header| header.r#type != "text" || !label(&header.text, 60))
+                .is_some_and(|header| !self.valid_header(header))
             || self
                 .footer
                 .as_ref()
@@ -103,6 +145,36 @@ impl Interactive {
             return Err(EngineError::Invalid(
                 "Interactive body requires 1–1024 characters; optional text header/footer require 1–60 characters.",
             ));
+        }
+        match (self.r#type.as_str(), &self.action) {
+            ("cta_url", Action::CtaUrl { parameters, .. }) => {
+                let web = reqwest::Url::parse(&parameters.url)
+                    .is_ok_and(|url| matches!(url.scheme(), "http" | "https"));
+                return if label(&parameters.display_text, 20) && web && parameters.url.len() <= 2048
+                {
+                    Ok(())
+                } else {
+                    Err(EngineError::Invalid(
+                        "A cta_url button needs display_text of 1–20 characters and an http(s) url.",
+                    ))
+                };
+            }
+            // Meta documents only a body and the send_location action.
+            ("location_request_message", Action::SendLocation { .. }) => {
+                return if self.header.is_none() && self.footer.is_none() {
+                    Ok(())
+                } else {
+                    Err(EngineError::Invalid(
+                        "A location_request_message has only a body and the send_location action.",
+                    ))
+                };
+            }
+            ("cta_url" | "location_request_message", _) => {
+                return Err(EngineError::Invalid(
+                    "cta_url needs the cta_url action; location_request_message needs send_location.",
+                ));
+            }
+            _ => {}
         }
         let choices = self.choices();
         let mut ids = BTreeSet::new();
@@ -130,6 +202,7 @@ impl Interactive {
                         button.r#type == "reply" && button.reply.description.is_none()
                     })
             }
+            Action::CtaUrl { .. } | Action::SendLocation { .. } => false,
             Action::List { button, sections } => {
                 self.r#type == "list"
                     && label(button, 20)
@@ -149,12 +222,58 @@ impl Interactive {
         }
         Ok(())
     }
+    /// Button and list headers are text; CTA URL headers may also carry one media asset.
+    fn valid_header(&self, header: &Header) -> bool {
+        let media = [&header.image, &header.video, &header.document];
+        let attached = media.iter().filter(|media| media.is_some()).count();
+        match header.r#type.as_str() {
+            "text" => attached == 0 && header.text.as_deref().is_some_and(|text| label(text, 60)),
+            kind @ ("image" | "video" | "document") if self.r#type == "cta_url" => {
+                let asset = match kind {
+                    "image" => &header.image,
+                    "video" => &header.video,
+                    _ => &header.document,
+                };
+                header.text.is_none()
+                    && attached == 1
+                    && asset
+                        .as_ref()
+                        .is_some_and(|asset| match (&asset.id, &asset.link) {
+                            (Some(id), None) => !id.is_empty(),
+                            (None, Some(link)) => {
+                                link.len() <= 2048
+                                    && reqwest::Url::parse(link)
+                                        .is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
+                            }
+                            _ => false,
+                        })
+            }
+            _ => false,
+        }
+    }
+    /// An uploaded header media ID must belong to the sending number and suit the header.
+    pub fn check_media(&self, db: &Db, phone: &str) -> Result<(), EngineError> {
+        let Some(header) = &self.header else {
+            return Ok(());
+        };
+        for (kind, asset) in [
+            (crate::media_send::MediaKind::Image, &header.image),
+            (crate::media_send::MediaKind::Video, &header.video),
+            (crate::media_send::MediaKind::Document, &header.document),
+        ] {
+            if let Some(id) = asset.as_ref().and_then(|asset| asset.id.as_deref()) {
+                crate::media_send::uploaded(db, phone, kind, id, None)?;
+            }
+        }
+        Ok(())
+    }
     pub fn choices(&self) -> Vec<&Choice> {
         match &self.action {
             Action::Buttons { buttons } => buttons.iter().map(|button| &button.reply).collect(),
             Action::List { sections, .. } => {
                 sections.iter().flat_map(|section| &section.rows).collect()
             }
+            Action::CtaUrl { .. } | Action::SendLocation { .. } => Vec::new(),
         }
     }
 }

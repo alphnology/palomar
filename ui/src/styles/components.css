@@ -437,3 +437,16 @@
   margin-bottom: 6px;
   overflow-wrap: anywhere;
 }
+
+.interactive-message .interactive-link {
+  display: block;
+  padding: 6px 8px;
+  border-top: 1px solid rgb(0 0 0 / 8%);
+  text-align: center;
+  color: #027eb5;
+}
+
+.share-location {
+  display: grid;
+  gap: 6px;
+}

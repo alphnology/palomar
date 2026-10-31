@@ -1,7 +1,7 @@
 import { Button } from "../../components/ui/Primitives";
 import { useState } from "react";
 import type { Message } from "../../protocol";
-import type { Choice } from "../../lib/protocol/interactive";
+import type { Choice, InteractiveHeader } from "../../lib/protocol/interactive";
 
 export function InteractiveMessage({
   message,
@@ -23,12 +23,13 @@ export function InteractiveMessage({
           ? { type: "button_reply", button_reply: choice }
           : { type: "list_reply", list_reply: choice },
     });
+  const action = content.action;
   return (
     <div className="interactive-message">
-      {content.header && <strong>{content.header.text}</strong>}
+      {content.header && <InteractiveHeaderView header={content.header} />}
       <p>{content.body.text}</p>
-      {"buttons" in content.action ? (
-        content.action.buttons.map((button) => (
+      {"buttons" in action ? (
+        action.buttons.map((button) => (
           <button
             key={button.reply.id}
             disabled={disabled}
@@ -37,10 +38,10 @@ export function InteractiveMessage({
             {button.reply.title}
           </button>
         ))
-      ) : (
+      ) : "sections" in action ? (
         <details>
-          <summary>{content.action.button}</summary>
-          {content.action.sections.map((section, index) => (
+          <summary>{action.button}</summary>
+          {action.sections.map((section, index) => (
             <div key={index}>
               {section.title && <strong>{section.title}</strong>}
               {section.rows.map((row) => (
@@ -56,9 +57,146 @@ export function InteractiveMessage({
             </div>
           ))}
         </details>
+      ) : action.name === "cta_url" ? (
+        // A CTA URL tap opens the browser; Meta documents no webhook for it.
+        webLink(action.parameters.url) ? (
+          <a
+            className="interactive-link"
+            href={webLink(action.parameters.url) ?? undefined}
+            target="_blank"
+            rel="noreferrer noopener"
+          >
+            {action.parameters.display_text}
+          </a>
+        ) : (
+          <span>{action.parameters.display_text}</span>
+        )
+      ) : (
+        <ShareLocation
+          disabled={disabled}
+          share={(location) =>
+            reply({
+              type: "location",
+              context: { message_id: message.id },
+              location,
+            })
+          }
+        />
       )}
       {content.footer && <small>{content.footer.text}</small>}
     </div>
+  );
+}
+
+// Business-supplied URLs open only as plain web links, never as script URLs.
+function webLink(url: string): string | null {
+  try {
+    const parsed = new URL(url);
+    return ["http:", "https:"].includes(parsed.protocol) ? parsed.href : null;
+  } catch {
+    return null;
+  }
+}
+
+// Media headers are named, not loaded: links are never fetched by the simulator.
+function InteractiveHeaderView({ header }: { header: InteractiveHeader }) {
+  if (header.type === "text") return <strong>{header.text}</strong>;
+  const media =
+    header.type === "image"
+      ? header.image
+      : header.type === "video"
+        ? header.video
+        : header.document;
+  return (
+    <div className="template-header-attachment">
+      <strong>{header.type} header</strong>
+      <small>
+        {media.id
+          ? `Uploaded media ${media.id}`
+          : `Sent by link; the simulator does not load it: ${media.link ?? ""}`}
+      </small>
+    </div>
+  );
+}
+
+// Answers a location request with a location message that quotes the request.
+function ShareLocation({
+  disabled,
+  share,
+}: {
+  disabled: boolean;
+  share: (location: {
+    latitude: number;
+    longitude: number;
+    name?: string;
+    address?: string;
+  }) => Promise<unknown>;
+}) {
+  const [latitude, setLatitude] = useState("");
+  const [longitude, setLongitude] = useState("");
+  const [name, setName] = useState("");
+  const [address, setAddress] = useState("");
+  const lat = Number(latitude);
+  const lon = Number(longitude);
+  const valid =
+    latitude.trim() !== "" &&
+    longitude.trim() !== "" &&
+    Math.abs(lat) <= 90 &&
+    Math.abs(lon) <= 180;
+  return (
+    <form
+      className="share-location"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!valid) return;
+        void share({
+          latitude: lat,
+          longitude: lon,
+          ...(name ? { name } : {}),
+          ...(address ? { address } : {}),
+        });
+      }}
+    >
+      <label>
+        Your latitude
+        <input
+          inputMode="decimal"
+          value={latitude}
+          disabled={disabled}
+          onChange={(event) => setLatitude(event.target.value)}
+        />
+      </label>
+      <label>
+        Your longitude
+        <input
+          inputMode="decimal"
+          value={longitude}
+          disabled={disabled}
+          onChange={(event) => setLongitude(event.target.value)}
+        />
+      </label>
+      <label>
+        Your place name (optional)
+        <input
+          maxLength={256}
+          value={name}
+          disabled={disabled}
+          onChange={(event) => setName(event.target.value)}
+        />
+      </label>
+      <label>
+        Your address (optional)
+        <input
+          maxLength={256}
+          value={address}
+          disabled={disabled}
+          onChange={(event) => setAddress(event.target.value)}
+        />
+      </label>
+      <button type="submit" disabled={disabled || !valid}>
+        Send location
+      </button>
+    </form>
   );
 }
 
@@ -72,19 +210,28 @@ export function InteractiveComposer({
   const [kind, setKind] = useState("button");
   const [body, setBody] = useState("");
   const [options, setOptions] = useState("Yes\nNo");
+  const [displayText, setDisplayText] = useState("");
+  const [url, setUrl] = useState("https://");
+  const choicesKind = kind === "button" || kind === "list";
   const titles = options
     .split("\n")
     .map((value) => value.trim())
     .filter(Boolean);
   const valid =
-    titles.length > 0 &&
-    titles.length <= (kind === "button" ? 3 : 10) &&
-    titles.every(
-      (title) => Array.from(title).length <= (kind === "button" ? 20 : 24),
-    );
+    kind === "location_request_message" ||
+    (kind === "cta_url" &&
+      Array.from(displayText.trim()).length >= 1 &&
+      Array.from(displayText).length <= 20 &&
+      webLink(url) !== null) ||
+    (choicesKind &&
+      titles.length > 0 &&
+      titles.length <= (kind === "button" ? 3 : 10) &&
+      titles.every(
+        (title) => Array.from(title).length <= (kind === "button" ? 20 : 24),
+      ));
   return (
     <details className="quick-send disclosure">
-      <summary>Send reply buttons or a list</summary>
+      <summary>Send an interactive message</summary>
       <p className="muted">
         One choice per line. IDs are option_1, option_2, and so on; the bot
         receives the ID and title selected in the simulator.
@@ -103,17 +250,24 @@ export function InteractiveComposer({
               type: kind,
               body: { text: body },
               action:
-                kind === "button"
+                kind === "cta_url"
                   ? {
-                      buttons: choices.map((reply) => ({
-                        type: "reply",
-                        reply,
-                      })),
+                      name: "cta_url",
+                      parameters: { display_text: displayText, url },
                     }
-                  : {
-                      button: "Choose an option",
-                      sections: [{ rows: choices }],
-                    },
+                  : kind === "location_request_message"
+                    ? { name: "send_location" }
+                    : kind === "button"
+                      ? {
+                          buttons: choices.map((reply) => ({
+                            type: "reply",
+                            reply,
+                          })),
+                        }
+                      : {
+                          button: "Choose an option",
+                          sections: [{ rows: choices }],
+                        },
             },
           });
         }}
@@ -127,6 +281,8 @@ export function InteractiveComposer({
           >
             <option value="button">Reply buttons</option>
             <option value="list">List</option>
+            <option value="cta_url">Call-to-action URL button</option>
+            <option value="location_request_message">Location request</option>
           </select>
         </label>
         <label>
@@ -139,20 +295,52 @@ export function InteractiveComposer({
             disabled={disabled}
           />
         </label>
-        <label>
-          Choice titles
-          <textarea
-            required
-            maxLength={300}
-            value={options}
-            onChange={(event) => setOptions(event.target.value)}
-            disabled={disabled}
-          />
-        </label>
-        {!valid && (
+        {choicesKind && (
+          <label>
+            Choice titles
+            <textarea
+              required
+              maxLength={300}
+              value={options}
+              onChange={(event) => setOptions(event.target.value)}
+              disabled={disabled}
+            />
+          </label>
+        )}
+        {kind === "cta_url" && (
+          <>
+            <label>
+              Button text
+              <input
+                required
+                maxLength={20}
+                value={displayText}
+                onChange={(event) => setDisplayText(event.target.value)}
+                disabled={disabled}
+              />
+            </label>
+            <label>
+              Button URL
+              <input
+                required
+                inputMode="url"
+                maxLength={2048}
+                value={url}
+                onChange={(event) => setUrl(event.target.value)}
+                disabled={disabled}
+              />
+            </label>
+          </>
+        )}
+        {!valid && choicesKind && (
           <p className="notice">
             Use 1–3 titles of up to 20 characters for buttons, or 1–10 titles of
             up to 24 characters for lists.
+          </p>
+        )}
+        {!valid && kind === "cta_url" && (
+          <p className="notice">
+            Use button text of up to 20 characters and an http(s) URL.
           </p>
         )}
         <Button disabled={disabled || !valid}>Send interactive message</Button>

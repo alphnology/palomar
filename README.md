@@ -122,7 +122,7 @@ Local administration and SSE use `/_palomar/*`. Scripts written for the former
 - `GET/HEAD /_media/{id}`: authenticated download using a signed, expiring URL.
 - `GET /_palomar/media`: media metadata, without file bytes.
 - `GET /{version}/{waba}/phone_numbers`: list business numbers.
-- `POST /{version}/{phone}/messages`: send text, media, location, contacts, reply buttons/lists, reactions, or approved text templates; mark inbound messages read.
+- `POST /{version}/{phone}/messages`: send text, media, location, contacts, reply buttons/lists, CTA URL buttons, location requests, reactions, or approved templates; mark inbound messages read.
 - `GET/POST /_palomar/sessions`: list/create simulated users.
 - `PATCH/DELETE /_palomar/sessions/{wa_id}`: rename, change online status, or delete safely.
 - `POST /_palomar/sessions/{wa_id}/messages`: send supported inbound messages/replies.
@@ -968,8 +968,8 @@ Button messages support 1–3 `type:"reply"` buttons with unique IDs (up to 256
 characters) and titles (up to 20). List messages support at most 10 total rows across
 nonempty sections; multiple sections require titles. Row IDs allow 200 characters,
 titles 24, and optional descriptions 72. List button labels allow 20 characters.
-Unknown or mismatched action fields, duplicate IDs, media headers, and unsupported
-interactive families are rejected before acceptance. These sends use the normal
+Unknown or mismatched action fields, duplicate IDs, media headers on buttons/lists, and
+unsupported interactive families are rejected before acceptance. These sends use the normal
 free-form window, faults, offline queue, and monotonic status lifecycle.
 
 The portal builds basic buttons/lists; the simulator renders their header/footer
@@ -981,6 +981,27 @@ The signed webhook contains `type:"interactive"`, the choice payload, and reply
 context. Offline users cannot select choices. Repeated selections create new inbound
 messages; no reply is sent merely by opening a list. The shape follows Meta's
 [interactive message reference](https://whatsapp.github.io/WhatsApp-Nodejs-SDK/api-reference/messages/interactive/).
+
+## CTA URL buttons and location requests
+
+`type:"cta_url"` follows Meta's [CTA URL messages](https://developers.facebook.com/docs/whatsapp/cloud-api/messages/interactive-cta-url-messages):
+a body of 1–1024 characters, an optional footer of 1–60, an optional header, and
+`"action":{"name":"cta_url","parameters":{"display_text":…,"url":…}}` with button text
+of 1–20 characters and an `http` or `https` URL (at most 2,048 characters, an emulator
+bound). The header is text (1–60 characters) or one `image`, `video`, or `document`
+with exactly one of a public `link` (Meta's documented form, never fetched) or an
+uploaded media `id` owned by the sending number, as SDKs such as Pywa send it. The
+simulator opens the URL in a new tab and names a media header without loading it.
+Meta documents no webhook for the tap, so none is sent.
+
+`type:"location_request_message"` follows Meta's [location request messages](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/location-request-messages):
+only a body of 1–1024 characters and `"action":{"name":"send_location"}`; headers and
+footers are rejected. The simulator shows a location form under the request. Sharing
+sends an inbound `location` message whose webhook carries `context` with the business
+number and the request's message ID, as in Meta's example. The control API accepts the
+same answer as `{"type":"location","location":{…},"context":{"message_id":…}}`.
+Both use the normal window, faults (`message_type:"interactive"`), offline queue, and
+status lifecycle.
 
 ## Quoted replies and reactions
 
@@ -1141,7 +1162,7 @@ Build features in independently verifiable increments:
 | M6a: portal controls | Add business numbers, runtime settings, fault-rule management | Implemented locally |
 | M5c: chat activity | Graph typing indicators, simulator typing bubbles, opt-in delayed read receipts | Implemented locally |
 | M5b: conversation actions | Quoted text replies, inbound/outbound reactions, replacement/removal badges | Implemented locally; browser execution restricted |
-| M5–M6: full UIs | Remaining interactive families, OpenUI adoption | Remaining |
+| M5–M6: full UIs | CTA URL and location request messages implemented locally; flow, product and call-permission interactive families and OpenUI adoption remain | Remaining |
 | M7–M8: advanced API | Encrypted Flows, commerce, call signaling; contract fixtures | Planned |
 | M9a: persistence | Versioned atomic manifest, media checkpoints, exclusive process lease, conservative restart semantics | Implemented locally |
 | M9b: distribution | Container build/smoke CI and manual cross-platform artifact workflow | Added; container execution requires Docker access |

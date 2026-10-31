@@ -29,7 +29,7 @@ pub(crate) enum EngineError {
     #[error("{0}")]
     Invalid(&'static str),
     #[error(
-        "Use a supported message type: text, template, uploaded-ID media, location, contacts, button/list interactive messages, or reactions."
+        "Use a supported message type: text, template, uploaded-ID media, location, contacts, button/list/cta_url/location_request_message interactive messages, or reactions."
     )]
     UnsupportedType,
     #[error("{0}")]
@@ -117,7 +117,12 @@ impl From<Text> for Outbound {
 impl Submission {
     fn resolve(self, db: &Db, phone: &str) -> Result<MessageContent, EngineError> {
         match self {
-            Self::Rich(rich) => Ok(rich.into_message()),
+            Self::Rich(rich) => {
+                if let crate::rich_messages::RichContent::Interactive(interactive) = &rich {
+                    interactive.check_media(db, phone)?;
+                }
+                Ok(rich.into_message())
+            }
             Self::Text(body) => Ok(MessageContent::Text { body }),
             Self::Template(send) => send.render(db, phone),
             Self::Media(send) => send.resolve(db, phone),

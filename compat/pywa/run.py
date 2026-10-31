@@ -26,6 +26,17 @@ VERIFY_TOKEN = "pywa-verify"
 BODY_LIMIT = 1024 * 1024
 
 
+def journal(palomar, message_id):
+    """Status transitions in Palomar's capture order. Each webhook is delivered by its own
+    task, so with zero delays Pywa may receive two of them in either order."""
+    order = []
+    for capture in palomar.control("GET", "/_palomar/webhooks")["data"]:
+        for change in json.loads(capture["body"])["entry"][0]["changes"]:
+            order += [status["status"] for status in change["value"].get("statuses", [])
+                      if status["id"] == message_id]
+    return order
+
+
 def check(condition, message):
     if not condition:
         raise AssertionError(message)
@@ -142,9 +153,9 @@ def exercise(palomar, stack, report):
 
     sent = sdk.send_message(to=USER, text="Hello from Pywa — café")
     check(sent.id.startswith("wamid."), "SDK did not parse the sent message ID")
-    until(lambda: statuses, lambda value: (sent.id, "delivered") in value)
-    check([state for message, state in statuses if message == sent.id] == ["sent", "delivered"],
-          f"Unexpected status order {statuses}")
+    until(lambda: statuses, lambda value: {(sent.id, "sent"), (sent.id, "delivered")} <= set(value))
+    check(journal(palomar, sent.id) == ["sent", "delivered"],
+          f"Unexpected status order {journal(palomar, sent.id)}")
     check(set(paths) == {"/waba"}, f"Message webhooks bypassed the WABA override: {paths}")
     location = sdk.send_location(to=USER, latitude=18.4861, longitude=-69.9312,
                                  name="Santo Domingo")
@@ -183,8 +194,9 @@ def exercise(palomar, stack, report):
     check(not palomar.control("GET", "/_palomar/state")["data"].get("typing"), "Delivered reply did not stop typing")
     palomar.control("PUT", "/_palomar/settings", {"auto_read": True, "auto_read_delay_ms": 10})
     automatic = sdk.send_message(to=USER, text="Read automatically")
-    until(lambda: statuses, lambda value: (automatic.id, "read") in value)
-    check([status for message, status in statuses if message == automatic.id] == ["sent", "delivered", "read"],
+    until(lambda: statuses, lambda value: {(automatic.id, state) for state in
+                                           ("sent", "delivered", "read")} <= set(value))
+    check(journal(palomar, automatic.id) == ["sent", "delivered", "read"],
           "SDK automatic read status order changed")
     palomar.control("PUT", "/_palomar/settings", {"auto_read": False})
     report["passed"].append("automatic read status webhook parsed by Pywa")
@@ -202,6 +214,7 @@ def exercise(palomar, stack, report):
     report["passed"].append("SDK multipart upload, metadata, signed download, image send/delete")
 
     templates(palomar, sdk, image, statuses, taps, report)
+    interactive(palomar, sdk, image, statuses, inbound, report)
 
     invalid = client(token="invalid-compatibility-token")
     expect_error(lambda: invalid.send_message(to=USER, text="Rejected"), 190, 401)
@@ -309,6 +322,38 @@ def templates(palomar, sdk, image, statuses, taps, report):
     until(lambda: taps, lambda value: any(tap.data == "remind" for tap in value))
     report["passed"].append("SDK positional template with location header, currency, "
                             "date-time, URL, copy-code and payload quick-reply buttons")
+
+
+def interactive(palomar, sdk, image, statuses, inbound, report):
+    """Pywa's CTA URL and location request messages, and a location sent in answer."""
+    from pywa import types
+
+    link = sdk.send_message(to=USER, text="Tap the button below to see available dates.",
+                            footer="Dates subject to change.",
+                            buttons=types.URLButton(title="See Dates",
+                                                    url="https://shop.test/dates"))
+    uploaded = sdk.upload_media(media=image, mime_type="image/png", filename="banner.png")
+    banner = sdk.send_image(to=USER, image=uploaded, caption="New dates are out.",
+                            buttons=types.URLButton(title="Book", url="https://shop.test/book"))
+    stored = {item["id"]: item for item in palomar.control("GET", "/_palomar/conversations")["data"]}
+    check(stored[link.id]["rich"]["data"]["action"]["parameters"]["url"] == "https://shop.test/dates",
+          "The CTA URL was not kept")
+    check(stored[banner.id]["rich"]["data"]["header"]["image"] == {"id": uploaded.id},
+          "The CTA image header did not keep Pywa's uploaded media ID")
+    request = sdk.request_location(to=USER, text="Share your pickup location.")
+    until(lambda: statuses, lambda value: (request.id, "delivered") in value)
+    seen = len(inbound)
+    palomar.control("POST", f"/_palomar/sessions/{USER}/messages", {
+        "type": "location", "context": {"message_id": request.id},
+        "location": {"latitude": 40.78291, "longitude": -73.959075,
+                     "name": "Solomon R. Guggenheim Museum"}})
+    shared = until(lambda: inbound[seen:], bool)[0]
+    check(shared.type == types.MessageType.LOCATION, "Pywa did not type the shared location")
+    check(shared.location.latitude == 40.78291, "Shared coordinates changed in transit")
+    check(shared.reply_to_message.message_id == request.id,
+          "The shared location lost its request context")
+    report["passed"].append("SDK CTA URL messages with text and uploaded image headers, and a "
+                            "location request answered with a location parsed by Pywa")
 
 
 def save_report(path, report):

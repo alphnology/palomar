@@ -233,3 +233,106 @@ async fn interactive_messages_obey_freeform_window_and_offline_delivery() {
         "delivered"
     );
 }
+
+/// Meta's CTA URL example, verbatim apart from the recipient.
+fn cta_url() -> Value {
+    json!({"type":"cta_url","header":{"type":"image","image":{"link":"https://www.luckyshrub.com/assets/lucky-shrub-banner-logo-v1.png"}},"body":{"text":"Tap the button below to see available dates."},"action":{"name":"cta_url","parameters":{"display_text":"See Dates","url":"https://www.luckyshrub.com?clickID=kqDGWd24Q5TRwoEQTICY7W1JKoXvaZOXWAS7h1P76s0R7Paec4"}},"footer":{"text":"Dates subject to change."}})
+}
+/// Meta's location request example.
+fn location_request() -> Value {
+    json!({"type":"location_request_message","body":{"text":"Let's start with your pickup. You can either manually *enter an address* or *share your current location*."},"action":{"name":"send_location"}})
+}
+
+#[tokio::test(start_paused = true)]
+async fn cta_url_messages_follow_metas_shape_and_keep_links_unfetched() {
+    let (app, _) = application(&[]);
+    let (status, accepted) = send(&app, cta_url()).await;
+    assert_eq!(status, StatusCode::OK, "{accepted}");
+    let messages = call(&app, Method::GET, "/_palomar/conversations", None)
+        .await
+        .1["data"]
+        .clone();
+    assert_eq!(messages[0]["rich"]["data"], cta_url());
+    assert_eq!(
+        messages[0]["body"],
+        "Tap the button below to see available dates."
+    );
+    let mut text = cta_url();
+    text["header"] = json!({"type":"text","text":"Available dates"});
+    assert_eq!(send(&app, text).await.0, StatusCode::OK);
+    let invalid = |change: fn(&mut Value)| {
+        let mut value = cta_url();
+        change(&mut value);
+        value
+    };
+    for interactive in [
+        invalid(|value| value["action"]["parameters"]["display_text"] = json!("x".repeat(21))),
+        invalid(|value| value["action"]["parameters"]["url"] = json!("javascript:alert(1)")),
+        invalid(|value| value["action"] = json!({"name":"cta_url"})),
+        invalid(|value| value["action"]["name"] = json!("send_location")),
+        invalid(|value| value["header"]["image"] = json!({"id":"1","link":"https://a.test/x.png"})),
+        invalid(|value| value["header"] = json!({"type":"location"})),
+        invalid(|value| {
+            value["header"] = json!({"type":"image","video":{"link":"https://a.test/x.mp4"}});
+        }),
+        // An uploaded media ID must belong to the sending number.
+        invalid(|value| value["header"]["image"] = json!({"id":"2000000000000999"})),
+        invalid(|value| value["footer"]["text"] = json!("x".repeat(61))),
+    ] {
+        let (status, body) = send(&app, interactive.clone()).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{interactive}: {body}");
+    }
+    // Media headers stay limited to CTA URL messages.
+    let mut media_button = button();
+    media_button["header"] = json!({"type":"image","image":{"link":"https://a.test/x.png"}});
+    assert_eq!(send(&app, media_button).await.0, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test(start_paused = true)]
+async fn location_requests_are_answered_by_a_location_with_metas_context() {
+    let (app, _) = application(&[]);
+    for change in [
+        json!({"header":{"type":"text","text":"Pickup"}}),
+        json!({"footer":{"text":"Footer"}}),
+        json!({"action":{"name":"cta_url"}}),
+    ] {
+        let mut value = location_request();
+        for (key, field) in change.as_object().unwrap() {
+            value[key] = field.clone();
+        }
+        assert_eq!(
+            send(&app, value.clone()).await.0,
+            StatusCode::BAD_REQUEST,
+            "{value}"
+        );
+    }
+    let (status, accepted) = send(&app, location_request()).await;
+    assert_eq!(status, StatusCode::OK, "{accepted}");
+    let request = accepted["messages"][0]["id"].as_str().unwrap();
+    tick().await;
+    tick().await;
+    let location = json!({"address":"1071 5th Ave, New York, NY 10128","latitude":40.782_910_059_774,"longitude":-73.959_075_808_525,"name":"Solomon R. Guggenheim Museum"});
+    let (status, received) = call(
+        &app,
+        Method::POST,
+        INBOUND,
+        Some(json!({"type":"location","location":location,"context":{"message_id":request}})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{received}");
+    let hooks = call(&app, Method::GET, "/_palomar/webhooks", None).await.1;
+    let body: Value = serde_json::from_str(
+        hooks["data"].as_array().unwrap().last().unwrap()["body"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let value = &body["entry"][0]["changes"][0]["value"];
+    let message = &value["messages"][0];
+    assert_eq!(message["type"], "location");
+    assert_eq!(message["location"], location);
+    assert_eq!(
+        message["context"],
+        json!({"from":value["metadata"]["display_phone_number"],"id":request})
+    );
+}
