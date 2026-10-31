@@ -271,6 +271,63 @@ test("portal sends approved templates with positional parameters", async ({
   expect(submitted).toBe(true);
 });
 
+test("portal uploads a media header example with Meta's resumable upload steps", async ({
+  page,
+}) => {
+  await useSnapshot(page, snapshot);
+  await page.route("**/v26.0/1000000000000001/uploads?*", async (route) => {
+    const url = new URL(route.request().url());
+    expect(url.searchParams.get("file_type")).toBe("image/png");
+    expect(url.searchParams.get("file_length")).toBe("12");
+    await route.fulfill({ status: 200, json: { id: "upload:session.1" } });
+  });
+  await page.route("**/v26.0/upload:session.1", async (route) => {
+    expect(route.request().headers().authorization).toBe(
+      "OAuth EMULATOR_TOKEN",
+    );
+    expect(route.request().headers().file_offset).toBe("0");
+    await route.fulfill({ status: 200, json: { h: "4::handle.1" } });
+  });
+  let created = false;
+  await page.route(
+    "**/v26.0/1000000000000101/message_templates",
+    async (route) => {
+      expect(route.request().postDataJSON().components[0]).toEqual({
+        type: "HEADER",
+        format: "IMAGE",
+        example: { header_handle: ["4::handle.1"] },
+      });
+      created = true;
+      await route.fulfill({
+        status: 200,
+        json: {
+          id: "2000000000000009",
+          status: "PENDING",
+          category: "UTILITY",
+        },
+      });
+    },
+  );
+  await page.goto("/portal/wabas/1000000000000101/templates");
+  await page.getByLabel("Template name", { exact: true }).fill("order_image");
+  await page.getByLabel("Body", { exact: true }).fill("Your order is ready.");
+  await page
+    .getByRole("combobox", { name: "Header type", exact: true })
+    .selectOption("IMAGE");
+  await page.getByLabel("Header example file", { exact: true }).setInputFiles({
+    name: "header.png",
+    mimeType: "image/png",
+    buffer: Buffer.from("\x89PNG\r\n\x1a\nabcd", "latin1"),
+  });
+  await expect(
+    page.getByLabel("Header upload handle", { exact: true }),
+  ).toHaveValue("4::handle.1");
+  await page
+    .getByRole("button", { name: "Create template", exact: true })
+    .click();
+  await expect.poll(() => created).toBe(true);
+});
+
 const uploaded: Media = {
   id: "media.palomar.1",
   phone_number_id: "1000000000000201",

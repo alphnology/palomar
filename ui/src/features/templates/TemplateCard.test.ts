@@ -35,6 +35,7 @@ it("previews the header, body, and footer of a template", () => {
       waba: template.waba_id,
       disabled: false,
       run: async () => true,
+      upload: async () => "4::handle",
     }),
   );
   expect(html).toContain("Order A-100");

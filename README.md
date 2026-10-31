@@ -421,6 +421,12 @@ curl -H 'Authorization: Bearer EMULATOR_TOKEN' -H 'Content-Type: application/jso
 Template reads always include `parameter_format`. An edit may change it; the
 resulting components are validated against the new format before anything changes.
 
+A `HEADER` may instead use `format` `IMAGE`, `VIDEO`, or `DOCUMENT` with no text and
+`"example":{"header_handle":["<handle>"]}` naming one [resumable upload](#resumable-uploads)
+of that type (JPEG or PNG, MP4, PDF), or `LOCATION` with no example. Meta's `GIF` format
+belongs to the Marketing Messages API and is rejected. The handle is checked when the
+template is created or edited.
+
 An optional `BUTTONS` component holds 1–10 buttons, following Meta's component
 reference: `QUICK_REPLY` (`text` ≤ 25), up to two `URL` (`text` ≤ 25, `url` ≤ 2000
 with at most one variable, which must end the URL and needs a one-value `example`),
@@ -469,7 +475,7 @@ jobs, and template IDs are not reused. Reset clears templates and review capture
 The portal edits text components and previews the first example row as escaped text;
 unchanged body examples retain additional rows. Unsaved drafts survive status updates.
 Management and sending support text components and buttons with positional or named
-variables. **Authentication templates, media and location headers, category reassignment,
+variables, and media or location headers. **Authentication templates, category reassignment,
 quality/category update webhooks, and Meta policy/rate-limit simulation remain pending.**
 The local workflow does not imply Meta approval; see the [template lifecycle reference](https://docs.aws.amazon.com/social-messaging/latest/userguide/managing-templates-console-detailed.html).
 
@@ -490,7 +496,12 @@ The exact name/language must identify an `APPROVED` template. Language policy ma
 be omitted or `deterministic`. Each lowercase `header`/`body` component may appear
 once and must supply exactly the values for that component's numbered variables;
 constant components need no send component, and templates with no variables may
-omit `components` entirely. Only `{type:"text", text:"..."}` parameters are supported.
+omit `components` entirely. Header and body text variables take
+`{"type":"text","text":…}`, Meta's `{"type":"currency","currency":{"fallback_value":…,"code":…,"amount_1000":…}}`
+or `{"type":"date_time","date_time":{"fallback_value":…}}`. Palomar renders currency
+and date-time values as their `fallback_value`, which a WhatsApp client shows when it
+cannot localize them; `code` must be three uppercase letters (ISO 4217 form) and
+`amount_1000` an integer, and the fallback follows the text parameter rules.
 Named templates require `parameter_name` on every parameter and accept the values in
 any order; positional templates reject `parameter_name`:
 
@@ -506,8 +517,18 @@ and cannot contain control characters (including newline/tab). Rendered headers
 are limited to 60 characters and bodies to 1,024; footers retain their saved text.
 These are explicit emulator bounds, not a full implementation of Meta's varying
 component limits. Substitution is nonrecursive: parameter text such as `{{2}}`,
-`$&`, or HTML remains literal. Currency/date-time/media/button parameters are
-rejected. JSON and URL-encoded template objects work.
+`$&`, or HTML remains literal. JSON and URL-encoded template objects work.
+
+Media and location headers require one header parameter of their own type:
+`{"type":"image","image":{"id":…}}` with an uploaded media ID owned by the sending
+number, or `{"image":{"link":"https://…"}}` (likewise `video` and `document`), and
+`{"type":"location","location":{"latitude":…,"longitude":…,"name":…,"address":…}}`
+with numeric or string coordinates. Supply exactly one of `id` or `link`. Links must be
+`http` or `https` and at most 2,048 characters (an emulator bound); Palomar stores them
+as sent and never fetches them, so download failures are not simulated. An optional
+`filename` (as Pywa sends it) names documents and is ignored for images and videos.
+A missing header parameter is `132000`; a parameter of the wrong type is `132012`.
+Messages keep the resolved media, link, or location as `template.header_attachment`.
 
 Button components are `{"type":"button","sub_type":…,"index":…,"parameters":[…]}`
 with the zero-based position of a template button; `index` may be a number or a
@@ -520,6 +541,8 @@ requires `{"type":"coupon_code","coupon_code":…}` of at most 20 characters. A
 in Meta's webhook example. Phone-number and fixed URL buttons take no component.
 The quick-reply shape follows pinned Pywa, since Meta's pages show no example.
 
+The simulator shows uploaded header media like a media message, a linked header as
+its URL without loading it, and a location header as its place.
 The simulator shows delivered template buttons: quick replies are tappable, `http`
 and `https` URL buttons open in a new tab, and copy-code buttons copy the code. A
 tap answers the template message with Meta's `button` webhook:
@@ -1100,7 +1123,7 @@ Build features in independently verifiable increments:
 | M3b: phone/WABA | Registration, verification/PIN, profiles, blocking, QR management | Implemented locally; QR images and conversational automation pending |
 | M3c: media messages | Uploaded-ID image/document/audio/video/sticker sends, portal controls, authenticated on-demand simulator previews | Implemented locally in both directions; external links pending |
 | M4a: template management | Text-template CRUD, filters/paging, review simulation, signed status webhooks, portal editor | Implemented locally |
-| M4b: template messages | Send approved text templates, validate parameters, render into conversations | Positional and named text templates with buttons implemented locally; [media headers and currency/date-time pending](docs/plans/template-components.md) |
+| M4b: template messages | Send approved text templates, validate parameters, render into conversations | Positional and named templates with text, media, or location headers, buttons, and currency/date-time parameters implemented locally ([plan](docs/plans/template-components.md)) |
 | M2c: structured messages | Typed location/contact messages in both directions, signed inbound payloads, portal/simulator forms | Implemented locally |
 | M2d: interactive messages | Reply-button/list sends, choice validation, signed replies, simulator controls | Implemented locally |
 | M5a: simulator management | Bounded user create/rename/delete, multi-number conversations, inbound attachments | Implemented locally |

@@ -1,6 +1,8 @@
 import { Button } from "../../components/ui/Primitives";
 import type { FormEvent } from "react";
+import { useState } from "react";
 import type {
+  HeaderFormat,
   ParameterFormat,
   Template,
   TemplateComponent,
@@ -15,10 +17,13 @@ export function TemplateEditor({
   wabaId,
   disabled,
   save,
+  upload,
 }: {
   initial?: Template;
   wabaId: string;
   disabled: boolean;
+  // Runs Meta's Resumable Upload API steps and returns the file handle.
+  upload: (file: File) => Promise<string>;
   save: (value: {
     name: string;
     language: string;
@@ -33,6 +38,21 @@ export function TemplateEditor({
   );
   const value = draft ?? fields(initial);
   const named = value.parameterFormat === "NAMED";
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  async function uploadHeader(file: File) {
+    setUploading(true);
+    setUploadError(null);
+    try {
+      change("headerHandle", await upload(file));
+    } catch (error) {
+      setUploadError(
+        error instanceof Error ? error.message : "The upload failed.",
+      );
+    } finally {
+      setUploading(false);
+    }
+  }
   function change<K extends keyof Fields>(key: K, text: Fields[K]) {
     setDraft({ ...value, [key]: text });
   }
@@ -100,27 +120,92 @@ export function TemplateEditor({
           </select>
         </label>
         <label>
-          Optional text header
-          <input
-            value={value.header}
-            maxLength={60}
+          Header type
+          <select
+            value={value.headerFormat}
             disabled={disabled}
-            onChange={(event) => change("header", event.target.value)}
-          />
+            onChange={(event) =>
+              change("headerFormat", event.target.value as HeaderFormat)
+            }
+          >
+            <option value="TEXT">Text (optional)</option>
+            <option value="IMAGE">Image</option>
+            <option value="VIDEO">Video</option>
+            <option value="DOCUMENT">Document</option>
+            <option value="LOCATION">Location</option>
+          </select>
         </label>
-        <label>
-          {named ? (
-            "Header variable example"
-          ) : (
-            <>Header example for {"{{1}}"}</>
-          )}
-          <input
-            value={value.headerExample}
-            maxLength={256}
-            disabled={disabled}
-            onChange={(event) => change("headerExample", event.target.value)}
-          />
-        </label>
+        {value.headerFormat === "TEXT" && (
+          <>
+            <label>
+              Optional text header
+              <input
+                value={value.header}
+                maxLength={60}
+                disabled={disabled}
+                onChange={(event) => change("header", event.target.value)}
+              />
+            </label>
+            <label>
+              {named ? (
+                "Header variable example"
+              ) : (
+                <>Header example for {"{{1}}"}</>
+              )}
+              <input
+                value={value.headerExample}
+                maxLength={256}
+                disabled={disabled}
+                onChange={(event) =>
+                  change("headerExample", event.target.value)
+                }
+              />
+            </label>
+          </>
+        )}
+        {["IMAGE", "VIDEO", "DOCUMENT"].includes(value.headerFormat) && (
+          <>
+            <label>
+              Header example file
+              <input
+                type="file"
+                accept={
+                  value.headerFormat === "IMAGE"
+                    ? "image/jpeg,image/png"
+                    : value.headerFormat === "VIDEO"
+                      ? "video/mp4"
+                      : "application/pdf"
+                }
+                disabled={disabled || uploading}
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  if (file) void uploadHeader(file);
+                }}
+              />
+            </label>
+            <label>
+              Header upload handle
+              <input
+                required
+                maxLength={512}
+                value={value.headerHandle}
+                disabled={disabled || uploading}
+                onChange={(event) => change("headerHandle", event.target.value)}
+              />
+            </label>
+            {uploading && <p className="muted">Uploading the example file…</p>}
+            {uploadError && (
+              <p className="notice error" role="alert">
+                {uploadError}
+              </p>
+            )}
+          </>
+        )}
+        {value.headerFormat === "LOCATION" && (
+          <p className="muted">
+            The location is supplied each time the template is sent.
+          </p>
+        )}
         <label>
           Optional footer
           <input

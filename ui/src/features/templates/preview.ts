@@ -52,7 +52,7 @@ export function exampleValues(
       component.example?.header_text ??
       named(
         component.example?.header_text_named_params ?? [],
-        templateVariables(component.text, format),
+        templateVariables(component.text ?? "", format),
       )
     );
   if (component?.type === "BODY")

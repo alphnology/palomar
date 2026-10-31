@@ -69,6 +69,36 @@ export function TemplatePanel({
       setPending(false);
     }
   }
+  // Meta's Resumable Upload API: open a session on the app, then send the bytes.
+  async function upload(file: File): Promise<string> {
+    const query = new URLSearchParams({
+      file_name: file.name,
+      file_length: String(file.size),
+      file_type: file.type,
+    });
+    const session = await readJson(
+      await fetch(`/v26.0/${state?.data.app_id}/uploads?${query}`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+    );
+    const id =
+      session && typeof session === "object" && "id" in session
+        ? String(session.id)
+        : "";
+    if (!id.startsWith("upload:"))
+      throw new Error("The emulator did not open an upload session.");
+    const done = await readJson(
+      await fetch(`/v26.0/${id}`, {
+        method: "POST",
+        headers: { Authorization: `OAuth ${token}`, file_offset: "0" },
+        body: file,
+      }),
+    );
+    if (done && typeof done === "object" && "h" in done && done.h)
+      return String(done.h);
+    throw new Error("The upload did not complete.");
+  }
   const disabled = !connected || pending || !state;
   const templates = Object.values(state?.data.templates ?? {}).filter(
     (template) =>
@@ -78,11 +108,12 @@ export function TemplatePanel({
     <section className="panel quick-send template-panel">
       <div className="panel-heading">
         <h2>Message templates</h2>
-        <span className="tag">TEXT TEMPLATE MANAGEMENT</span>
+        <span className="tag">TEMPLATE MANAGEMENT</span>
       </div>
       <p className="muted">
-        Create, review, and send approved text templates locally. Media,
-        buttons, and authentication templates are not yet supported.
+        Create, review, and send approved templates locally, with text, media,
+        or location headers and buttons. Authentication templates are not yet
+        supported.
       </p>
       <Field
         label="Template access token"
@@ -108,6 +139,7 @@ export function TemplatePanel({
         <TemplateEditor
           wabaId={state?.data.waba_id ?? ""}
           disabled={disabled}
+          upload={upload}
           save={(value) =>
             run(
               `/v26.0/${state?.data.waba_id}/message_templates`,
@@ -184,6 +216,7 @@ export function TemplatePanel({
                 waba={state?.data.waba_id ?? ""}
                 disabled={disabled}
                 run={run}
+                upload={upload}
               />
             ) : templates.length > 0 ? (
               <p className="empty">Choose a template from this view.</p>

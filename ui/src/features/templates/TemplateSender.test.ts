@@ -3,13 +3,15 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import {
   TemplateSender,
+  headerInputs,
   templateSendPayload,
   variableCount,
 } from "./TemplateSender";
+import { templateComponents } from "./form";
 import { Simulator } from "../../app";
 import { snapshot } from "../../test/fixtures";
 import { applyEvent, initialModel, parseEvent } from "../../protocol";
-import type { Message, Template } from "../../protocol";
+import type { Message, Template, TemplateComponent } from "../../protocol";
 
 const template: Template = {
   waba_id: "1000000000000101",
@@ -350,4 +352,108 @@ it("renders delivered template buttons, taps quick replies and refuses script li
     "Copy offer code WINTER25",
   ])
     expect(html).toContain(text);
+});
+
+const withHeader = (header: TemplateComponent): Template => ({
+  ...template,
+  components: [header, { type: "BODY", text: "Your order is ready." }],
+});
+
+it("sends media headers by uploaded ID or link and location headers by coordinates", () => {
+  const image = withHeader({
+    type: "HEADER",
+    format: "IMAGE",
+    example: { header_handle: ["4::h"] },
+  });
+  expect(headerInputs(image)).toEqual(["Header image media ID or https link"]);
+  const header = (values: string[], target: Template = image) =>
+    templateSendPayload(target, "15551230001", values, []).template
+      .components?.[0];
+  expect(header(["media.palomar.0000000000000004"])).toEqual({
+    type: "header",
+    parameters: [
+      { type: "image", image: { id: "media.palomar.0000000000000004" } },
+    ],
+  });
+  expect(header(["https://shop.test/a.png"])).toEqual({
+    type: "header",
+    parameters: [{ type: "image", image: { link: "https://shop.test/a.png" } }],
+  });
+  const location = withHeader({ type: "HEADER", format: "LOCATION" });
+  expect(headerInputs(location)).toHaveLength(4);
+  expect(header(["37.44", "-122.16", "Philz Coffee", ""], location)).toEqual({
+    type: "header",
+    parameters: [
+      {
+        type: "location",
+        location: {
+          latitude: "37.44",
+          longitude: "-122.16",
+          name: "Philz Coffee",
+        },
+      },
+    ],
+  });
+  expect(
+    templateComponents({
+      parameterFormat: "POSITIONAL",
+      headerFormat: "VIDEO",
+      headerHandle: "4::video",
+      header: "ignored",
+      headerExample: "",
+      body: "Hi",
+      bodyExamples: "",
+      footer: "",
+    })[0],
+  ).toEqual({
+    type: "HEADER",
+    format: "VIDEO",
+    example: { header_handle: ["4::video"] },
+  });
+});
+
+it("shows linked header media without loading it and location headers as places", () => {
+  const linked: Message = {
+    ...message,
+    template: {
+      ...message.template!,
+      header: null,
+      header_attachment: {
+        type: "link",
+        kind: "image",
+        link: "https://shop.test/a.png",
+      },
+    },
+  };
+  const placed: Message = {
+    ...message,
+    id: "wamid.template.2",
+    template: {
+      ...message.template!,
+      header: null,
+      header_attachment: {
+        type: "location",
+        location: { latitude: 37.44, longitude: -122.16, name: "Philz Coffee" },
+      },
+    },
+  };
+  for (const data of [linked, placed])
+    expect(
+      parseEvent(JSON.stringify({ id: 1, type: "message_changed", data })).type,
+    ).toBe("message_changed");
+  const html = renderToStaticMarkup(
+    createElement(Simulator, {
+      model: {
+        ...initialModel,
+        snapshot: {
+          ...snapshot,
+          data: { ...snapshot.data, messages: [linked, placed] },
+        },
+      },
+      connected: true,
+    }),
+  );
+  expect(html).toContain("Sent by link; the simulator does not load it.");
+  expect(html).not.toContain('src="https://shop.test/a.png"');
+  expect(html).toContain("Philz Coffee");
 });

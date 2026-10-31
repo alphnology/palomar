@@ -95,20 +95,42 @@ pub(crate) struct SentMedia {
     pub file_size: u64,
 }
 
+/// Resolve an uploaded media ID owned by `phone` whose type suits `kind`.
+pub(crate) fn uploaded(
+    db: &Db,
+    phone: &str,
+    kind: MediaKind,
+    id: &str,
+    filename: Option<&str>,
+) -> Result<SentMedia, EngineError> {
+    let stored = db
+        .media
+        .get(id)
+        .filter(|media| media.phone_number_id == phone)
+        .ok_or(EngineError::Invalid(
+            "Use an uploaded media ID owned by this business number.",
+        ))?;
+    if !kind.matches(&stored.mime_type) {
+        return Err(EngineError::Invalid(
+            "The uploaded MIME type does not match the message type.",
+        ));
+    }
+    let filename = filename.map_or_else(
+        || Ok(stored.filename.clone()),
+        |name| validate_filename(name).map(str::to_owned),
+    )?;
+    Ok(SentMedia {
+        id: stored.id.clone(),
+        kind,
+        filename,
+        mime_type: stored.mime_type.clone(),
+        sha256: stored.sha256.clone(),
+        file_size: stored.file_size,
+    })
+}
+
 impl MediaSend {
     pub fn resolve(self, db: &Db, phone: &str) -> Result<MessageContent, EngineError> {
-        let stored = db
-            .media
-            .get(&self.input.id)
-            .filter(|media| media.phone_number_id == phone)
-            .ok_or(EngineError::Invalid(
-                "Use an uploaded media ID owned by this business number.",
-            ))?;
-        if !self.kind.matches(&stored.mime_type) {
-            return Err(EngineError::Invalid(
-                "The uploaded MIME type does not match the message type.",
-            ));
-        }
         if self.input.caption.is_some()
             && matches!(self.kind, MediaKind::Audio | MediaKind::Sticker)
         {
@@ -131,20 +153,15 @@ impl MediaSend {
                 "Captions must fit 1024 characters without control characters other than newline/tab.",
             ));
         }
-        let filename = self.input.filename.map_or_else(
-            || Ok(stored.filename.clone()),
-            |name| validate_filename(&name).map(str::to_owned),
-        )?;
         Ok(MessageContent::Media {
             body,
-            media: SentMedia {
-                id: stored.id.clone(),
-                kind: self.kind,
-                filename,
-                mime_type: stored.mime_type.clone(),
-                sha256: stored.sha256.clone(),
-                file_size: stored.file_size,
-            },
+            media: uploaded(
+                db,
+                phone,
+                self.kind,
+                &self.input.id,
+                self.input.filename.as_deref(),
+            )?,
         })
     }
 }

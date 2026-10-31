@@ -76,3 +76,38 @@ export function TemplateButtons({
     </div>
   );
 }
+
+// A linked header is never fetched: the simulator names it and offers the link.
+// Location headers show their place, like a location message.
+export function HeaderLink({ message }: { message: Message }) {
+  const header = message.template?.header_attachment;
+  if (header?.type === "location") {
+    const { latitude, longitude, name, address } = header.location;
+    return (
+      <div className="template-header-attachment">
+        <strong>{name ?? "Location"}</strong>
+        {address && <small>{address}</small>}
+        <small>
+          {latitude}, {longitude}
+        </small>
+      </div>
+    );
+  }
+  if (header?.type !== "link") return null;
+  const href = webLink(header.link);
+  return (
+    <div className="template-header-attachment">
+      <strong>
+        {header.kind} header{header.filename ? ` · ${header.filename}` : ""}
+      </strong>
+      <small>Sent by link; the simulator does not load it.</small>
+      {href ? (
+        <a href={href} target="_blank" rel="noreferrer noopener">
+          {header.link}
+        </a>
+      ) : (
+        <small>{header.link}</small>
+      )}
+    </div>
+  );
+}

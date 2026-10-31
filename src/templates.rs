@@ -42,6 +42,7 @@ impl AppState {
                     "Template limit reached; delete templates or reset state.",
                 ));
             }
+            template_components::check_upload(db, &draft.components)?;
             if db.templates.values().any(|item| {
                 item.waba_id == waba && item.name == draft.name && item.language == draft.language
             }) {
@@ -73,20 +74,23 @@ impl AppState {
         let permit = self.review_permit()?;
         let (template, epoch) = self.mutate(|db, events| {
             self.template_running()?;
-            let template = db
+            let current = db
                 .templates
-                .get_mut(id)
+                .get(id)
                 .ok_or(EngineError::Invalid("Unknown template."))?;
-            let revision = template
+            let revision = current
                 .revision
                 .checked_add(1)
                 .ok_or(EngineError::Capacity("Template revision limit reached."))?;
             // A format change revalidates the retained components against it.
-            let format = patch.parameter_format.unwrap_or(template.parameter_format);
-            template_components::validate(
-                format,
-                patch.components.as_deref().unwrap_or(&template.components),
-            )?;
+            let format = patch.parameter_format.unwrap_or(current.parameter_format);
+            let components = patch.components.as_deref().unwrap_or(&current.components);
+            template_components::validate(format, components)?;
+            template_components::check_upload(db, components)?;
+            let template = db
+                .templates
+                .get_mut(id)
+                .ok_or(EngineError::Invalid("Unknown template."))?;
             if let Some(category) = patch.category {
                 template.category = category;
             }

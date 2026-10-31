@@ -585,6 +585,75 @@ async fn quick_reply_taps_answer_delivered_templates_with_metas_button_webhook()
 }
 
 #[tokio::test(start_paused = true)]
+async fn currency_and_date_time_parameters_render_their_fallback_values() {
+    let (app, _) = application(&[]);
+    let id = create(
+        &app,
+        "payment_due",
+        "en_US",
+        json!([
+            {"type":"HEADER","format":"TEXT","text":"Due {{1}}","example":{"header_text":["June 1"]}},
+            {"type":"BODY","text":"Pay {{1}} by {{2}}.","example":{"body_text":[["$10.00","June 1"]]}}
+        ]),
+    )
+    .await;
+    review(&app, &id, "APPROVED").await;
+    let currency = json!({"type":"currency","currency":{"fallback_value":"$100.99","code":"USD","amount_1000":100_990}});
+    let date = json!({"type":"date_time","date_time":{"fallback_value":"February 25, 1977"}});
+    for (bad, code) in [
+        (
+            json!({"type":"currency","currency":{"fallback_value":"$1","code":"usd","amount_1000":1000}}),
+            132_012,
+        ),
+        (
+            json!({"type":"currency","currency":{"fallback_value":"$1","code":"USD"}}),
+            132_012,
+        ),
+        (
+            json!({"type":"currency","currency":{"fallback_value":"$1","code":"USD","amount_1000":1.5}}),
+            132_012,
+        ),
+        (
+            json!({"type":"date_time","date_time":{"fallback_value":""}}),
+            132_012,
+        ),
+        (
+            json!({"type":"date_time","date_time":{"fallback_value":"Today","calendar":"GREGORIAN"}}),
+            132_012,
+        ),
+    ] {
+        let components = json!([
+            {"type":"header","parameters":[date]},
+            {"type":"body","parameters":[bad, date]}
+        ]);
+        let result = call(
+            &app,
+            Method::POST,
+            PHONE,
+            Some(send("payment_due", "en_US", components)),
+        )
+        .await;
+        assert_eq!(result.0, StatusCode::BAD_REQUEST, "{bad}: {}", result.1);
+        assert_eq!(result.1["error"]["code"], code, "{bad}");
+    }
+    let components = json!([
+        {"type":"header","parameters":[date]},
+        {"type":"body","parameters":[currency, date]}
+    ]);
+    let (status, accepted) = call(
+        &app,
+        Method::POST,
+        PHONE,
+        Some(send("payment_due", "en_US", components)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{accepted}");
+    let stored = &messages(&app).await[0];
+    assert_eq!(stored["body"], "Pay $100.99 by February 25, 1977.");
+    assert_eq!(stored["template"]["header"], "Due February 25, 1977");
+}
+
+#[tokio::test(start_paused = true)]
 async fn accepted_messages_survive_template_edits_deletion_and_offline_queueing() {
     let (app, _) = application(&[]);
     let id = create(&app, "frozen", "en_US", plain()).await;

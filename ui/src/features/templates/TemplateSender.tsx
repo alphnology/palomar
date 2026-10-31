@@ -3,13 +3,71 @@ import { Button, Choices } from "../../components/ui/Primitives";
 import { templatePreview, templateVariables } from "./preview";
 import { useState } from "react";
 import type { FormEvent } from "react";
-import type { Snapshot, Template, TemplateButton } from "../../protocol";
+import type {
+  Snapshot,
+  Template,
+  TemplateButton,
+  TemplateComponent,
+} from "../../protocol";
 
 export function variableCount(
   text: string,
   format: Template["parameter_format"] = "POSITIONAL",
 ): number {
   return templateVariables(text, format).length;
+}
+function headerOf(template: Template) {
+  return template.components.find(
+    (component): component is Extract<TemplateComponent, { type: "HEADER" }> =>
+      component.type === "HEADER",
+  );
+}
+const LOCATION_FIELDS = [
+  "Header latitude",
+  "Header longitude",
+  "Header location name (optional)",
+  "Header address (optional)",
+];
+// What the header asks for when sending: its text variables, one uploaded media ID
+// or https link, or a location.
+export function headerInputs(template: Template): string[] {
+  const header = headerOf(template);
+  if (!header) return [];
+  if (header.format === "LOCATION") return LOCATION_FIELDS;
+  if (header.format !== "TEXT")
+    return [`Header ${header.format.toLowerCase()} media ID or https link`];
+  const format = template.parameter_format;
+  return templateVariables(header.text ?? "", format).map(
+    (name, index) => `Header variable ${format === "NAMED" ? name : index + 1}`,
+  );
+}
+function headerParameters(template: Template, values: string[]) {
+  const header = headerOf(template);
+  if (header?.format === "LOCATION") {
+    const [latitude, longitude, name, address] = values;
+    return [
+      {
+        type: "location",
+        location: {
+          latitude,
+          longitude,
+          ...(name ? { name } : {}),
+          ...(address ? { address } : {}),
+        },
+      },
+    ];
+  }
+  if (header && header.format !== "TEXT") {
+    const kind = header.format.toLowerCase();
+    const value = values[0] ?? "";
+    return [
+      {
+        type: kind,
+        [kind]: /^https?:\/\//i.test(value) ? { link: value } : { id: value },
+      },
+    ];
+  }
+  return parameters(template, "HEADER", values);
 }
 // Named templates send each value with the parameter_name it fills.
 function parameters(
@@ -29,7 +87,7 @@ function componentText(template: Template, kind: "HEADER" | "BODY") {
   const component = template.components.find(
     (component) => component.type === kind,
   );
-  return component && "text" in component ? component.text : "";
+  return component && "text" in component ? (component.text ?? "") : "";
 }
 export function buttonLabel(button: TemplateButton): string {
   return button.type === "COPY_CODE" ? "Copy offer code" : button.text;
@@ -96,7 +154,7 @@ export function templateSendPayload(
 ) {
   const components = [
     ...(header.length
-      ? [{ type: "header", parameters: parameters(template, "HEADER", header) }]
+      ? [{ type: "header", parameters: headerParameters(template, header) }]
       : []),
     ...(body.length
       ? [{ type: "body", parameters: parameters(template, "BODY", body) }]
@@ -202,12 +260,9 @@ function SendForm({
     (component) => component.type === "FOOTER",
   );
   const format = template.parameter_format;
-  const headerNames = templateVariables(
-    componentText(template, "HEADER"),
-    format,
-  );
+  const headerLabels = headerInputs(template);
   const bodyNames = templateVariables(componentText(template, "BODY"), format);
-  const headerCount = headerNames.length;
+  const headerCount = headerLabels.length;
   const bodyCount = bodyNames.length;
   const phone = resolvePhone(state.data.phone_numbers, phoneId);
   const headerParams = Array.from(
@@ -259,11 +314,10 @@ function SendForm({
         />
         {headerParams.map((value, index) => (
           <label key={`h${index}`}>
-            Header variable{" "}
-            {format === "NAMED" ? headerNames[index] : index + 1}
+            {headerLabels[index]}
             <input
-              required
-              maxLength={1024}
+              required={!headerLabels[index]?.endsWith("(optional)")}
+              maxLength={2048}
               value={value}
               onChange={(event) =>
                 setHeaderValues((values) => {
@@ -329,9 +383,14 @@ function SendForm({
         })}
       </div>
       <div className="template-preview" aria-label="Template send preview">
-        {header && (
-          <strong>{templatePreview(header.text, headerParams, format)}</strong>
-        )}
+        {header?.type === "HEADER" &&
+          (header.format === "TEXT" ? (
+            <strong>
+              {templatePreview(header.text ?? "", headerParams, format)}
+            </strong>
+          ) : (
+            <strong>{header.format.toLowerCase()} header</strong>
+          ))}
         <p>{templatePreview(body?.text ?? "", bodyParams, format)}</p>
         {footer && <small>{footer.text}</small>}
         {buttons.length > 0 && (
@@ -349,7 +408,11 @@ function SendForm({
         variant="primary"
         disabled={
           unavailable ||
-          [...headerParams, ...bodyParams].some((value) => !value.trim()) ||
+          headerParams.some(
+            (value, index) =>
+              !value.trim() && !headerLabels[index]?.endsWith("(optional)"),
+          ) ||
+          bodyParams.some((value) => !value.trim()) ||
           buttons.some(
             (button, index) =>
               ["url", "coupon"].includes(buttonInput(button, format) ?? "") &&

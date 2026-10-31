@@ -9,10 +9,12 @@ use std::collections::BTreeSet;
 #[serde(tag = "type", rename_all = "SCREAMING_SNAKE_CASE", deny_unknown_fields)]
 /// Meta's examples spell component types in either case; storage is uppercase.
 pub enum Component {
+    /// Only `TEXT` headers have text; media headers carry an upload handle example.
     #[serde(alias = "header")]
     Header {
-        format: TextFormat,
-        text: String,
+        format: HeaderFormat,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         example: Option<HeaderExample>,
     },
@@ -53,11 +55,21 @@ impl Button {
         matches!(self, Self::QuickReply { .. })
     }
 }
-#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+/// Header formats Meta documents for utility and marketing templates. `GIF` is
+/// limited to the Marketing Messages API and is not accepted.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum TextFormat {
+pub enum HeaderFormat {
     #[serde(alias = "text")]
     Text,
+    #[serde(alias = "image")]
+    Image,
+    #[serde(alias = "video")]
+    Video,
+    #[serde(alias = "document")]
+    Document,
+    #[serde(alias = "location")]
+    Location,
 }
 /// Meta's template `parameter_format`; omitted means positional.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -75,6 +87,9 @@ pub struct HeaderExample {
     pub header_text: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub header_text_named_params: Option<Vec<NamedExample>>,
+    /// One Resumable Upload API handle, for media headers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub header_handle: Option<Vec<String>>,
 }
 /// Exactly one field is set, matching the template's parameter format.
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -112,7 +127,24 @@ pub fn validate(format: ParameterFormat, components: &[Component]) -> Result<(),
                 validate_buttons(format, buttons)?;
                 continue;
             }
-            Component::Header { text, .. } => ("HEADER", text, 60, 1),
+            Component::Header {
+                format,
+                text,
+                example,
+            } if *format != HeaderFormat::Text => {
+                if !seen.insert("HEADER") {
+                    return Err(invalid("Each template component type may occur only once."));
+                }
+                media_header(*format, text.as_deref(), example.as_ref())?;
+                continue;
+            }
+            Component::Header { text, .. } => (
+                "HEADER",
+                text.as_ref()
+                    .ok_or(invalid("A TEXT header requires text."))?,
+                60,
+                1,
+            ),
             Component::Body { text, .. } => ("BODY", text, 1024, 10),
             Component::Footer { text } => ("FOOTER", text, 60, 0),
         };
@@ -225,6 +257,51 @@ fn bounded(value: &str, max: usize) -> bool {
     !value.trim().is_empty() && value.chars().count() <= max && !value.chars().any(char::is_control)
 }
 
+/// Media headers take one upload handle and no text; location headers take neither.
+fn media_header(
+    format: HeaderFormat,
+    text: Option<&str>,
+    example: Option<&HeaderExample>,
+) -> Result<(), ValidationError> {
+    if text.is_some() {
+        return Err(invalid("Only TEXT headers have text."));
+    }
+    let handle = example.map(|example| {
+        (
+            example.header_handle.as_deref(),
+            example.header_text.is_none() && example.header_text_named_params.is_none(),
+        )
+    });
+    match (format, handle) {
+        (HeaderFormat::Location, None) => Ok(()),
+        (
+            HeaderFormat::Image | HeaderFormat::Video | HeaderFormat::Document,
+            Some((Some([handle]), true)),
+        ) if !handle.trim().is_empty() && handle.len() <= 512 => Ok(()),
+        (HeaderFormat::Location, Some(_)) => Err(invalid("LOCATION headers take no example.")),
+        _ => Err(invalid(
+            "IMAGE, VIDEO, and DOCUMENT headers require example.header_handle with one upload handle.",
+        )),
+    }
+}
+
+/// Upload handle a media header was created with, for checking against stored uploads.
+#[must_use]
+pub fn header_handle(components: &[Component]) -> Option<(HeaderFormat, &str)> {
+    components.iter().find_map(|component| match component {
+        Component::Header {
+            format,
+            example:
+                Some(HeaderExample {
+                    header_handle: Some(handles),
+                    ..
+                }),
+            ..
+        } => handles.first().map(|handle| (*format, handle.as_str())),
+        _ => None,
+    })
+}
+
 fn header_examples(
     format: ParameterFormat,
     variables: &[String],
@@ -242,10 +319,12 @@ fn header_examples(
         &example.header_text,
         &example.header_text_named_params,
     ) {
-        (ParameterFormat::Positional, Some(values), None) => {
+        (ParameterFormat::Positional, Some(values), None) if example.header_handle.is_none() => {
             positional_examples(values, variables.len())
         }
-        (ParameterFormat::Named, None, Some(values)) => named_examples(values, variables),
+        (ParameterFormat::Named, None, Some(values)) if example.header_handle.is_none() => {
+            named_examples(values, variables)
+        }
         _ => Err(invalid(
             "Header examples use header_text for POSITIONAL and header_text_named_params for NAMED templates.",
         )),

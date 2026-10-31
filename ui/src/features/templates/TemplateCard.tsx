@@ -13,11 +13,13 @@ export function TemplateCard({
   waba,
   disabled,
   run,
+  upload,
 }: {
   template: Template;
   waba: string;
   disabled: boolean;
   run: Run;
+  upload: (file: File) => Promise<string>;
 }) {
   const body = template.components.find(
     (component) => component.type === "BODY",
@@ -50,13 +52,15 @@ export function TemplateCard({
         role="group"
         aria-label={`${template.name} preview`}
       >
-        {header && (
+        {header?.type === "HEADER" && (
           <strong className="template-preview-header">
-            {templatePreview(
-              header.text,
-              exampleValues(header, template.parameter_format),
-              template.parameter_format,
-            )}
+            {header.format === "TEXT"
+              ? templatePreview(
+                  header.text ?? "",
+                  exampleValues(header, template.parameter_format),
+                  template.parameter_format,
+                )
+              : `${header.format.toLowerCase()} header`}
           </strong>
         )}
         <p>
@@ -86,6 +90,7 @@ export function TemplateCard({
           wabaId={waba}
           initial={template}
           disabled={disabled}
+          upload={upload}
           save={(value) =>
             run(`/v26.0/${template.id}`, "POST", {
               category: value.category,

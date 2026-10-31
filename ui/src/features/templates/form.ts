@@ -1,4 +1,5 @@
 import type {
+  HeaderFormat,
   ParameterFormat,
   Template,
   TemplateButton,
@@ -10,7 +11,10 @@ export interface Fields {
   language: string;
   category: "MARKETING" | "UTILITY";
   parameterFormat: ParameterFormat;
+  headerFormat: HeaderFormat;
   header: string;
+  // The Resumable Upload API handle a media header uses as its example.
+  headerHandle: string;
   headerExample: string;
   body: string;
   bodyExamples: string;
@@ -22,7 +26,9 @@ export const empty: Fields = {
   language: "en_US",
   category: "UTILITY",
   parameterFormat: "POSITIONAL",
+  headerFormat: "TEXT",
   header: "",
+  headerHandle: "",
   headerExample: "",
   body: "",
   bodyExamples: "",
@@ -43,7 +49,9 @@ export function fields(template?: Template): Fields {
     language: template.language,
     category: template.category,
     parameterFormat: format,
+    headerFormat: header?.format ?? "TEXT",
     header: header?.text ?? "",
+    headerHandle: header?.example?.header_handle?.[0] ?? "",
     headerExample: exampleValues(header, format)[0] ?? "",
     body: body?.text ?? "",
     bodyExamples: exampleValues(body, format).join("\n"),
@@ -73,12 +81,22 @@ export function templateComponents(
     | "bodyExamples"
     | "footer"
   > &
-    Partial<Pick<Fields, "buttons">>,
+    Partial<Pick<Fields, "buttons" | "headerFormat" | "headerHandle">>,
   original?: TemplateComponent[],
 ): TemplateComponent[] {
   const named = value.parameterFormat === "NAMED";
   const components: TemplateComponent[] = [];
-  if (value.header)
+  const headerFormat = value.headerFormat ?? "TEXT";
+  if (headerFormat === "LOCATION")
+    components.push({ type: "HEADER", format: "LOCATION" });
+  else if (headerFormat !== "TEXT") {
+    if (value.headerHandle)
+      components.push({
+        type: "HEADER",
+        format: headerFormat,
+        example: { header_handle: [value.headerHandle] },
+      });
+  } else if (value.header)
     components.push({
       type: "HEADER",
       format: "TEXT",

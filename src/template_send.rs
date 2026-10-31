@@ -4,8 +4,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     engine::EngineError,
+    media_send::{MediaKind, SentMedia},
     model::{Db, Direction, MessageContent, MessageStatus},
-    template_components::{self, Button, Component, ParameterFormat},
+    template_components::{self, Button, Component, HeaderFormat, ParameterFormat},
     templates::{Category, Status},
 };
 
@@ -76,7 +77,7 @@ struct Language {
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum SendComponent {
     Header {
-        parameters: Vec<TextParameter>,
+        parameters: Vec<HeaderParameter>,
     },
     Body {
         parameters: Vec<TextParameter>,
@@ -88,6 +89,42 @@ enum SendComponent {
         #[serde(default)]
         parameters: Vec<ButtonParameter>,
     },
+}
+/// A header value: the same values as body text, or uploaded or linked media, or a
+/// location. Both shapes carry a `type` tag, so trying each in turn is unambiguous.
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum HeaderParameter {
+    Text(TextParameter),
+    Media(HeaderMedia),
+}
+#[derive(Debug, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+enum HeaderMedia {
+    Image {
+        image: MediaReference,
+    },
+    Video {
+        video: MediaReference,
+    },
+    Document {
+        document: MediaReference,
+    },
+    Location {
+        location: crate::rich_messages::Location,
+    },
+}
+/// Exactly one of an uploaded media `id` or a public `link`. Pywa may add a
+/// `filename`; it names documents and is ignored for images and videos.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MediaReference {
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(default)]
+    link: Option<String>,
+    #[serde(default)]
+    filename: Option<String>,
 }
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -125,7 +162,7 @@ struct SentButton {
     index: usize,
     parameters: Vec<ButtonParameter>,
 }
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum TextParameter {
     Text {
@@ -134,6 +171,63 @@ enum TextParameter {
         #[serde(default)]
         parameter_name: Option<String>,
     },
+    Currency {
+        currency: Currency,
+        #[serde(default)]
+        parameter_name: Option<String>,
+    },
+    DateTime {
+        date_time: DateTime,
+        #[serde(default)]
+        parameter_name: Option<String>,
+    },
+}
+/// Meta's localizable amount; `amount_1000` is the amount times 1000.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Currency {
+    fallback_value: String,
+    code: String,
+    #[expect(
+        dead_code,
+        reason = "Validated by type; rendering uses fallback_value."
+    )]
+    amount_1000: i64,
+}
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DateTime {
+    fallback_value: String,
+}
+impl TextParameter {
+    /// The text to insert and the parameter's name. Palomar renders currency and
+    /// date-time values as their `fallback_value`, as a client that cannot localize does.
+    fn resolve(&self) -> Result<(&str, Option<&String>), EngineError> {
+        match self {
+            Self::Text {
+                text,
+                parameter_name,
+            } => Ok((text, parameter_name.as_ref())),
+            Self::Currency {
+                currency,
+                parameter_name,
+            } => {
+                if currency.code.len() != 3
+                    || !currency.code.bytes().all(|byte| byte.is_ascii_uppercase())
+                {
+                    return Err(SendError::ParameterFormat(
+                        "currency.code must be an ISO 4217 code such as USD.",
+                    )
+                    .into());
+                }
+                Ok((&currency.fallback_value, parameter_name.as_ref()))
+            }
+            Self::DateTime {
+                date_time,
+                parameter_name,
+            } => Ok((&date_time.fallback_value, parameter_name.as_ref())),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -143,10 +237,29 @@ pub(crate) struct RenderedTemplate {
     pub language: String,
     pub category: Category,
     pub header: Option<String>,
+    /// A media or location header; absent for text headers and older messages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub header_attachment: Option<HeaderAttachment>,
     pub footer: Option<String>,
     /// Absent for messages saved before template buttons existed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub buttons: Vec<RenderedButton>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub(crate) enum HeaderAttachment {
+    /// Uploaded media resolved at acceptance, like a media message.
+    Media { media: SentMedia },
+    /// A public link, kept as sent; Palomar never fetches it.
+    Link {
+        kind: MediaKind,
+        link: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        filename: Option<String>,
+    },
+    Location {
+        location: crate::rich_messages::Location,
+    },
 }
 /// A button as delivered; a quick reply keeps the payload its tap reports.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -196,16 +309,23 @@ impl TemplateSend {
         }
         let (header_params, body_params, sent_buttons) = split(self.components)?;
         let (mut header, mut body, mut footer, mut buttons) = (None, None, None, Vec::new());
+        let (mut has_header, mut header_attachment) = (false, None);
         for component in &template.components {
             match component {
-                Component::Header { text, .. } => {
-                    header = Some(render(
-                        text,
-                        template.parameter_format,
-                        header_params.as_deref().unwrap_or_default(),
-                        60,
-                        "Header parameter count must match its template variables.",
-                    )?);
+                Component::Header { format, text, .. } => {
+                    has_header = true;
+                    let parameters = header_params.as_deref().unwrap_or_default();
+                    if *format == HeaderFormat::Text {
+                        header = Some(render(
+                            text.as_deref().unwrap_or_default(),
+                            template.parameter_format,
+                            &text_parameters(parameters)?,
+                            60,
+                            "Header parameter count must match its template variables.",
+                        )?);
+                    } else {
+                        header_attachment = Some(attachment(*format, parameters, db, phone)?);
+                    }
                 }
                 Component::Body { text, .. } => {
                     body = Some(render(
@@ -225,7 +345,7 @@ impl TemplateSend {
         if buttons.is_empty() && !sent_buttons.is_empty() {
             return Err(SendError::ParameterFormat("This template has no buttons.").into());
         }
-        if header.is_none() && header_params.is_some() {
+        if !has_header && header_params.is_some() {
             return Err(
                 SendError::ParameterFormat("This template has no header component.").into(),
             );
@@ -239,6 +359,7 @@ impl TemplateSend {
                 language: template.language.clone(),
                 category: template.category,
                 header,
+                header_attachment,
                 footer,
                 buttons,
             },
@@ -246,15 +367,14 @@ impl TemplateSend {
     }
 }
 
-/// Check send-time button components against the template and render every button.
-/// Separate header/body text parameters from button components, rejecting repeats.
+/// Separate header and body parameters from button components, rejecting repeats.
 fn split(components: Vec<SendComponent>) -> Result<SplitComponents, EngineError> {
     let (mut header_params, mut body_params) = (None, None);
     let mut sent_buttons: Vec<SentButton> = Vec::new();
     for component in components {
-        let (slot, values) = match component {
-            SendComponent::Header { parameters } => (&mut header_params, parameters),
-            SendComponent::Body { parameters } => (&mut body_params, parameters),
+        let repeated = match component {
+            SendComponent::Header { parameters } => header_params.replace(parameters).is_some(),
+            SendComponent::Body { parameters } => body_params.replace(parameters).is_some(),
             SendComponent::Button {
                 sub_type,
                 index,
@@ -274,17 +394,16 @@ fn split(components: Vec<SendComponent>) -> Result<SplitComponents, EngineError>
                 continue;
             }
         };
-        if slot.is_some() {
+        if repeated {
             return Err(
                 SendError::ParameterFormat("Each send component may occur only once.").into(),
             );
         }
-        *slot = Some(values);
     }
     Ok((header_params, body_params, sent_buttons))
 }
 type SplitComponents = (
-    Option<Vec<TextParameter>>,
+    Option<Vec<HeaderParameter>>,
     Option<Vec<TextParameter>>,
     Vec<SentButton>,
 );
@@ -339,6 +458,7 @@ impl ButtonReply {
     }
 }
 
+/// Check send-time button components against the template and render every button.
 fn render_buttons(
     format: ParameterFormat,
     defined: &[Button],
@@ -440,6 +560,80 @@ fn render_buttons(
         .collect()
 }
 
+fn text_parameters(parameters: &[HeaderParameter]) -> Result<Vec<TextParameter>, EngineError> {
+    parameters
+        .iter()
+        .map(|parameter| match parameter {
+            HeaderParameter::Text(parameter) => Ok(parameter.clone()),
+            HeaderParameter::Media(_) => {
+                Err(SendError::ParameterFormat("A TEXT header takes text parameters.").into())
+            }
+        })
+        .collect()
+}
+
+/// A media or location header takes exactly one parameter of its own type.
+fn attachment(
+    format: HeaderFormat,
+    parameters: &[HeaderParameter],
+    db: &Db,
+    phone: &str,
+) -> Result<HeaderAttachment, EngineError> {
+    let [parameter] = parameters else {
+        return Err(SendError::ParameterCount(
+            "A media or location header requires exactly one parameter.",
+        )
+        .into());
+    };
+    let (kind, reference) = match (format, parameter) {
+        (HeaderFormat::Image, HeaderParameter::Media(HeaderMedia::Image { image })) => {
+            (MediaKind::Image, image)
+        }
+        (HeaderFormat::Video, HeaderParameter::Media(HeaderMedia::Video { video })) => {
+            (MediaKind::Video, video)
+        }
+        (HeaderFormat::Document, HeaderParameter::Media(HeaderMedia::Document { document })) => {
+            (MediaKind::Document, document)
+        }
+        (HeaderFormat::Location, HeaderParameter::Media(HeaderMedia::Location { location })) => {
+            return Ok(HeaderAttachment::Location {
+                location: location.clone(),
+            });
+        }
+        _ => {
+            return Err(SendError::ParameterFormat(
+                "The header parameter type must match the template's header format.",
+            )
+            .into());
+        }
+    };
+    let filename = reference
+        .filename
+        .as_deref()
+        .filter(|_| kind == MediaKind::Document);
+    match (&reference.id, &reference.link) {
+        (Some(id), None) => Ok(HeaderAttachment::Media {
+            media: crate::media_send::uploaded(db, phone, kind, id, filename)?,
+        }),
+        (None, Some(link)) => {
+            let web =
+                reqwest::Url::parse(link).is_ok_and(|url| matches!(url.scheme(), "http" | "https"));
+            if !web || link.len() > 2048 {
+                return Err(SendError::ParameterFormat(
+                    "A media link must be an http or https URL of at most 2048 characters.",
+                )
+                .into());
+            }
+            Ok(HeaderAttachment::Link {
+                kind,
+                link: link.clone(),
+                filename: filename.map(str::to_owned),
+            })
+        }
+        _ => Err(SendError::ParameterFormat("Supply exactly one of id or link.").into()),
+    }
+}
+
 fn parameter_text(value: &str) -> bool {
     !value.trim().is_empty()
         && value.chars().count() <= 1024
@@ -458,13 +652,10 @@ fn render(
         return Err(SendError::ParameterCount(count_error).into());
     }
     let mut values = Vec::with_capacity(parameters.len());
-    for TextParameter::Text {
-        text,
-        parameter_name,
-    } in parameters
-    {
+    for parameter in parameters {
+        let (text, parameter_name) = parameter.resolve()?;
         match (format, parameter_name) {
-            (ParameterFormat::Positional, None) => values.push(("", text.as_str())),
+            (ParameterFormat::Positional, None) => values.push(("", text)),
             (ParameterFormat::Named, Some(name)) => {
                 if values.iter().any(|(seen, _)| seen == name) {
                     return Err(SendError::ParameterFormat(
@@ -472,7 +663,7 @@ fn render(
                     )
                     .into());
                 }
-                values.push((name.as_str(), text.as_str()));
+                values.push((name.as_str(), text));
             }
             (ParameterFormat::Positional, Some(_)) => {
                 return Err(SendError::ParameterFormat(

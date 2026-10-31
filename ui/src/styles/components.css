@@ -430,3 +430,10 @@
   border-radius: 999px;
   font-size: 12px;
 }
+
+.template-header-attachment {
+  display: grid;
+  gap: 2px;
+  margin-bottom: 6px;
+  overflow-wrap: anywhere;
+}

@@ -24,6 +24,7 @@ export interface PhoneNumber {
 export type TemplateStatus =
   "PENDING" | "APPROVED" | "REJECTED" | "PAUSED" | "DISABLED";
 export type ParameterFormat = "POSITIONAL" | "NAMED";
+export type HeaderFormat = "TEXT" | "IMAGE" | "VIDEO" | "DOCUMENT" | "LOCATION";
 export interface NamedExample {
   param_name: string;
   example: string;
@@ -31,11 +32,13 @@ export interface NamedExample {
 export type TemplateComponent =
   | {
       type: "HEADER";
-      format: "TEXT";
-      text: string;
+      format: HeaderFormat;
+      // Only TEXT headers have text; media headers carry an upload handle.
+      text?: string;
       example?: {
         header_text?: string[];
         header_text_named_params?: NamedExample[];
+        header_handle?: string[];
       };
     }
   | {
@@ -122,9 +125,15 @@ export interface RenderedTemplate {
   language: string;
   category: "MARKETING" | "UTILITY";
   header: string | null;
+  header_attachment?: HeaderAttachment;
   footer: string | null;
   buttons?: RenderedButton[];
 }
+// A media header resolved from an upload, a link Palomar never fetches, or a map.
+export type HeaderAttachment =
+  | { type: "media"; media: SentMedia }
+  | { type: "link"; kind: MediaKind; link: string; filename?: string }
+  | { type: "location"; location: Location };
 export type RenderedButton =
   | { type: "quick_reply"; text: string; payload: string }
   | { type: "url"; text: string; url: string }

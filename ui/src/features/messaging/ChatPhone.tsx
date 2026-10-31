@@ -15,7 +15,7 @@ import {
   indexReactions,
 } from "./ConversationActions";
 import { InteractiveMessage } from "./InteractiveMessage";
-import { TemplateButtons } from "./TemplateButtons";
+import { HeaderLink, TemplateButtons } from "./TemplateButtons";
 import { StructuredComposer, StructuredDetails } from "./StructuredMessages";
 import { InboundMedia } from "../simulator/InboundMedia";
 import { Button } from "../../components/ui/Primitives";
@@ -329,6 +329,22 @@ export function ChatPhone({
                             {message.template.header}
                           </strong>
                         )}
+                        {message.template.header_attachment?.type ===
+                          "media" && (
+                          <MediaAttachment
+                            media={message.template.header_attachment.media}
+                            token={attachmentToken}
+                            available={
+                              !!state.data.media[
+                                message.template.header_attachment.media.id
+                              ]
+                            }
+                            active={previewMessage === message.id}
+                            disabled={!connected}
+                            activate={() => onPreview(message.id)}
+                          />
+                        )}
+                        <HeaderLink message={message} />
                       </>
                     )}
                     {message.media && (

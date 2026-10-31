@@ -81,18 +81,25 @@ function templateComponent(value: unknown): value is TemplateComponent {
       value.buttons.length <= 10 &&
       value.buttons.every(templateButton)
     );
-  if (!record(value) || typeof value.text !== "string") return false;
-  if (value.type === "FOOTER") return true;
-  if (value.type === "HEADER")
+  if (record(value) && value.type === "HEADER")
     return (
-      value.format === "TEXT" &&
+      ["TEXT", "IMAGE", "VIDEO", "DOCUMENT", "LOCATION"].includes(
+        String(value.format),
+      ) &&
+      (value.format === "TEXT"
+        ? typeof value.text === "string"
+        : value.text === undefined) &&
       (value.example === undefined ||
         (record(value.example) &&
           (value.example.header_text === undefined ||
             strings(value.example.header_text)) &&
+          (value.example.header_handle === undefined ||
+            strings(value.example.header_handle)) &&
           (value.example.header_text_named_params === undefined ||
             namedExamples(value.example.header_text_named_params))))
     );
+  if (!record(value) || typeof value.text !== "string") return false;
+  if (value.type === "FOOTER") return true;
   return (
     value.type === "BODY" &&
     (value.example === undefined ||
@@ -185,10 +192,24 @@ function renderedTemplate(value: unknown): value is RenderedTemplate {
     ["MARKETING", "UTILITY"].includes(String(value.category)) &&
     (value.header === null || typeof value.header === "string") &&
     (value.footer === null || typeof value.footer === "string") &&
+    (value.header_attachment === undefined ||
+      headerAttachment(value.header_attachment)) &&
     (value.buttons === undefined ||
       (Array.isArray(value.buttons) &&
         value.buttons.length <= 10 &&
         value.buttons.every(renderedButton)))
+  );
+}
+function headerAttachment(value: unknown): boolean {
+  if (!record(value)) return false;
+  if (value.type === "media") return sentMedia(value.media);
+  if (value.type === "location")
+    return rich({ type: "location", data: value.location });
+  return (
+    value.type === "link" &&
+    ["image", "video", "document"].includes(String(value.kind)) &&
+    typeof value.link === "string" &&
+    (value.filename === undefined || typeof value.filename === "string")
   );
 }
 function renderedButton(value: unknown): boolean {
