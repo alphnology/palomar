@@ -163,17 +163,37 @@ fn category(value: &str) -> Result<Category, EngineError> {
     }
 }
 
+/// Message template fields Palomar does not model; as on Graph, requesting a valid
+/// field that has no value omits it. The list follows the fields pinned Pywa requests.
+const UNSET_FIELDS: [&str; 8] = [
+    "message_send_ttl_seconds",
+    "correct_category",
+    "previous_category",
+    "library_template_name",
+    "quality_score",
+    "cta_url_link_tracking_opted_out",
+    "sub_category",
+    "degrees_of_freedom_spec",
+];
+
 fn selected(template: &Template, fields: Option<&str>) -> Result<Value, EngineError> {
     let mut value = json!(template);
     if let Some(object) = value.as_object_mut() {
         object.remove("waba_id");
+        // Meta reports an unrejected template's reason as NONE rather than null.
+        if object.get("rejected_reason").is_some_and(Value::is_null) {
+            object.insert("rejected_reason".into(), json!("NONE"));
+        }
     }
     if let Some(fields) = fields {
         let fields = fields.split(',').map(str::trim).collect::<Vec<_>>();
         let object = value
             .as_object_mut()
             .ok_or(EngineError::Invalid("Template fields unavailable."))?;
-        if fields.iter().any(|field| !object.contains_key(*field)) {
+        if fields
+            .iter()
+            .any(|field| !object.contains_key(*field) && !UNSET_FIELDS.contains(field))
+        {
             return Err(EngineError::Invalid("Unknown template field requested."));
         }
         object.retain(|key, _| key == "id" || fields.contains(&key.as_str()));

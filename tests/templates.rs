@@ -83,7 +83,7 @@ async fn creates_reads_edits_and_deletes_specific_languages_or_all_translations(
     let es = create(&app, "hello_world", "es").await;
     assert_eq!(
         get(&app, &en).await,
-        json!({"id":en,"name":"hello_world","language":"en_US","category":"UTILITY","parameter_format":"POSITIONAL","status":"PENDING","components":[{"type":"BODY","text":"Hello world"}],"rejected_reason":null})
+        json!({"id":en,"name":"hello_world","language":"en_US","category":"UTILITY","parameter_format":"POSITIONAL","status":"PENDING","components":[{"type":"BODY","text":"Hello world"}],"rejected_reason":"NONE"})
     );
     assert_eq!(
         call(
@@ -400,6 +400,36 @@ async fn named_templates_follow_metas_fundamentals_example_and_keep_one_format()
     // Templates created without a format stay positional.
     let plain = create(&app, "plain", "en_US").await;
     assert_eq!(get(&app, &plain).await["parameter_format"], "POSITIONAL");
+}
+
+#[tokio::test]
+async fn template_reads_omit_metas_unmodelled_fields_and_reject_unknown_ones() {
+    let app = manual();
+    let id = create(&app, "pywa_fields", "en_US").await;
+    // The exact field list pinned Pywa requests for template details.
+    let fields = "id,name,language,category,status,components,parameter_format,message_send_ttl_seconds,correct_category,previous_category,rejected_reason,library_template_name,quality_score,cta_url_link_tracking_opted_out,sub_category,degrees_of_freedom_spec";
+    let (status, read) = call(
+        &app,
+        Method::GET,
+        &format!("/v26.0/{id}?fields={fields}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{read}");
+    assert_eq!(read["rejected_reason"], "NONE");
+    assert_eq!(read["parameter_format"], "POSITIONAL");
+    assert!(read.get("quality_score").is_none());
+    assert_eq!(
+        call(
+            &app,
+            Method::GET,
+            &format!("/v26.0/{id}?fields=name,not_a_field"),
+            None
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
 }
 
 #[tokio::test(start_paused = true)]

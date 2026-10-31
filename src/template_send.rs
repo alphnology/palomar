@@ -73,15 +73,16 @@ struct Language {
     #[serde(default)]
     policy: Option<String>,
 }
+/// Meta's examples use lowercase types; pinned Pywa sends `HEADER`, `BODY` and
+/// uppercase button sub-types, which Meta accepts as well.
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum SendComponent {
-    Header {
-        parameters: Vec<HeaderParameter>,
-    },
-    Body {
-        parameters: Vec<TextParameter>,
-    },
+    #[serde(alias = "HEADER")]
+    Header { parameters: Vec<HeaderParameter> },
+    #[serde(alias = "BODY")]
+    Body { parameters: Vec<TextParameter> },
+    #[serde(alias = "BUTTON")]
     Button {
         sub_type: ButtonSubType,
         #[serde(deserialize_with = "button_index")]
@@ -129,8 +130,11 @@ struct MediaReference {
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 enum ButtonSubType {
+    #[serde(alias = "QUICK_REPLY")]
     QuickReply,
+    #[serde(alias = "URL")]
     Url,
+    #[serde(alias = "COPY_CODE")]
     CopyCode,
 }
 #[derive(Debug, Deserialize)]

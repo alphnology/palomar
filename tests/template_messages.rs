@@ -445,11 +445,12 @@ fn url_button() -> Value {
 fn coupon_button() -> Value {
     json!({"type":"button","sub_type":"copy_code","index":4,"parameters":[{"type":"coupon_code","coupon_code":"WINTER25"}]})
 }
-/// Pywa's quick-reply shape: an integer index with a payload parameter.
+/// Pywa's quick-reply shape: an integer index with a payload parameter, and its
+/// uppercase component and sub-type spellings.
 async fn send_buttons(app: &Router) -> String {
-    let quick = json!({"type":"button","sub_type":"quick_reply","index":1,"parameters":[{"type":"payload","payload":"stop-promos"}]});
+    let quick = json!({"type":"button","sub_type":"QUICK_REPLY","index":1,"parameters":[{"type":"payload","payload":"stop-promos"}]});
     let components = json!([
-        component("body", &["25OFF"]),
+        component("BODY", &["25OFF"]),
         url_button(),
         coupon_button(),
         quick

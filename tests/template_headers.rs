@@ -189,6 +189,11 @@ async fn media_headers_send_uploaded_ids_or_unfetched_links_and_reject_mismatche
     )
     .await;
     let uploaded = media(&app, "image/png", PNG).await;
+    // Meta media IDs are numeric, which SDKs such as Pywa rely on to recognize them.
+    assert!(
+        uploaded.bytes().all(|byte| byte.is_ascii_digit()),
+        "{uploaded}"
+    );
     let document = media(&app, "application/pdf", PDF).await;
     for (header, code) in [
         (json!({"type":"video","video":{"id":uploaded}}), 132_012),

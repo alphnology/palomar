@@ -115,12 +115,14 @@ def exercise(palomar, stack, report):
         else:
             raise AssertionError(f"Expected SDK error {code}")
 
-    sdk = client(verify_token=VERIFY_TOKEN, app_secret=SECRET, validate_updates=True)
-    statuses, inbound = [], []
+    sdk = client(verify_token=VERIFY_TOKEN, app_secret=SECRET, validate_updates=True,
+                 app_id=int(APP))
+    statuses, inbound, taps = [], [], []
     sdk.add_handlers(
         handlers.MessageStatusHandler(lambda _, status: statuses.append(
             (status.id, status.status.value))),
-        handlers.MessageHandler(lambda _, message: inbound.append(message)))
+        handlers.MessageHandler(lambda _, message: inbound.append(message)),
+        handlers.CallbackButtonHandler(lambda _, button: taps.append(button)))
     paths = []
     endpoint = receiver(sdk, paths)
     stack.callback(endpoint.server_close)
@@ -199,6 +201,8 @@ def exercise(palomar, stack, report):
     check(bool(sdk.delete_media(media_id=uploaded.id)), "SDK media deletion failed")
     report["passed"].append("SDK multipart upload, metadata, signed download, image send/delete")
 
+    templates(palomar, sdk, image, statuses, taps, report)
+
     invalid = client(token="invalid-compatibility-token")
     expect_error(lambda: invalid.send_message(to=USER, text="Rejected"), 190, 401)
     credential = palomar.control("POST", "/_palomar/credentials", {
@@ -213,6 +217,98 @@ def exercise(palomar, stack, report):
     expect_error(lambda: sdk.send_message(to=USER, text="Policy failure"), 131047, 400)
     report["passed"].append("SDK policy error parsing")
     check(not errors.records, f"Pywa logged errors: {errors.records}")
+
+
+def templates(palomar, sdk, image, statuses, taps, report):
+    """Pywa builds, uploads, reads and sends templates with Palomar's M4b components."""
+    from pywa.types import templates as t
+
+    def approve(created):
+        palomar.control("POST", f"/_palomar/templates/{created.id}/review",
+                        {"status": "APPROVED"})
+
+    # Named variables, an image header whose example Pywa sends through Meta's resumable
+    # upload steps, and quick replies.
+    named = sdk.create_template(template=t.Template(
+        name="pywa_named_promotion", category=t.TemplateCategory.MARKETING,
+        language=t.TemplateLanguage.ENGLISH_US, parameter_format=t.ParamFormat.NAMED,
+        components=[
+            t.HeaderImage(example=image, mime_type="image/png"),
+            t.BodyText(text="Hi {{first_name}}, your code is {{code}}.",
+                       first_name="Ana", code="A1"),
+            t.FooterText(text="Palomar"),
+            t.Buttons(buttons=[t.QuickReplyButton(text="Stop promotions"),
+                               t.QuickReplyButton(text="Keep me posted")]),
+        ]))
+    details = sdk.get_template(template_id=named.id)
+    check(details.parameter_format == t.ParamFormat.NAMED, "Pywa read the wrong parameter format")
+    handle = palomar.control("GET", "/_palomar/state")["data"].get("uploads", {})
+    check(len(handle) == 1, "Pywa's header example did not use the resumable upload API")
+    approve(named)
+    media = sdk.upload_media(media=image, mime_type="image/png", filename="header.png")
+    sent = sdk.send_template(
+        to=USER, name="pywa_named_promotion", language=t.TemplateLanguage.ENGLISH_US,
+        params=[t.HeaderImage.params(image=media.id),
+                t.BodyText.params(first_name="Jessica", code="SKBUP2")])
+    until(lambda: statuses, lambda value: (sent.id, "delivered") in value)
+    stored = next(item for item in palomar.control("GET", "/_palomar/conversations")["data"]
+                  if item["id"] == sent.id)
+    check(stored["body"] == "Hi Jessica, your code is SKBUP2.", "Named values rendered wrongly")
+    check(stored["template"]["header_attachment"]["media"]["id"] == media.id,
+          "The uploaded header image was not attached")
+    # The simulated user taps the label-only quick reply; Pywa parses Meta's button webhook.
+    palomar.control("POST", f"/_palomar/sessions/{USER}/messages", {
+        "type": "button", "context": {"message_id": sent.id},
+        "button": {"payload": "Stop promotions", "text": "Stop promotions"}})
+    tap = until(lambda: taps, bool)[0]
+    check(tap.is_quick_reply and tap.data == "Stop promotions", "Pywa misread the quick reply")
+    check(tap.reply_to_message.message_id == sent.id, "The tap lost its template context")
+    report["passed"].append("SDK named template with uploaded image header, quick-reply tap "
+                            "parsed by Pywa")
+
+    # Positional variables, a location header, currency and date-time values, and every
+    # parameterised button: URL variable, copy code, and a quick reply with a payload.
+    positional = sdk.create_template(template=t.Template(
+        name="pywa_payment_due", category=t.TemplateCategory.UTILITY,
+        language=t.TemplateLanguage.ENGLISH_US,
+        components=[
+            t.HeaderLocation(),
+            t.BodyText("Pay {{1}} by {{2}}.", "$10.00", "June 1"),
+            t.Buttons(buttons=[
+                t.URLButton(text="Pay now", url="https://shop.test/pay/{{1}}",
+                            example="https://shop.test/pay/A1"),
+                t.CopyCodeButton(example="250FF"),
+                t.QuickReplyButton(text="Remind me later"),
+            ]),
+        ]))
+    approve(positional)
+    due = sdk.send_template(
+        to=USER, name="pywa_payment_due", language=t.TemplateLanguage.ENGLISH_US,
+        params=[t.HeaderLocation.params(lat=37.44, lon=-122.16, name="Philz Coffee",
+                                        address="101 Forest Ave"),
+                t.BodyText.params(t.Currency(fallback_value="$100.99", code="USD",
+                                             amount_1000=100990),
+                                  t.DateTime(fallback_value="February 25, 1977")),
+                t.URLButton.params(url_variable="Gon%C3%A7alves", index=0),
+                t.CopyCodeButton.params(coupon_code="WINTER25", index=1),
+                t.QuickReplyButton.params(callback_data="remind", index=2)])
+    until(lambda: statuses, lambda value: (due.id, "delivered") in value)
+    stored = next(item for item in palomar.control("GET", "/_palomar/conversations")["data"]
+                  if item["id"] == due.id)
+    check(stored["body"] == "Pay $100.99 by February 25, 1977.", "Currency or date-time misrendered")
+    check(stored["template"]["header_attachment"]["location"]["name"] == "Philz Coffee",
+          "The location header was not kept")
+    check(stored["template"]["buttons"] == [
+        {"type": "url", "text": "Pay now", "url": "https://shop.test/pay/Gon%C3%A7alves"},
+        {"type": "copy_code", "code": "WINTER25"},
+        {"type": "quick_reply", "text": "Remind me later", "payload": "remind"}],
+          f"Buttons rendered wrongly: {stored['template']['buttons']}")
+    palomar.control("POST", f"/_palomar/sessions/{USER}/messages", {
+        "type": "button", "context": {"message_id": due.id},
+        "button": {"payload": "remind", "text": "Remind me later"}})
+    until(lambda: taps, lambda value: any(tap.data == "remind" for tap in value))
+    report["passed"].append("SDK positional template with location header, currency, "
+                            "date-time, URL, copy-code and payload quick-reply buttons")
 
 
 def save_report(path, report):

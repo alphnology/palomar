@@ -407,6 +407,8 @@ impl Checkpoint {
             .chain(db.wabas.keys())
             .chain(db.catalogs.keys())
             .chain(db.templates.keys())
+            // Media IDs are numeric now; checkpoints may still hold `media.palomar.<hex>` ones.
+            .chain(db.media.keys())
             .filter_map(|id| id.parse::<u64>().ok())
             .filter_map(|id| id.checked_sub(2_000_000_000_000_000));
         let generated = db
@@ -414,7 +416,7 @@ impl Checkpoint {
             .iter()
             .map(|message| &message.id)
             .chain(db.webhooks.iter().map(|hook| &hook.id))
-            .chain(db.media.keys())
+            .chain(db.media.keys().filter(|id| id.contains('.')))
             .chain(db.qr_codes.keys())
             .chain(db.faults.iter().map(|fault| &fault.id))
             .filter_map(|id| {

@@ -439,7 +439,10 @@ and `status`. Forward cursor paging accepts `limit=1..100` (default 25) and `aft
 `paging.next` preserves filters and API version, uses the configured public origin,
 and excludes access tokens. Supply authorization again when following it. Ordering
 uses increasing IDs; paging is a live view, not a snapshot. `before` is not implemented.
-Node and collection reads accept `fields`, always retaining `id`.
+Node and collection reads accept `fields`, always retaining `id`. Meta template fields
+Palomar does not model (`message_send_ttl_seconds`, `quality_score`, `sub_category`, and
+the others pinned Pywa requests) are omitted rather than rejected; unknown names still
+fail. Graph reads report an unrejected template's `rejected_reason` as `NONE`.
 
 POST `/{template-id}` accepts `category`, `parameter_format`, and/or a complete
 replacement `components` array. Name and language are immutable. Edits retain the ID and return to `PENDING`.
@@ -518,6 +521,9 @@ are limited to 60 characters and bodies to 1,024; footers retain their saved tex
 These are explicit emulator bounds, not a full implementation of Meta's varying
 component limits. Substitution is nonrecursive: parameter text such as `{{2}}`,
 `$&`, or HTML remains literal. JSON and URL-encoded template objects work.
+
+Component types and button `sub_type`s may also be uppercase (`HEADER`, `BODY`,
+`QUICK_REPLY`, `URL`, `COPY_CODE`), as pinned Pywa sends them.
 
 Media and location headers require one header parameter of their own type:
 `{"type":"image","image":{"id":…}}` with an uploaded media ID owned by the sending
@@ -670,6 +676,8 @@ curl -X DELETE -H 'Authorization: Bearer EMULATOR_TOKEN' \
 
 Upload requires `messaging_product=whatsapp` and exactly one `file` with a filename.
 Specify its Content-Type or a `type` field; concrete declarations must agree.
+Media IDs are numeric strings, as Meta's are; checkpoints from older versions keep their
+`media.palomar.*` IDs.
 Metadata returns `id`, `messaging_product`, `url`, `mime_type`, hexadecimal `sha256`,
 and numeric `file_size`. GET supports `fields`; GET/DELETE optionally check
 `phone_number_id` ownership. Download URLs expire after five minutes and still

@@ -392,7 +392,8 @@ impl AppState {
                 return Err(MediaError::Capacity);
             }
             let media = Media {
-                id: self.resource_id("media.palomar"),
+                // Meta media IDs are numeric; SDKs such as Pywa recognize them only so.
+                id: self.numeric_id().map_err(|_| MediaError::Capacity)?,
                 phone_number_id: phone.into(),
                 filename: prepared.upload.filename,
                 mime_type: prepared.mime_type,
