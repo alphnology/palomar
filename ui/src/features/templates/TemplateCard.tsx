@@ -19,7 +19,7 @@ export function TemplateCard({
   waba: string;
   disabled: boolean;
   run: Run;
-  upload: (file: File) => Promise<string>;
+  upload: (file: File, signal: AbortSignal) => Promise<string>;
 }) {
   const body = template.components.find(
     (component) => component.type === "BODY",

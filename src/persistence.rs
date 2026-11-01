@@ -659,6 +659,7 @@ impl AppState {
         self.mutate(|db, events| {
             self.inner.engine.reset(&self.inner.shutdown);
             self.inner.media.restore(blobs);
+            self.inner.uploads.clear();
             self.inner.resource_sequence.store(
                 checkpoint
                     .next_id

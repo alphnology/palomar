@@ -15,10 +15,14 @@ const START: &str = "/v26.0/1000000000000001/uploads";
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n0123456789";
 
 fn application() -> Router {
+    application_with_state().0
+}
+fn application_with_state() -> (Router, AppState) {
     let matches = Config::command()
         .mut_args(|arg| arg.env(None::<&str>))
         .get_matches_from(["palomar"]);
-    router(AppState::new(Config::from_arg_matches(&matches).unwrap()))
+    let state = AppState::new(Config::from_arg_matches(&matches).unwrap());
+    (router(state.clone()), state)
 }
 async fn send(app: &Router, request: Request<Body>) -> (StatusCode, Value) {
     let response = app.clone().oneshot(request).await.unwrap();
@@ -176,4 +180,153 @@ async fn uploads_require_metas_file_types_matching_bytes_auth_and_offsets() {
         .to_owned();
     let (status, done) = upload(&app, &alias, Some("OAuth EMULATOR_TOKEN"), "0", jpeg).await;
     assert_eq!(status, StatusCode::OK, "{done}");
+}
+
+async fn stalled_upload(
+    app: &Router,
+    session: &str,
+) -> tokio::task::JoinHandle<(StatusCode, Value)> {
+    let (started, observed) = tokio::sync::oneshot::channel();
+    let body = Body::new(Body::empty().with_trailers(async move {
+        started.send(()).unwrap();
+        std::future::pending().await
+    }));
+    let request = Request::builder()
+        .header("host", "localhost:4590")
+        .method(Method::POST)
+        .uri(format!("/v26.0/{session}"))
+        .header("authorization", "OAuth EMULATOR_TOKEN")
+        .header("file_offset", "0")
+        .body(body)
+        .unwrap();
+    let other = app.clone();
+    let pending = tokio::spawn(async move { send(&other, request).await });
+    observed.await.unwrap();
+    pending
+}
+
+#[tokio::test(start_paused = true)]
+async fn resumable_uploads_bound_body_readers_and_reset_releases_them() {
+    let app = application();
+    let mut pending = Vec::new();
+    for _ in 0..2 {
+        let session = start(&app, &png_query()).await.1["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        pending.push(stalled_upload(&app, &session).await);
+    }
+    let session = start(&app, &png_query()).await.1["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        upload(&app, &session, Some("OAuth EMULATOR_TOKEN"), "0", PNG)
+            .await
+            .0,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    send(
+        &app,
+        Request::builder()
+            .header("host", "localhost:4590")
+            .method(Method::POST)
+            .uri("/_palomar/reset")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    for task in pending {
+        let result = tokio::time::timeout(std::time::Duration::from_secs(1), task)
+            .await
+            .expect("reset must cancel stalled body readers")
+            .unwrap();
+        assert_eq!(result.0, StatusCode::CONFLICT);
+    }
+    let session = start(&app, &png_query()).await.1["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        upload(&app, &session, Some("OAuth EMULATOR_TOKEN"), "0", PNG)
+            .await
+            .0,
+        StatusCode::OK
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn shutdown_cancels_resumable_body_readers_and_rejects_new_sessions() {
+    let (app, state) = application_with_state();
+    let session = start(&app, &png_query()).await.1["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let pending = stalled_upload(&app, &session).await;
+    state.shutdown();
+    let result = tokio::time::timeout(std::time::Duration::from_secs(1), pending)
+        .await
+        .expect("shutdown must cancel stalled body readers")
+        .unwrap();
+    assert_eq!(result.0, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        start(&app, &png_query()).await.0,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    state.wait_for_shutdown().await;
+}
+
+#[tokio::test]
+async fn restoring_a_checkpoint_discards_open_upload_sessions() {
+    let (app, state) = application_with_state();
+    let path = std::env::temp_dir().join(format!(
+        "palomar-upload-restore-{}.json",
+        std::process::id()
+    ));
+    state.save_checkpoint(&path).unwrap();
+    let session = start(&app, &png_query()).await.1["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    upload(&app, &session, Some("OAuth EMULATOR_TOKEN"), "0", &PNG[..8]).await;
+    state.restore_checkpoint(&path).unwrap();
+    assert_eq!(offset(&app, &session).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        upload(&app, &session, Some("OAuth EMULATOR_TOKEN"), "8", &PNG[8..])
+            .await
+            .0,
+        StatusCode::BAD_REQUEST
+    );
+    std::fs::remove_file(&path).unwrap();
+    std::fs::remove_dir(path.with_extension("json.media")).unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stalled_body_is_interrupted_and_resumes_after_the_bytes_that_arrived() {
+    let app = application();
+    let session = start(&app, &png_query()).await.1["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let first = futures_util::stream::once(async {
+        Ok::<_, std::io::Error>(axum::body::Bytes::from_static(&PNG[..8]))
+    });
+    let request = Request::builder()
+        .header("host", "localhost:4590")
+        .method(Method::POST)
+        .uri(format!("/v26.0/{session}"))
+        .header("authorization", "OAuth EMULATOR_TOKEN")
+        .header("file_offset", "0")
+        .body(Body::from_stream(futures_util::StreamExt::chain(
+            first,
+            futures_util::stream::pending(),
+        )))
+        .unwrap();
+    // The idle bound ends the read well before the 30-second request deadline.
+    let (status, body) = send(&app, request).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(offset(&app, &session).await.1["file_offset"], 8);
+    let (status, done) = upload(&app, &session, Some("OAuth EMULATOR_TOKEN"), "8", &PNG[8..]).await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert!(done["h"].as_str().unwrap().starts_with("4::"), "{done}");
 }

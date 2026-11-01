@@ -70,7 +70,7 @@ export function TemplatePanel({
     }
   }
   // Meta's Resumable Upload API: open a session on the app, then send the bytes.
-  async function upload(file: File): Promise<string> {
+  async function upload(file: File, signal: AbortSignal): Promise<string> {
     const query = new URLSearchParams({
       file_name: file.name,
       file_length: String(file.size),
@@ -80,6 +80,7 @@ export function TemplatePanel({
       await fetch(`/v26.0/${state?.data.app_id}/uploads?${query}`, {
         method: "POST",
         headers: { Authorization: `Bearer ${token}` },
+        signal,
       }),
     );
     const id =
@@ -93,6 +94,7 @@ export function TemplatePanel({
         method: "POST",
         headers: { Authorization: `OAuth ${token}`, file_offset: "0" },
         body: file,
+        signal,
       }),
     );
     if (done && typeof done === "object" && "h" in done && done.h)

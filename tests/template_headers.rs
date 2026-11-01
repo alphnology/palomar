@@ -306,3 +306,33 @@ async fn document_headers_keep_pywas_filename_and_location_headers_take_metas_lo
         132_012
     );
 }
+
+#[tokio::test]
+async fn invalid_location_headers_are_rejected_without_accepting_a_message() {
+    let app = application();
+    approved(
+        &app,
+        "delivery_location",
+        json!({"type":"HEADER","format":"LOCATION"}),
+    )
+    .await;
+    for location in [
+        json!({"latitude":91,"longitude":0}),
+        json!({"latitude":0,"longitude":-181}),
+        json!({"latitude":"NaN","longitude":0}),
+        json!({"latitude":0,"longitude":"inf"}),
+        json!({"latitude":0,"longitude":0,"name":""}),
+        json!({"latitude":0,"longitude":0,"address":"x".repeat(1001)}),
+    ] {
+        let (status, body) = deliver(
+            &app,
+            "delivery_location",
+            json!({"type":"location","location":location}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{location}: {body}");
+        assert_eq!(body["error"]["code"], 132_012, "{body}");
+    }
+    let state = call(&app, Method::GET, "/_palomar/state", None).await.1;
+    assert_eq!(state["data"]["messages"], json!([]));
+}

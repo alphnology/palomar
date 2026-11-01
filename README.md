@@ -376,6 +376,13 @@ bytes already received is rejected. Completed bytes must match `file_type` and i
 media size limit; they are hashed and dropped, never stored or served. A failed
 completion closes the session.
 
+Resumable bodies share the two-upload concurrency limit with media uploads, and
+hashing runs as tracked blocking work. Reset, checkpoint restore, and shutdown
+cancel pending body reads; old requests cannot commit handles into the new state.
+A body that sends nothing for 5 seconds (an emulator bound) is interrupted and fails,
+releasing its upload slot; the bytes that arrived are kept, so `GET` reports the
+offset to resume from.
+
 At most 64 sessions stay open, and their declared lengths share the media storage
 budget. Up to 128 handles are kept with file name, type, size and SHA-256, appear in
 `/_palomar/state` under `uploads`, and survive checkpoints; open sessions and reset do
@@ -529,9 +536,13 @@ Media and location headers require one header parameter of their own type:
 `{"type":"image","image":{"id":…}}` with an uploaded media ID owned by the sending
 number, or `{"image":{"link":"https://…"}}` (likewise `video` and `document`), and
 `{"type":"location","location":{"latitude":…,"longitude":…,"name":…,"address":…}}`
-with numeric or string coordinates. Supply exactly one of `id` or `link`. Links must be
-`http` or `https` and at most 2,048 characters (an emulator bound); Palomar stores them
-as sent and never fetches them, so download failures are not simulated. An optional
+with numeric or string coordinates. Latitude must be −90 to 90 and longitude −180
+to 180; optional name/address values contain 1–1000 characters without control
+characters (an emulator bound shared with location messages; Meta documents no
+limit). Invalid locations fail with `132012` before accepting a message. Supply
+exactly one of `id` or `link`. Links must be `http` or `https` and at most 2,048
+characters (an emulator bound); Palomar stores them as sent and never fetches them,
+so download failures are not simulated. An optional
 `filename` (as Pywa sends it) names documents and is ignored for images and videos.
 A missing header parameter is `132000`; a parameter of the wrong type is `132012`.
 Messages keep the resolved media, link, or location as `template.header_attachment`.

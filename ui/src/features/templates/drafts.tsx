@@ -80,7 +80,11 @@ export function useTemplateDraft(waba: string, template: string) {
   );
   return [
     value,
-    (value: Fields | null) => store.set(key, value),
+    (value: Fields | null | ((current: Fields | null) => Fields | null)) =>
+      store.set(
+        key,
+        typeof value === "function" ? value(store.get(key)) : value,
+      ),
     () => store.clearIfCurrent(key, value),
   ] as const;
 }

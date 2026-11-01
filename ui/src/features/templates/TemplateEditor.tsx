@@ -1,6 +1,6 @@
 import { Button } from "../../components/ui/Primitives";
 import type { FormEvent } from "react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
   HeaderFormat,
   ParameterFormat,
@@ -23,7 +23,7 @@ export function TemplateEditor({
   wabaId: string;
   disabled: boolean;
   // Runs Meta's Resumable Upload API steps and returns the file handle.
-  upload: (file: File) => Promise<string>;
+  upload: (file: File, signal: AbortSignal) => Promise<string>;
   save: (value: {
     name: string;
     language: string;
@@ -40,17 +40,47 @@ export function TemplateEditor({
   const named = value.parameterFormat === "NAMED";
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const activeUpload = useRef<AbortController | null>(null);
+  // A completed upload merges into the template as it is then, not as it was.
+  const latestInitial = useRef(initial);
+  useEffect(() => {
+    latestInitial.current = initial;
+  }, [initial]);
+  useEffect(() => {
+    setUploading(false);
+    setUploadError(null);
+    return () => activeUpload.current?.abort();
+  }, [wabaId, initial?.id]);
   async function uploadHeader(file: File) {
+    activeUpload.current?.abort();
+    const controller = new AbortController();
+    activeUpload.current = controller;
+    const { headerFormat, headerHandle } = value;
     setUploading(true);
     setUploadError(null);
     try {
-      change("headerHandle", await upload(file));
+      const handle = await upload(file, controller.signal);
+      if (controller.signal.aborted) return;
+      // Merge into the current draft: editing can continue during an upload.
+      let applied = false;
+      setDraft((draft) => {
+        const latest = draft ?? fields(latestInitial.current);
+        applied =
+          latest.headerFormat === headerFormat &&
+          latest.headerHandle === headerHandle;
+        return applied ? { ...latest, headerHandle: handle } : draft;
+      });
+      if (!applied)
+        setUploadError(
+          "The header changed during the upload, so the file was not used. Upload it again.",
+        );
     } catch (error) {
+      if (controller.signal.aborted) return;
       setUploadError(
         error instanceof Error ? error.message : "The upload failed.",
       );
     } finally {
-      setUploading(false);
+      if (!controller.signal.aborted) setUploading(false);
     }
   }
   function change<K extends keyof Fields>(key: K, text: Fields[K]) {
@@ -193,13 +223,13 @@ export function TemplateEditor({
                 onChange={(event) => change("headerHandle", event.target.value)}
               />
             </label>
-            {uploading && <p className="muted">Uploading the example file…</p>}
-            {uploadError && (
-              <p className="notice error" role="alert">
-                {uploadError}
-              </p>
-            )}
           </>
+        )}
+        {uploading && <p className="muted">Uploading the example file…</p>}
+        {uploadError && (
+          <p className="notice error" role="alert">
+            {uploadError}
+          </p>
         )}
         {value.headerFormat === "LOCATION" && (
           <p className="muted">

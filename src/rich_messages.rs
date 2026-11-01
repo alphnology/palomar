@@ -20,6 +20,18 @@ pub(crate) struct Location {
     pub address: Option<String>,
 }
 
+impl Location {
+    pub(crate) fn is_valid(&self) -> bool {
+        self.latitude.is_finite()
+            && (-90.0..=90.0).contains(&self.latitude)
+            && self.longitude.is_finite()
+            && (-180.0..=180.0).contains(&self.longitude)
+            && [&self.name, &self.address]
+                .iter()
+                .all(|field| field.as_ref().is_none_or(|value| text(value, 1000)))
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub(crate) struct ContactName {
     pub formatted_name: String,
@@ -177,14 +189,7 @@ impl RichContent {
                         "Location requires numeric latitude/longitude and optional name/address.",
                     )
                 })?;
-                if !location.latitude.is_finite()
-                    || !(-90.0..=90.0).contains(&location.latitude)
-                    || !location.longitude.is_finite()
-                    || !(-180.0..=180.0).contains(&location.longitude)
-                    || [&location.name, &location.address]
-                        .iter()
-                        .any(|field| field.as_ref().is_some_and(|value| !text(value, 1000)))
-                {
+                if !location.is_valid() {
                     return Err(EngineError::Invalid(
                         "Use valid latitude/longitude and location labels of 1 to 1000 characters.",
                     ));

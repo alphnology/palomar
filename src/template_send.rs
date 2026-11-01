@@ -600,6 +600,12 @@ fn attachment(
             (MediaKind::Document, document)
         }
         (HeaderFormat::Location, HeaderParameter::Media(HeaderMedia::Location { location })) => {
+            if !location.is_valid() {
+                return Err(SendError::ParameterFormat(
+                    "Use valid latitude/longitude and location labels of 1 to 1000 characters.",
+                )
+                .into());
+            }
             return Ok(HeaderAttachment::Location {
                 location: location.clone(),
             });

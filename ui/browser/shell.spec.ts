@@ -271,14 +271,24 @@ test("portal sends approved templates with positional parameters", async ({
   expect(submitted).toBe(true);
 });
 
-test("portal uploads a media header example with Meta's resumable upload steps", async ({
+test("portal uploads a media header example without overwriting newer edits", async ({
   page,
 }) => {
   await useSnapshot(page, snapshot);
+  let completeUpload!: () => void;
+  const uploadReady = new Promise<void>((resolve) => {
+    completeUpload = resolve;
+  });
+  let enteredUpload!: () => void;
+  const uploadStarted = new Promise<void>((resolve) => {
+    enteredUpload = resolve;
+  });
   await page.route("**/v26.0/1000000000000001/uploads?*", async (route) => {
     const url = new URL(route.request().url());
     expect(url.searchParams.get("file_type")).toBe("image/png");
     expect(url.searchParams.get("file_length")).toBe("12");
+    enteredUpload();
+    await uploadReady;
     await route.fulfill({ status: 200, json: { id: "upload:session.1" } });
   });
   await page.route("**/v26.0/upload:session.1", async (route) => {
@@ -297,6 +307,9 @@ test("portal uploads a media header example with Meta's resumable upload steps",
         format: "IMAGE",
         example: { header_handle: ["4::handle.1"] },
       });
+      expect(route.request().postDataJSON().components[1].text).toBe(
+        "Newer body edit",
+      );
       created = true;
       await route.fulfill({
         status: 200,
@@ -310,7 +323,9 @@ test("portal uploads a media header example with Meta's resumable upload steps",
   );
   await page.goto("/portal/wabas/1000000000000101/templates");
   await page.getByLabel("Template name", { exact: true }).fill("order_image");
-  await page.getByLabel("Body", { exact: true }).fill("Your order is ready.");
+  await page
+    .getByRole("textbox", { name: "Body", exact: true })
+    .fill("Your order is ready.");
   await page
     .getByRole("combobox", { name: "Header type", exact: true })
     .selectOption("IMAGE");
@@ -320,13 +335,74 @@ test("portal uploads a media header example with Meta's resumable upload steps",
     buffer: Buffer.from("\x89PNG\r\n\x1a\nabcd", "latin1"),
   });
   await expect(
+    page.getByText("Uploading the example file…", { exact: true }),
+  ).toBeVisible();
+  await uploadStarted;
+  await page
+    .getByRole("textbox", { name: "Body", exact: true })
+    .fill("Newer body edit");
+  completeUpload();
+  await expect(
     page.getByLabel("Header upload handle", { exact: true }),
   ).toHaveValue("4::handle.1");
+  await expect(
+    page.getByRole("textbox", { name: "Body", exact: true }),
+  ).toHaveValue("Newer body edit");
   await page
     .getByRole("button", { name: "Create template", exact: true })
     .click();
   await expect.poll(() => created).toBe(true);
 });
+
+for (const headerFormat of ["VIDEO", "TEXT", "LOCATION"]) {
+  test(`a header upload discarded after switching to ${headerFormat} is reported`, async ({
+    page,
+  }) => {
+    await useSnapshot(page, snapshot);
+    let completeUpload!: () => void;
+    const uploadReady = new Promise<void>((resolve) => {
+      completeUpload = resolve;
+    });
+    await page.route("**/v26.0/1000000000000001/uploads?*", async (route) => {
+      await uploadReady;
+      await route.fulfill({ status: 200, json: { id: "upload:session.1" } });
+    });
+    await page.route("**/v26.0/upload:session.1", (route) =>
+      route.fulfill({ status: 200, json: { h: "4::handle.1" } }),
+    );
+    await page.goto("/portal/wabas/1000000000000101/templates");
+    const headerType = page.getByRole("combobox", {
+      name: "Header type",
+      exact: true,
+    });
+    await headerType.selectOption("IMAGE");
+    await page
+      .getByLabel("Header example file", { exact: true })
+      .setInputFiles({
+        name: "header.png",
+        mimeType: "image/png",
+        buffer: Buffer.from("\x89PNG\r\n\x1a\nabcd", "latin1"),
+      });
+    await expect(
+      page.getByText("Uploading the example file…", { exact: true }),
+    ).toBeVisible();
+    await headerType.selectOption(headerFormat);
+    await expect(
+      page.getByText("Uploading the example file…", { exact: true }),
+    ).toBeVisible();
+    completeUpload();
+    await expect(
+      page.getByText(
+        "The header changed during the upload, so the file was not used. Upload it again.",
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await headerType.selectOption("IMAGE");
+    await expect(
+      page.getByLabel("Header upload handle", { exact: true }),
+    ).toHaveValue("");
+  });
+}
 
 const uploaded: Media = {
   id: "media.palomar.1",
