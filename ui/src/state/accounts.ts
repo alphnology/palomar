@@ -58,6 +58,11 @@ export function accountSnapshot(
           ([, template]) => template.waba_id === id,
         ),
       ),
+      flows: Object.fromEntries(
+        Object.entries(data.flows ?? {}).filter(
+          ([, flow]) => flow.waba_id === id,
+        ),
+      ),
       media: Object.fromEntries(
         Object.entries(data.media).filter(([, media]) =>
           owns(media.phone_number_id),

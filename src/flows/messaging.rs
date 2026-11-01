@@ -1,0 +1,266 @@
+//! Flow sends freeze a bounded static definition; completion replays validated form steps.
+
+use super::{
+    Status,
+    r#static::{self, Definition, Step},
+};
+use crate::{
+    engine::EngineError,
+    model::{Db, Direction, MessageContent, MessageStatus},
+    params::Params,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Send {
+    r#type: String,
+    body: crate::interactive::Text,
+    #[serde(default)]
+    header: Option<Header>,
+    #[serde(default)]
+    footer: Option<crate::interactive::Text>,
+    action: SendAction,
+}
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Header {
+    r#type: String,
+    text: String,
+}
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SendAction {
+    name: String,
+    parameters: Parameters,
+}
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Parameters {
+    flow_message_version: String,
+    #[serde(default)]
+    mode: Mode,
+    #[serde(default)]
+    flow_id: Option<Value>,
+    #[serde(default)]
+    flow_name: Option<String>,
+    #[serde(default)]
+    flow_token: Option<String>,
+    flow_cta: String,
+    #[serde(default)]
+    flow_action: Option<String>,
+    #[serde(default)]
+    flow_action_payload: Option<Start>,
+}
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Mode {
+    #[default]
+    Published,
+    Draft,
+}
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Start {
+    screen: String,
+    #[serde(default)]
+    data: Map<String, Value>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Sent {
+    pub id: String,
+    pub name: String,
+    pub mode: Mode,
+    pub token: Option<String>,
+    pub cta: String,
+    pub header: Option<String>,
+    pub footer: Option<String>,
+    pub screen: String,
+    pub data: Map<String, Value>,
+    pub definition: Definition,
+}
+impl Send {
+    pub(crate) fn parse(params: &Params) -> Result<Self, EngineError> {
+        serde_json::from_value(Value::Object(
+            params
+                .object("interactive")?
+                .ok_or(EngineError::Missing("interactive is required."))?,
+        ))
+        .map_err(|_| {
+            EngineError::Invalid(
+                "Use an interactive Flow message with a text body and flow action parameters.",
+            )
+        })
+    }
+    pub(crate) fn render(self, db: &Db, phone: &str) -> Result<MessageContent, EngineError> {
+        let params = self.action.parameters;
+        if self.r#type != "flow"
+            || self.action.name != "flow"
+            || params.flow_message_version != "3"
+            || params
+                .flow_action
+                .as_deref()
+                .is_some_and(|s| s != "navigate")
+            || !r#static::bounded(&self.body.text, 1024)
+            || self
+                .header
+                .as_ref()
+                .is_some_and(|h| h.r#type != "text" || !r#static::bounded(&h.text, 60))
+            || self
+                .footer
+                .as_ref()
+                .is_some_and(|h| !r#static::bounded(&h.text, 60))
+        {
+            return Err(r#static::invalid());
+        }
+        let waba = db.phone_waba(phone)?;
+        let id = match &params.flow_id {
+            Some(Value::String(s)) => Some(s.clone()),
+            Some(Value::Number(n)) => Some(n.as_u64().ok_or_else(r#static::invalid)?.to_string()),
+            None => None,
+            _ => return Err(r#static::invalid()),
+        };
+        if id.is_some() == params.flow_name.is_some() {
+            return Err(EngineError::Invalid(
+                "Supply exactly one of flow_id or flow_name.",
+            ));
+        }
+        let mut candidates = db.flows.values().filter(|flow| {
+            flow.metadata.waba_id == waba
+                && id.as_ref().map_or_else(
+                    || params.flow_name.as_ref() == Some(&flow.metadata.name),
+                    |id| id == &flow.metadata.id,
+                )
+        });
+        let flow = candidates.next().ok_or(EngineError::Invalid(
+            "Use a Flow owned by this business number's WABA.",
+        ))?;
+        if candidates.next().is_some() {
+            return Err(EngineError::Invalid("Flow name is ambiguous; use its ID."));
+        }
+        if !matches!(
+            (params.mode, flow.metadata.status),
+            (Mode::Published, Status::Published) | (Mode::Draft, Status::Draft)
+        ) || flow.metadata.endpoint_uri.is_some()
+            || !flow.validation_errors.is_empty()
+        {
+            return Err(EngineError::Invalid(
+                "Send a valid static Flow in its matching published/draft mode.",
+            ));
+        }
+        let definition = Definition::parse(flow.asset.as_deref().ok_or_else(r#static::invalid)?)?;
+        let (screen, data) = params.flow_action_payload.map_or_else(
+            || (definition.screens[0].id.clone(), Map::new()),
+            |s| (s.screen, s.data),
+        );
+        let sent = Sent {
+            id: flow.metadata.id.clone(),
+            name: flow.metadata.name.clone(),
+            mode: params.mode,
+            token: params.flow_token,
+            cta: params.flow_cta,
+            header: self.header.map(|h| h.text),
+            footer: self.footer.map(|h| h.text),
+            screen,
+            data,
+            definition,
+        };
+        sent.validate()?;
+        Ok(MessageContent::Flow {
+            body: self.body.text,
+            flow: Box::new(sent),
+        })
+    }
+}
+impl Sent {
+    pub(crate) fn validate(&self) -> Result<(), EngineError> {
+        self.definition.validate()?;
+        if !r#static::bounded(&self.cta, 20)
+            || self
+                .token
+                .as_ref()
+                .is_some_and(|s| s.len() > 256 || s.chars().any(char::is_control))
+            || self
+                .header
+                .as_ref()
+                .is_some_and(|s| !r#static::bounded(s, 60))
+            || self
+                .footer
+                .as_ref()
+                .is_some_and(|s| !r#static::bounded(s, 60))
+        {
+            return Err(r#static::invalid());
+        }
+        r#static::check_data(&Value::Object(self.data.clone()))?;
+        let screen = self.definition.screen(&self.screen)?;
+        r#static::prepare(screen, &self.data)?;
+        Ok(())
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Completion {
+    pub steps: Vec<Step>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Reply {
+    pub name: String,
+    pub body: String,
+    pub response_json: String,
+}
+impl Completion {
+    pub(crate) fn parse(params: &Params) -> Result<Self, EngineError> {
+        serde_json::from_value(Value::Object(
+            params
+                .object("flow_completion")?
+                .ok_or(EngineError::Missing("flow_completion is required."))?,
+        ))
+        .map_err(|_| r#static::invalid())
+    }
+    pub(crate) fn render(
+        self,
+        db: &Db,
+        phone: &str,
+        user: &str,
+        target: Option<&str>,
+    ) -> Result<MessageContent, EngineError> {
+        let flow = target
+            .and_then(|id| {
+                db.messages.iter().find(|message| {
+                    message.id == id
+                        && message.phone_number_id == phone
+                        && message.wa_id == user
+                        && message.direction == Direction::Outbound
+                        && matches!(message.status, MessageStatus::Delivered | MessageStatus::Read)
+                })
+            })
+            .and_then(|message| {
+                if let MessageContent::Flow { flow, .. } = &message.content {
+                    Some(flow)
+                } else {
+                    None
+                }
+            })
+            .ok_or(EngineError::Invalid(
+                "Flow completion must reference a retained, delivered Flow message in this conversation.",
+            ))?;
+        let mut response =
+            r#static::complete(&flow.definition, &flow.screen, &flow.data, &self.steps)?;
+        if let Some(token) = &flow.token {
+            response.insert("flow_token".into(), Value::String(token.clone()));
+        }
+        let response_json = serde_json::to_string(&response).map_err(|_| r#static::invalid())?;
+        r#static::check_data(&Value::Object(response))?;
+        Ok(crate::rich_messages::RichContent::NfmReply(Reply {
+            name: "flow".into(),
+            body: "Sent".into(),
+            response_json,
+        })
+        .into_message())
+    }
+}

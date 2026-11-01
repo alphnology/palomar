@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { resolve, sep } from "node:path";
+import { sample as flowSample } from "../src/features/flows/sample.ts";
 import { snapshot } from "../src/test/fixtures.ts";
 import type {
   Snapshot,
@@ -2409,3 +2410,223 @@ for (const clipboard of ["missing", "denied", "success"]) {
     await expect(details).toHaveCount(0);
   });
 }
+
+test("Flow portal preview preserves account drafts across navigation", async ({
+  page,
+}) => {
+  await useSnapshot(page, snapshot);
+  await page.goto("/portal/wabas/1000000000000101/flows");
+  await page.getByLabel("Flow name", { exact: true }).fill("My survey");
+  await page.getByText("Local static preview", { exact: true }).click();
+  const player = page.locator(".flow-player");
+  await player.getByLabel("Your name", { exact: true }).fill("Ana");
+  await player.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(player).toContainText("Ana");
+  await player.getByLabel("These details are correct").check();
+  await player.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(
+    page.getByText("Flow completed.", { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Templates", exact: true }).click();
+  await page.getByRole("link", { name: "Flows", exact: true }).click();
+  await expect(page.getByLabel("Flow name", { exact: true })).toHaveValue(
+    "My survey",
+  );
+  await page.screenshot({
+    path: "../local/flows/portal-desktop.png",
+    fullPage: true,
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({
+    path: "../local/flows/portal-mobile.png",
+    fullPage: true,
+  });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+});
+
+test("simulator completes a Flow with immutable context and supports Escape", async ({
+  page,
+}) => {
+  const message: Message = {
+    id: "wamid.flow",
+    phone_number_id: "1000000000000201",
+    wa_id: "15551230001",
+    direction: "outbound",
+    body: "Please complete this survey.",
+    status: "delivered",
+    timestamp: "1700000000",
+    error: null,
+    callback_data: null,
+    reply_to: null,
+    flow: {
+      id: "1000000000000501",
+      name: "Customer survey",
+      mode: "draft",
+      token: "token",
+      header: null,
+      footer: null,
+      cta: "Open survey",
+      screen: "DETAILS",
+      data: {},
+      definition: JSON.parse(flowSample),
+    },
+  };
+  await useSnapshot(page, {
+    ...snapshot,
+    data: { ...snapshot.data, messages: [message] },
+  });
+  let sent = 0;
+  await page.route(
+    "**/_palomar/sessions/15551230001/messages",
+    async (route) => {
+      expect(route.request().postDataJSON()).toEqual({
+        phone_number_id: "1000000000000201",
+        type: "flow_completion",
+        context: { message_id: message.id },
+        flow_completion: {
+          steps: [
+            { screen: "DETAILS", form: { name: "Ana" } },
+            { screen: "CONFIRM", form: { confirmed: true } },
+          ],
+        },
+      });
+      sent++;
+      await route.fulfill({ status: 200, json: { data: {} } });
+    },
+  );
+  await page.goto("/simulator");
+  const phone = page.getByRole("article", { name: "Ana's simulated phone" });
+  await phone.getByRole("button", { name: "Open survey", exact: true }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await phone.getByRole("button", { name: "Open survey", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Your name", { exact: true }).fill("Ana");
+  await dialog.getByRole("button", { name: "Continue", exact: true }).click();
+  await dialog.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(dialog.getByLabel("Your name", { exact: true })).toHaveValue(
+    "Ana",
+  );
+  await dialog.getByRole("button", { name: "Continue", exact: true }).click();
+  await dialog.getByLabel("These details are correct").check();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({
+    path: "../local/flows/simulator-mobile.png",
+    fullPage: true,
+  });
+  await dialog.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(sent).toBe(1);
+});
+
+test("Flow portal saves authenticated JSON assets and manages lifecycle", async ({
+  page,
+}) => {
+  const id = "2000000000000010";
+  let asset = flowSample;
+  let flow = {
+    id,
+    waba_id: "1000000000000101",
+    name: "Saved survey",
+    categories: ["SURVEY"],
+    status: "DRAFT" as const,
+    asset_bytes: flowSample.length,
+    updated_at: 1700000000,
+    validation_errors: [],
+  };
+  let eventId = 2,
+    uploads = 0;
+  async function changed() {
+    await page.evaluate(
+      (event) =>
+        window.dispatchEvent(
+          new CustomEvent("palomar:fixture-event", {
+            detail: JSON.stringify(event),
+          }),
+        ),
+      { id: eventId++, type: "flow_changed", data: flow },
+    );
+  }
+  await useSnapshot(page, {
+    ...snapshot,
+    data: { ...snapshot.data, flows: { [id]: flow } },
+  });
+  await page.route(`**/_palomar/flows/${id}/asset`, async (route) => {
+    expect(route.request().headers().authorization).toBe(
+      "Bearer EMULATOR_TOKEN",
+    );
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: asset,
+    });
+  });
+  await page.route(`**/v26.0/${id}`, async (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers().authorization).toBe(
+      "Bearer EMULATOR_TOKEN",
+    );
+    expect(route.request().postDataJSON()).toEqual({
+      name: "Updated survey",
+      categories: ["SURVEY"],
+    });
+    flow = { ...flow, name: "Updated survey" };
+    await route.fulfill({ status: 200, json: { success: true } });
+  });
+  await page.route(`**/v26.0/${id}/assets`, async (route) => {
+    const body = route.request().postData()!;
+    expect(route.request().headers()["content-type"]).toContain(
+      "multipart/form-data",
+    );
+    expect(body).toContain('name="asset_type"');
+    expect(body).toContain("FLOW_JSON");
+    expect(body).toContain(flowSample + "\n");
+    uploads++;
+    asset = flowSample + "\n";
+    flow = {
+      ...flow,
+      asset_bytes: asset.length,
+      updated_at: flow.updated_at + 1,
+    };
+    await route.fulfill({
+      status: 200,
+      json: { success: true, validation_errors: [] },
+    });
+    await changed();
+  });
+  let published = false;
+  await page.route(`**/v26.0/${id}/publish`, async (route) => {
+    published = true;
+    await route.fulfill({ status: 200, json: { success: true } });
+  });
+  await page.goto("/portal/wabas/1000000000000101/flows");
+  await page.getByLabel("Selected Flow").selectOption(id);
+  await expect(page.getByLabel("Flow JSON definition")).toHaveValue(flowSample);
+  await page.getByLabel("Flow name", { exact: true }).fill("Updated survey");
+  await page.getByLabel("Flow JSON definition").fill(flowSample + "\n");
+  await page
+    .getByRole("button", { name: "Save Flow draft", exact: true })
+    .click();
+  await expect(
+    page.getByText(
+      "Flow draft saved. Check validation errors before publishing.",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  expect(uploads).toBe(1);
+  await expect(page.getByLabel("Flow JSON definition")).toHaveValue(asset);
+  await page.getByRole("button", { name: "Publish Flow", exact: true }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Publish Updated survey?" }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Confirm publish", exact: true })
+    .click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(published).toBe(true);
+});

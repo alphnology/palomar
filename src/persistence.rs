@@ -32,10 +32,35 @@ struct Checkpoint {
     pins: BTreeMap<String, String>,
     callbacks: BTreeMap<String, String>,
     windows: Vec<(String, String, u64)>,
+    /// Flow JSON by Flow ID, kept apart from `data` so snapshots carry only sizes.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    flow_assets: BTreeMap<String, String>,
 }
 
 fn invalid(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
+}
+
+// Flow.asset is intentionally not deserialized from snapshot metadata. Check its
+// advertised presence/size against the private asset map before that information
+// is discarded, so a damaged draft cannot silently lose its definition.
+fn validate_flow_asset_sizes(value: &serde_json::Value) -> io::Result<()> {
+    if let Some(flows) = value["data"]["flows"].as_object() {
+        for (id, flow) in flows {
+            let size = value["flow_assets"]
+                .get(id)
+                .and_then(serde_json::Value::as_str)
+                .map_or(serde_json::Value::Null, |asset| {
+                    serde_json::json!(asset.len())
+                });
+            if flow.get("asset_bytes") != Some(&size) {
+                return Err(invalid(
+                    "Checkpoint Flow asset size does not match its metadata.",
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 fn media_dir(path: &Path) -> PathBuf {
     let mut value = path.as_os_str().to_owned();
@@ -170,6 +195,15 @@ impl Checkpoint {
                         .iter()
                         .map(|((phone, user), time)| (phone.clone(), user.clone(), *time))
                         .collect(),
+                    flow_assets: db
+                        .flows
+                        .iter()
+                        .filter_map(|(id, flow)| {
+                            flow.asset
+                                .as_ref()
+                                .map(|asset| (id.clone(), asset.to_string()))
+                        })
+                        .collect(),
                 },
                 state.inner.media.snapshot(),
             )
@@ -191,6 +225,13 @@ impl Checkpoint {
                     })
             });
             let invalid_content = match &message.content {
+                MessageContent::Flow { flow, .. } => {
+                    flow.validate().is_err()
+                        || db
+                            .flows
+                            .get(&flow.id)
+                            .is_some_and(|stored| stored.metadata.waba_id != message.waba_id)
+                }
                 MessageContent::Media { media, .. } => {
                     db.media.get(&media.id).is_some_and(|stored| {
                         stored.phone_number_id != message.phone_number_id
@@ -235,6 +276,7 @@ impl Checkpoint {
             || db.messages.len() > 1024
             || db.webhooks.len() > 256
             || db.templates.len() > 128
+            || db.flows.len() > crate::flows::CAPACITY
             || db.media.len() > 128
             || db.faults.len() > 64
             || db.qr_codes.len() > 64
@@ -300,6 +342,7 @@ impl Checkpoint {
             ));
         }
         self.validate_message_references()?;
+        self.validate_flows()?;
         self.validate_accounts()?;
         self.validate_uploads()?;
         self.validate_ids()?;
@@ -311,6 +354,19 @@ impl Checkpoint {
         if total > state.inner.config.media_store_bytes {
             return Err(invalid(
                 "Checkpoint media exceeds configured storage capacity.",
+            ));
+        }
+        Ok(())
+    }
+    fn validate_flows(&self) -> io::Result<()> {
+        let db = &self.data;
+        if db.flows.iter().any(|(id, flow)| {
+            id != &flow.metadata.id
+                || !db.wabas.contains_key(&flow.metadata.waba_id)
+                || flow.validate().is_err()
+        }) {
+            return Err(invalid(
+                "Checkpoint contains inconsistent Flow ownership, metadata, or assets.",
             ));
         }
         Ok(())
@@ -335,6 +391,7 @@ impl Checkpoint {
             .chain(db.catalogs.keys())
             .chain(db.phone_numbers.keys())
             .chain(db.templates.keys())
+            .chain(db.flows.keys())
             .any(|id| id.len() != 16 || !id.bytes().all(|byte| byte.is_ascii_digit()))
             || db
                 .businesses
@@ -393,6 +450,7 @@ impl Checkpoint {
             .chain(db.wabas.keys())
             .chain(db.catalogs.keys())
             .chain(db.templates.keys())
+            .chain(db.flows.keys())
             .chain(db.media.keys())
             .chain(db.messages.iter().map(|message| &message.id))
             .chain(db.webhooks.iter().map(|hook| &hook.id))
@@ -407,6 +465,7 @@ impl Checkpoint {
             .chain(db.wabas.keys())
             .chain(db.catalogs.keys())
             .chain(db.templates.keys())
+            .chain(db.flows.keys())
             // Media IDs are numeric now; checkpoints may still hold `media.palomar.<hex>` ones.
             .chain(db.media.keys())
             .filter_map(|id| id.parse::<u64>().ok())
@@ -619,6 +678,7 @@ impl AppState {
         let legacy = serde_json::from_slice::<serde_json::Value>(&bytes)
             .is_ok_and(|value| value["version"] == 1);
         let value = migrate::decode(&bytes)?;
+        validate_flow_asset_sizes(&value)?;
         let view: crate::subscriptions::SubscriptionView =
             serde_json::from_value(value["data"]["subscriptions"].clone())
                 .map_err(|_| invalid("Invalid subscription settings."))?;
@@ -626,6 +686,14 @@ impl AppState {
             serde_json::from_value(value).map_err(|_| invalid("Invalid checkpoint schema."))?;
         checkpoint.data.subscriptions = Subscriptions::restore_view(view)
             .map_err(|_| invalid("Invalid scoped subscriptions."))?;
+        for (id, asset) in std::mem::take(&mut checkpoint.flow_assets) {
+            checkpoint
+                .data
+                .flows
+                .get_mut(&id)
+                .ok_or_else(|| invalid("Checkpoint contains a Flow asset without its Flow."))?
+                .asset = Some(asset.into());
+        }
         checkpoint.validate(self)?;
         checkpoint.prepare(self)?;
         let mut blobs = BTreeMap::new();

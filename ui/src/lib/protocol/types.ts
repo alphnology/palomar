@@ -172,6 +172,10 @@ export interface Reaction {
   emoji: string;
 }
 export type RichContent =
+  | {
+      type: "nfm_reply";
+      data: { name: string; body: string; response_json: string };
+    }
   | { type: "reaction"; data: Reaction }
   | { type: "interactive"; data: Interactive }
   | { type: "reply"; data: InteractiveReply }
@@ -197,6 +201,7 @@ export interface Message {
   reply_to: string | null;
   template?: RenderedTemplate;
   media?: SentMedia;
+  flow?: import("./flows").SentFlow;
   rich?: RichContent;
 }
 export interface Binding {
@@ -263,6 +268,28 @@ export interface Webhook {
   headers: Record<string, string>;
   body: string;
 }
+export interface Flow {
+  id: string;
+  waba_id: string;
+  name: string;
+  categories: string[];
+  status: "DRAFT" | "PUBLISHED" | "DEPRECATED";
+  endpoint_uri?: string;
+  // The definition itself is served by the asset download route.
+  asset_bytes: number | null;
+  updated_at: number;
+  validation_errors: {
+    error: string;
+    error_type: string;
+    message: string;
+    pointers?: { path: string }[];
+    line_start: number;
+    line_end: number;
+    column_start: number;
+    column_end: number;
+  }[];
+}
+
 export interface Snapshot {
   data: {
     businesses: Record<string, Business>;
@@ -276,6 +303,7 @@ export interface Snapshot {
     blocked_users: Record<string, string[]>;
     qr_codes: Record<string, QrCode>;
     templates: Record<string, Template>;
+    flows?: Record<string, Flow>;
     sessions: Record<string, Session>;
     media: Record<string, Media>;
     typing?: { phone_number_id: string; wa_id: string }[];
@@ -301,6 +329,8 @@ export interface Snapshot {
   requests: RequestLog[];
 }
 export type LiveEvent =
+  | { id: number; type: "flow_changed"; data: Flow }
+  | { id: number; type: "flow_deleted"; data: string }
   | {
       id: number;
       type: "typing_changed";

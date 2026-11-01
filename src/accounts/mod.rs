@@ -80,7 +80,8 @@ impl AppState {
                 return Err(EngineError::Invalid("The original default WABA cannot be deleted."));
             }
             let has_resources = db.phone_numbers.values().any(|phone| phone.waba_id == id)
-                || db.templates.values().any(|template| template.waba_id == id);
+                || db.templates.values().any(|template| template.waba_id == id)
+                || db.flows.values().any(|flow| flow.metadata.waba_id == id);
             let has_activity = db.messages.iter().any(|message| message.waba_id == id)
                 || db.webhooks.iter().any(|hook| hook.waba_id == id);
             let has_configuration = db.faults.iter().any(|fault| fault.waba_id.as_deref() == Some(id))

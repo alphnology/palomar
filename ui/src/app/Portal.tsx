@@ -8,6 +8,7 @@ import { accountModel, DEFAULT_WABA } from "../state/accounts";
 import { AccountsPage } from "../features/accounts/AccountsPage";
 import { OverviewPage } from "../features/overview/OverviewPage";
 import { PhonePanel } from "../features/phones/PhonePanel";
+import { FlowPanel } from "../features/flows/FlowPanel";
 import { TemplatePanel } from "../features/templates/TemplatePanel";
 import { MediaPanel } from "../features/media/MediaPanel";
 import { CallbackSettings } from "../features/webhooks/CallbackSettings";
@@ -79,6 +80,7 @@ export function Portal({
           {
             phones: "Phone numbers",
             templates: "Templates",
+            flows: "Flows",
             media: "Media library",
             webhooks: "Webhooks",
             messages: "Send messages",
@@ -90,6 +92,7 @@ export function Portal({
       />
       {page === "phones" && <PhonePanel {...scope} />}
       {page === "templates" && <TemplatePanel {...scope} />}
+      {page === "flows" && <FlowPanel {...scope} />}
       {page === "media" && <MediaPanel {...scope} />}
       {page === "webhooks" && (
         <>

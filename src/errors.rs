@@ -76,6 +76,32 @@ impl GraphError {
                 let (code, title, details) = error.contract();
                 (StatusCode::BAD_REQUEST, code, title, details)
             }
+            EngineError::Flow(error) => {
+                use palomar_domain::flows::LifecycleError;
+                let (code, title, details) = match error {
+                    LifecycleError::Update => (
+                        139_001,
+                        "Flow failed to update",
+                        "Only draft Flows can be edited.",
+                    ),
+                    LifecycleError::Publish => (
+                        139_002,
+                        "Flow failed to publish",
+                        "Publish a draft with valid static Flow JSON. Endpoint/data-exchange publishing is not implemented.",
+                    ),
+                    LifecycleError::Deprecate => (
+                        139_003,
+                        "Flow failed to deprecate",
+                        "Only published Flows can be deprecated.",
+                    ),
+                    LifecycleError::Delete => (
+                        139_004,
+                        "Flow failed to delete",
+                        "Only draft Flows can be deleted.",
+                    ),
+                };
+                (StatusCode::BAD_REQUEST, code, title, details)
+            }
             EngineError::Missing(details) => (
                 StatusCode::BAD_REQUEST,
                 131_008,

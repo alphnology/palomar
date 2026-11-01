@@ -88,6 +88,8 @@ pub(crate) enum EventKind {
     QrDeleted(String),
     TemplateChanged(crate::templates::Template),
     TemplateDeleted(String),
+    FlowChanged(crate::flows::Flow),
+    FlowDeleted(String),
     WebhookRecorded(Webhook),
     WebhookUpdated(Webhook),
     SubscriptionsChanged(crate::subscriptions::SubscriptionView),

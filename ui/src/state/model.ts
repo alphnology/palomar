@@ -79,6 +79,16 @@ export function applyEvent(model: LiveModel, event: LiveEvent): LiveModel {
     };
   if (!model.snapshot) return { ...model, lastEvent: event.id };
   const data = model.snapshot.data;
+  if (event.type === "flow_changed" || event.type === "flow_deleted") {
+    const flows = { ...data.flows };
+    if (event.type === "flow_changed") flows[event.data.id] = event.data;
+    else delete flows[event.data];
+    return {
+      ...model,
+      lastEvent: event.id,
+      snapshot: { ...model.snapshot, data: { ...data, flows } },
+    };
+  }
   if (event.type === "blocklist_changed")
     return {
       ...model,

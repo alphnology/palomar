@@ -1,6 +1,8 @@
 import { isInteractive, isInteractiveReply } from "./interactive";
+import { isSentFlow } from "./flows";
 import type {
   Business,
+  Flow,
   Waba,
   PhoneNumber,
   TemplateComponent,
@@ -26,6 +28,37 @@ function record(value: unknown): value is Record<string, unknown> {
 }
 function integer(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+function flow(value: unknown): value is Flow {
+  return (
+    record(value) &&
+    integer(value.updated_at) &&
+    typeof value.id === "string" &&
+    typeof value.waba_id === "string" &&
+    typeof value.name === "string" &&
+    ["DRAFT", "PUBLISHED", "DEPRECATED"].includes(String(value.status)) &&
+    Array.isArray(value.categories) &&
+    value.categories.every((entry) => typeof entry === "string") &&
+    (value.endpoint_uri === undefined ||
+      typeof value.endpoint_uri === "string") &&
+    (value.asset_bytes === null || integer(value.asset_bytes)) &&
+    Array.isArray(value.validation_errors) &&
+    value.validation_errors.every(
+      (error) =>
+        record(error) &&
+        typeof error.error === "string" &&
+        typeof error.error_type === "string" &&
+        typeof error.message === "string" &&
+        (error.pointers === undefined ||
+          (Array.isArray(error.pointers) &&
+            error.pointers.every(
+              (p) => record(p) && typeof p.path === "string",
+            ))) &&
+        ["line_start", "line_end", "column_start", "column_end"].every((key) =>
+          integer(error[key]),
+        ),
+    )
+  );
 }
 function request(value: unknown): value is RequestLog {
   return (
@@ -245,6 +278,13 @@ function rich(value: unknown): value is RichContent {
       typeof value.data.emoji === "string"
     );
   if (value.type === "interactive") return isInteractive(value.data);
+  if (value.type === "nfm_reply")
+    return (
+      record(value.data) &&
+      value.data.name === "flow" &&
+      typeof value.data.body === "string" &&
+      typeof value.data.response_json === "string"
+    );
   if (value.type === "reply") return isInteractiveReply(value.data);
   if (value.type === "button")
     return (
@@ -307,8 +347,9 @@ function message(value: unknown): value is Message {
     typeof value.body === "string" &&
     (value.template === undefined || renderedTemplate(value.template)) &&
     (value.media === undefined || sentMedia(value.media)) &&
+    (value.flow === undefined || isSentFlow(value.flow)) &&
     (value.rich === undefined || rich(value.rich)) &&
-    [value.template, value.media, value.rich].filter(
+    [value.template, value.media, value.rich, value.flow].filter(
       (item) => item !== undefined,
     ).length <= 1 &&
     ["accepted", "sent", "delivered", "read", "failed"].includes(
@@ -495,6 +536,8 @@ function snapshot(value: unknown): value is Snapshot {
     ) &&
     record(data.templates) &&
     Object.values(data.templates).every(template) &&
+    (data.flows === undefined ||
+      (record(data.flows) && Object.values(data.flows).every(flow))) &&
     record(data.qr_codes) &&
     Object.values(data.qr_codes).every(qr) &&
     record(data.phone_settings) &&
@@ -616,6 +659,10 @@ export function parseEvent(text: string): LiveEvent {
       return { id: value.id, type: "state_reset", data: value.data };
     if (value.type === "template_changed" && template(value.data))
       return { id: value.id, type: "template_changed", data: value.data };
+    if (value.type === "flow_changed" && flow(value.data))
+      return { id: value.id, type: "flow_changed", data: value.data };
+    if (value.type === "flow_deleted" && typeof value.data === "string")
+      return { id: value.id, type: "flow_deleted", data: value.data };
     if (value.type === "template_deleted" && typeof value.data === "string")
       return { id: value.id, type: "template_deleted", data: value.data };
     if (value.type === "qr_changed" && qr(value.data))

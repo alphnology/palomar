@@ -8,6 +8,7 @@ const groups: { label: string; items: { page: Page; label: string }[] }[] = [
       { page: "overview", label: "Overview" },
       { page: "phones", label: "Phone numbers" },
       { page: "templates", label: "Templates" },
+      { page: "flows", label: "Flows" },
       { page: "media", label: "Media" },
       { page: "messages", label: "Send messages" },
       { page: "webhooks", label: "Webhooks" },
@@ -33,6 +34,7 @@ const icons: Record<Page, string> = {
   phones:
     "M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z M10 18h4",
   templates: "M6 3h12v18H6z M9 7h6 M9 11h6 M9 15h4",
+  flows: "M4 4h16v16H4z M8 8h8 M8 12h8 M8 16h4",
   media: "M3 4h18v16H3z M3 16l5-5 4 4 3-3 6 6 M15 8h.01",
   messages: "M3 4h18v13H8l-5 4z M7 8h10 M7 12h7",
   webhooks:

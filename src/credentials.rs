@@ -92,6 +92,7 @@ impl AppState {
                 .templates
                 .get(id)
                 .map(|template| template.waba_id.as_str()),
+            Some(NodeKind::Flow) => db.flows.get(id).map(|flow| flow.metadata.waba_id.as_str()),
             Some(NodeKind::Media) => db
                 .media
                 .get(id)

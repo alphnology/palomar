@@ -24,6 +24,8 @@ pub(crate) struct Db {
     pub phone_numbers: BTreeMap<String, PhoneNumber>,
     pub sessions: BTreeMap<String, Session>,
     pub templates: BTreeMap<String, crate::templates::Template>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub flows: BTreeMap<String, crate::flows::Flow>,
     pub media: BTreeMap<String, crate::media::Media>,
     pub messages: VecDeque<Message>,
     pub webhooks: VecDeque<crate::webhook::Webhook>,
@@ -48,6 +50,7 @@ pub(crate) enum NodeKind {
     Catalog,
     Media,
     Template,
+    Flow,
 }
 
 impl Db {
@@ -107,6 +110,7 @@ impl Db {
                 })
                 .collect(),
             templates: BTreeMap::new(),
+            flows: BTreeMap::new(),
             media: BTreeMap::new(),
             messages: VecDeque::new(),
             webhooks: VecDeque::new(),
@@ -129,6 +133,8 @@ impl Db {
             Some(NodeKind::Phone)
         } else if self.templates.contains_key(id) {
             Some(NodeKind::Template)
+        } else if self.flows.contains_key(id) {
+            Some(NodeKind::Flow)
         } else if self.media.contains_key(id) {
             Some(NodeKind::Media)
         } else if self.catalogs.contains_key(id) {
@@ -157,6 +163,10 @@ pub(crate) enum MessageContent {
         body: String,
         media: crate::media_send::SentMedia,
     },
+    Flow {
+        body: String,
+        flow: Box<crate::flows::messaging::Sent>,
+    },
     Text {
         body: String,
     },
@@ -167,12 +177,14 @@ impl MessageContent {
             Self::Text { body }
             | Self::Template { body, .. }
             | Self::Media { body, .. }
+            | Self::Flow { body, .. }
             | Self::Rich { body, .. } => body,
         }
     }
     pub const fn kind(&self) -> MessageType {
         match self {
             Self::Rich { rich, .. } => rich.kind(),
+            Self::Flow { .. } => MessageType::Interactive,
             Self::Text { .. } => MessageType::Text,
             Self::Template { .. } => MessageType::Template,
             Self::Media { media, .. } => media.kind.message_type(),

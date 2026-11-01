@@ -34,6 +34,8 @@ pub(crate) enum EngineError {
     UnsupportedType,
     #[error("{0}")]
     Template(#[from] crate::template_send::SendError),
+    #[error("{0}")]
+    Flow(#[from] palomar_domain::flows::LifecycleError),
     #[error("Business phone number is not registered.")]
     NotRegistered,
     #[error("The user is blocked by this business number.")]
@@ -101,6 +103,8 @@ pub(crate) struct Outbound {
 }
 #[derive(Debug)]
 pub(crate) enum Submission {
+    Flow(Box<crate::flows::messaging::Send>),
+    FlowCompletion(crate::flows::messaging::Completion),
     Rich(crate::rich_messages::RichContent),
     Text(String),
     Template(crate::template_send::TemplateSend),
@@ -117,6 +121,10 @@ impl From<Text> for Outbound {
 impl Submission {
     fn resolve(self, db: &Db, phone: &str) -> Result<MessageContent, EngineError> {
         match self {
+            Self::Flow(send) => send.render(db, phone),
+            Self::FlowCompletion(_) => Err(EngineError::Invalid(
+                "Flow completions are simulator actions only.",
+            )),
             Self::Rich(rich) => {
                 if let crate::rich_messages::RichContent::Interactive(interactive) = &rich {
                     interactive.check_media(db, phone)?;
@@ -358,7 +366,10 @@ impl AppState {
                 && !reaction.valid_target(db, phone, recipient, self.now()) {
                     return Err(EngineError::Invalid("Reaction target must be a retained, delivered message in this conversation within 30 days, and cannot be another reaction."));
                 }
-            let content = input.content.resolve(db, phone)?;
+            let content = match input.content {
+                Submission::FlowCompletion(completion) => completion.render(db,phone,recipient,input.context.reply_to.as_deref())?,
+                content => content.resolve(db,phone)?,
+            };
             let eviction = ensure_room(db, &content)?;
             let message =
                 self.new_message(db.phone_waba(phone)?, phone, recipient, input.context, Direction::Inbound, content);

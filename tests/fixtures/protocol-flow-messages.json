@@ -1,0 +1,86 @@
+[
+  {
+    "id": 1,
+    "type": "message_changed",
+    "data": {
+      "waba_id": "1000000000000101",
+      "id": "wamid.flow-fixture",
+      "phone_number_id": "1000000000000201",
+      "wa_id": "15551230001",
+      "direction": "outbound",
+      "body": "Welcome",
+      "flow": {
+        "id": "2000000000000010",
+        "name": "Survey",
+        "mode": "published",
+        "token": "fixture-token",
+        "cta": "Open",
+        "header": null,
+        "footer": null,
+        "screen": "WELCOME",
+        "data": {},
+        "definition": {
+          "version": "7.3",
+          "screens": [
+            {
+              "id": "WELCOME",
+              "terminal": true,
+              "data": {},
+              "layout": {
+                "type": "SingleColumnLayout",
+                "children": [
+                  {
+                    "type": "TextInput",
+                    "name": "name",
+                    "label": "Your name",
+                    "required": true
+                  },
+                  {
+                    "type": "Footer",
+                    "label": "Done",
+                    "on-click-action": {
+                      "name": "complete",
+                      "payload": {
+                        "name": "${form.name}"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "status": "delivered",
+      "timestamp": "1700000000",
+      "error": null,
+      "callback_data": null,
+      "reply_to": null
+    }
+  },
+  {
+    "id": 2,
+    "type": "message_changed",
+    "data": {
+      "waba_id": "1000000000000101",
+      "id": "wamid.flow-reply-fixture",
+      "phone_number_id": "1000000000000201",
+      "wa_id": "15551230001",
+      "direction": "inbound",
+      "body": "Sent",
+      "rich": {
+        "type": "nfm_reply",
+        "data": {
+          "name": "flow",
+          "body": "Sent",
+          "response_json": "{\"flow_token\":\"fixture-token\",\"name\":\"Ana\"}"
+        }
+      },
+      "status": "delivered",
+      "timestamp": "1700000000",
+      "error": null,
+      "callback_data": null,
+      "reply_to": "wamid.flow-fixture"
+    }
+  }
+]

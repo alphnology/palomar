@@ -183,6 +183,18 @@ impl Params {
                     context,
                 })
             }
+            "interactive"
+                if self
+                    .object("interactive")?
+                    .is_some_and(|v| v.get("type").and_then(Value::as_str) == Some("flow")) =>
+            {
+                Ok(Outbound {
+                    content: Submission::Flow(Box::new(crate::flows::messaging::Send::parse(
+                        self,
+                    )?)),
+                    context: self.message_context()?,
+                })
+            }
             "interactive" => Ok(Outbound {
                 content: Submission::Rich(crate::rich_messages::RichContent::Interactive(
                     crate::interactive::Interactive::parse(self)?,
@@ -229,7 +241,14 @@ impl Params {
     }
 
     pub(crate) fn inbound(&self) -> Result<Outbound, EngineError> {
-        let input = if self.string("type")? == Some("interactive") {
+        let input = if self.string("type")? == Some("flow_completion") {
+            Outbound {
+                content: Submission::FlowCompletion(crate::flows::messaging::Completion::parse(
+                    self,
+                )?),
+                context: self.message_context()?,
+            }
+        } else if self.string("type")? == Some("interactive") {
             Outbound {
                 content: Submission::Rich(crate::rich_messages::RichContent::Reply(
                     crate::interactive::Reply::parse(self)?,
@@ -246,9 +265,9 @@ impl Params {
         } else {
             self.outbound()?
         };
-        if matches!(input.content, Submission::Template(_)) {
+        if matches!(input.content, Submission::Template(_) | Submission::Flow(_)) {
             return Err(EngineError::Invalid(
-                "Simulated users cannot send business templates.",
+                "Simulated users cannot send business templates or Flow invitations.",
             ));
         }
         if input.context.callback_data.is_some() {

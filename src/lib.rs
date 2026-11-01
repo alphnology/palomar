@@ -13,6 +13,7 @@ mod engine;
 mod errors;
 mod events;
 mod faults;
+mod flows;
 mod graph;
 mod interactive;
 mod live;
@@ -56,6 +57,10 @@ use crate::{
 };
 
 /// Assemble an isolated emulator application without binding a network port.
+#[allow(
+    clippy::too_many_lines,
+    reason = "Keep the HTTP route table together so every entry point can be audited."
+)]
 pub fn router(state: AppState) -> Router {
     Router::new()
         .merge(ui::routes())
@@ -105,6 +110,7 @@ pub fn router(state: AppState) -> Router {
         .route("/_palomar/webhook-tests", post(webhook_console::send))
         .route("/_palomar/webhooks", get(control::webhooks))
         .route("/_palomar/media", get(control::media))
+        .route("/_palomar/flows/{id}/asset", get(flows::upload::download))
         .route("/_palomar/phone_numbers", post(control::create_phone))
         .route("/_palomar/templates", get(control::templates))
         .route(

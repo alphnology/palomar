@@ -388,6 +388,91 @@ budget. Up to 128 handles are kept with file name, type, size and SHA-256, appea
 `/_palomar/state` under `uploads`, and survive checkpoints; open sessions and reset do
 not. Meta documents no handle lifetime, so handles do not expire.
 
+## Flows
+
+Flow management supports `POST/GET /{waba}/flows`,
+`GET/POST/DELETE /{flow}`, multipart `POST /{flow}/assets`, asset listing,
+`POST /{flow}/publish`, and `POST /{flow}/deprecate`. It follows
+[Meta's Flows API collection](https://www.postman.com/meta/whatsapp-business-platform/documentation/y5swede/moved-whatsapp-flows-api).
+Records are WABA-owned; scoped credentials apply to metadata, assets, and downloads.
+
+```sh
+curl -H 'Authorization: Bearer EMULATOR_TOKEN' -H 'Content-Type: application/json' \
+  http://127.0.0.1:4590/v26.0/1000000000000101/flows \
+  -d '{"name":"Customer survey","categories":["SURVEY"]}'
+curl -H 'Authorization: Bearer EMULATOR_TOKEN' \
+  -F name=flow.json -F asset_type=FLOW_JSON -F 'file=@flow.json;type=application/json' \
+  http://127.0.0.1:4590/v26.0/FLOW_ID/assets
+curl -X POST -H 'Authorization: Bearer EMULATOR_TOKEN' \
+  http://127.0.0.1:4590/v26.0/FLOW_ID/publish
+```
+
+New Flows and clones start as drafts. Draft metadata/assets can be edited; only
+drafts can be deleted. A valid static draft can be published, then deprecated;
+published/deprecated Flows are immutable in this initial subset. Clone a published
+Flow with `clone_flow_id` to make an editable draft in the same WABA. Creation also
+accepts inline `flow_json` and `publish:true`, as the pinned Pywa SDK sends them.
+As in Meta's examples, creation and asset uploads return `success:true` once the
+definition is saved, with any `validation_errors` beside it (`error_type`
+`FLOW_JSON_ERROR`, plus `pointers` naming the failing path; syntax errors carry a
+line and column instead). `publish:true` publishes only inline JSON without errors;
+an invalid definition is saved as a draft. Lifecycle failures use `139001`–`139004`.
+An empty `endpoint_uri` clears a draft's endpoint (Palomar's choice; Meta documents
+no way to clear it). Collection paging supports `limit=1..100`, `after`/`before`
+cursors with `next`/`previous` links, and field selection; links exclude access tokens.
+
+Validation covers JSON syntax, basic version/screens/layout shape, unique screen
+IDs, terminal screens, and navigation targets. It does **not** replace Meta's full
+schema, version, or policy validation. Emulator bounds are 64 Flows, 256 KiB per
+asset, 100 screens, and 4096 JSON nodes. Meta's `download_url` is a CDN link whose
+authorization it does not document; Palomar's local URL requires the same
+authorization as the Flow. Snapshots and live events carry each definition's size as
+`asset_bytes`, not its text. Checkpoints retain assets (under `flow_assets`) and
+metadata; reset removes them. Flows prevent deletion of their owning WABA.
+
+The account portal's **Flows** page provides creation, JSON editing, validation
+errors, cloning, publishing, deprecation and draft deletion. Draft edits survive
+navigation within this browser session. A local preview runs the supported static
+form without sending messages. The send form always uses the saved definition.
+
+Send an interactive message with `interactive.type:"flow"`, a text body, and
+`action:{name:"flow",parameters:{flow_message_version:"3",flow_id:"FLOW_ID",
+flow_cta:"Open form",flow_token:"optional-token",flow_action:"navigate",
+flow_action_payload:{screen:"FIRST_SCREEN",data:{}}}}`. Parameters accept
+`mode:"draft"` for draft testing; the default `"published"` requires a published
+Flow. The Flow must belong to the sending number's WABA. `flow_name` can replace
+`flow_id` when the name is unique. Text headers and footers are supported. These
+messages follow normal registration, blocking, service-window, fault and delivery
+rules. Accepted messages freeze their definition and initial data, so later edits,
+deletion or deprecation do not alter an invitation already sent.
+
+The simulator opens delivered invitations as forms. Its local completion command
+is `POST /_palomar/sessions/{user}/messages` with `type:"flow_completion"`,
+`phone_number_id`, `context:{message_id:"OUTBOUND_ID"}`, and
+`flow_completion:{steps:[{screen:"FIRST_SCREEN",form:{field:"value"}}]}`. Include
+every visited screen through its terminal action. The server replays navigation,
+validates fields and derives the result; clients cannot supply an arbitrary
+completion payload. Normal signed inbound webhooks use `interactive.type:"nfm_reply"`
+and `nfm_reply:{name:"flow",body:"Sent",response_json:"..."}`. `response_json` is a
+JSON string containing the complete action's payload and optional `flow_token`.
+
+Static previews and messages support text headings/subheadings/body/captions,
+one-level Form wrappers, TextInput, TextArea, Dropdown, RadioButtonsGroup,
+CheckboxGroup, OptIn, DatePicker and one Footer per screen with navigate/complete.
+Only exact `${data.field}` and `${form.field}` references are interpreted; form
+references are restricted to action payloads. Text renders as plain text. Required
+fields, choice membership, character/selection limits, basic email/numeric input,
+and calendar dates/ranges are checked on completion. Screen data declarations and
+routing models are advisory; this is a bounded static subset of Meta's schema.
+Messaging/preview bounds are 16 KiB per definition, 16 screens, 100 flattened
+components per screen, 32 navigation steps and 8 KiB per data/form/result object.
+Management still permits larger assets that cannot be sent in this subset.
+
+**Phone encryption and endpoint data exchange remain pending.** Endpoint definitions
+can be stored as drafts but cannot be published or sent yet. Unsupported components,
+properties, expressions and actions are rejected for static messaging/preview.
+See the [Flows plan](docs/plans/flows.md) for the validation and remaining increments.
+
 ## Template management
 
 Create a text template using Paloma's request shape:
@@ -1173,8 +1258,10 @@ Build features in independently verifiable increments:
 | M6a: portal controls | Add business numbers, runtime settings, fault-rule management | Implemented locally |
 | M5c: chat activity | Graph typing indicators, simulator typing bubbles, opt-in delayed read receipts | Implemented locally |
 | M5b: conversation actions | Quoted text replies, inbound/outbound reactions, replacement/removal badges | Implemented locally; browser execution restricted |
-| M5–M6: full UIs | CTA URL and location request messages implemented locally; flow, product and call-permission interactive families and OpenUI adoption remain | Remaining |
-| M7–M8: advanced API | Encrypted Flows, commerce, call signaling; contract fixtures | Planned |
+| M5–M6: full UIs | CTA URL and location request messages implemented locally; product and call-permission interactive families, dynamic Flow exchange and OpenUI adoption remain | Remaining |
+| M7a: Flow management | Account-owned CRUD/cloning, static JSON assets, lifecycle, checkpoints and SDK contracts | Implemented locally; structural validation subset |
+| M7b: static Flows | Portal editor/preview, Flow sends, simulator forms and nfm_reply | Implemented locally; bounded static subset |
+| M7–M8: advanced API | Encrypted Flow exchange, commerce and call signaling | Planned |
 | M9a: persistence | Versioned atomic manifest, media checkpoints, exclusive process lease, conservative restart semantics | Implemented locally |
 | M9b: distribution | Container build/smoke CI and manual cross-platform artifact workflow | Added; container execution requires Docker access |
 | M9c: SDK compatibility | Versioned client integration matrix | Paloma 0.1.0 captured requests and live runner pass; other SDKs pending |

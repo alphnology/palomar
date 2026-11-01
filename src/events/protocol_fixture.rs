@@ -129,6 +129,20 @@ fn samples() -> Vec<EventKind> {
         EventKind::QrDeleted(qr.code),
         EventKind::TemplateChanged(template.clone()),
         EventKind::TemplateDeleted(template.id),
+        EventKind::FlowChanged(crate::flows::Flow {
+            updated_at: 1_700_000_000,
+            metadata: palomar_domain::flows::Metadata {
+                id: "2000000000000010".into(),
+                waba_id: WABA_ID.into(),
+                name: "Survey".into(),
+                categories: vec![crate::flows::Category::Survey],
+                status: crate::flows::Status::Draft,
+                endpoint_uri: None,
+            },
+            asset: None,
+            validation_errors: vec![],
+        }),
+        EventKind::FlowDeleted("2000000000000010".into()),
         EventKind::WebhookRecorded(webhook.clone()),
         EventKind::WebhookUpdated(webhook),
         EventKind::SubscriptionsChanged(db.subscriptions.view()),
@@ -164,6 +178,8 @@ fn variant(event: &EventKind) -> &'static str {
         EventKind::QrDeleted(..) => "qr_deleted",
         EventKind::TemplateChanged(..) => "template_changed",
         EventKind::TemplateDeleted(..) => "template_deleted",
+        EventKind::FlowChanged(..) => "flow_changed",
+        EventKind::FlowDeleted(..) => "flow_deleted",
         EventKind::WebhookRecorded(..) => "webhook_recorded",
         EventKind::WebhookUpdated(..) => "webhook_updated",
         EventKind::SubscriptionsChanged(..) => "subscriptions_changed",
@@ -207,5 +223,61 @@ fn rust_event_samples_match_the_shared_fixture() {
     assert_eq!(
         std::fs::read_to_string(catalog_path).expect("Regenerate protocol fixtures"),
         catalog
+    );
+}
+
+#[test]
+fn static_flow_messages_match_the_shared_fixture() {
+    use crate::{
+        flows::{
+            messaging::{Mode, Reply, Sent},
+            r#static::Definition,
+        },
+        model::{Direction, MessageContent},
+    };
+    use serde_json::{Map, json};
+    let definition=Definition::parse(r#"{"version":"7.3","screens":[{"id":"WELCOME","terminal":true,"layout":{"type":"SingleColumnLayout","children":[{"type":"TextInput","name":"name","label":"Your name","required":true},{"type":"Footer","label":"Done","on-click-action":{"name":"complete","payload":{"name":"${form.name}"}}}]}}]}"#).unwrap();
+    let mut message:Message=serde_json::from_value(json!({"id":"wamid.flow-fixture","waba_id":WABA_ID,"phone_number_id":PHONE_ID,"wa_id":"15551230001","direction":"outbound","body":"Welcome","status":"delivered","timestamp":"1700000000","error":null,"callback_data":null,"reply_to":null})).unwrap();
+    message.content = MessageContent::Flow {
+        body: "Welcome".into(),
+        flow: Box::new(Sent {
+            id: "2000000000000010".into(),
+            name: "Survey".into(),
+            mode: Mode::Published,
+            token: Some("fixture-token".into()),
+            cta: "Open".into(),
+            header: None,
+            footer: None,
+            screen: "WELCOME".into(),
+            data: Map::new(),
+            definition,
+        }),
+    };
+    let invitation = Event {
+        id: 1,
+        kind: EventKind::MessageChanged(message.clone()),
+    };
+    message.direction = Direction::Inbound;
+    message.reply_to = Some(message.id.clone());
+    message.id = "wamid.flow-reply-fixture".into();
+    message.content = crate::rich_messages::RichContent::NfmReply(Reply {
+        name: "flow".into(),
+        body: "Sent".into(),
+        response_json: json!({"name":"Ana","flow_token":"fixture-token"}).to_string(),
+    })
+    .into_message();
+    let completion = Event {
+        id: 2,
+        kind: EventKind::MessageChanged(message),
+    };
+    let encoded = serde_json::to_string_pretty(&[invitation, completion]).unwrap() + "\n";
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/protocol-flow-messages.json");
+    if std::env::var("PALOMAR_UPDATE_PROTOCOL_FIXTURES").as_deref() == Ok("1") {
+        std::fs::write(&path, &encoded).unwrap();
+    }
+    assert_eq!(
+        std::fs::read_to_string(path).expect("Regenerate protocol fixtures"),
+        encoded
     );
 }

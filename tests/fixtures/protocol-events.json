@@ -435,6 +435,27 @@
   },
   {
     "data": {
+      "asset_bytes": null,
+      "categories": [
+        "SURVEY"
+      ],
+      "id": "2000000000000010",
+      "name": "Survey",
+      "status": "DRAFT",
+      "updated_at": 1700000000,
+      "validation_errors": [],
+      "waba_id": "1000000000000101"
+    },
+    "id": 21,
+    "type": "flow_changed"
+  },
+  {
+    "data": "2000000000000010",
+    "id": 22,
+    "type": "flow_deleted"
+  },
+  {
+    "data": {
       "attempts": [],
       "body": "{\"entry\":[{\"changes\":[{\"field\":\"messages\",\"value\":{\"metadata\":{\"phone_number_id\":\"1000000000000201\"}}}],\"id\":\"1000000000000101\"}],\"object\":\"whatsapp_business_account\"}",
       "endpoint": null,
@@ -454,7 +475,7 @@
       "total_attempts": 0,
       "waba_id": "1000000000000101"
     },
-    "id": 21,
+    "id": 23,
     "type": "webhook_recorded"
   },
   {
@@ -478,7 +499,7 @@
       "total_attempts": 0,
       "waba_id": "1000000000000101"
     },
-    "id": 22,
+    "id": 24,
     "type": "webhook_updated"
   },
   {
@@ -490,7 +511,7 @@
       "subscribed": false,
       "waba_callback": null
     },
-    "id": 23,
+    "id": 25,
     "type": "subscriptions_changed"
   },
   {
@@ -505,7 +526,7 @@
         "waba_id": "1000000000000101"
       }
     ],
-    "id": 24,
+    "id": 26,
     "type": "faults_changed"
   },
   {
@@ -514,7 +535,7 @@
       "phone_number_id": "1000000000000201",
       "wa_id": "15551230001"
     },
-    "id": 25,
+    "id": 27,
     "type": "typing_changed"
   }
 ]

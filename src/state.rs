@@ -146,6 +146,8 @@ impl AppState {
             Some(phone.waba_id.clone())
         } else if let Some(template) = db.templates.get(*id) {
             Some(template.waba_id.clone())
+        } else if let Some(flow) = db.flows.get(*id) {
+            Some(flow.metadata.waba_id.clone())
         } else if let Some(media) = db.media.get(*id) {
             db.phone_waba(&media.phone_number_id)
                 .ok()

@@ -18,6 +18,7 @@ import { InteractiveMessage } from "./InteractiveMessage";
 import { HeaderLink, TemplateButtons } from "./TemplateButtons";
 import { StructuredComposer, StructuredDetails } from "./StructuredMessages";
 import { InboundMedia } from "../simulator/InboundMedia";
+import { FlowMessage } from "../flows/FlowMessage";
 import { Button } from "../../components/ui/Primitives";
 import { MediaAttachment } from "./MediaAttachment";
 import { Fragment, useEffect, useRef, useState } from "react";
@@ -361,6 +362,17 @@ export function ChatPhone({
                       <p>{message.body}</p>
                     )}
                     <StructuredDetails message={message} />
+                    <FlowMessage
+                      message={message}
+                      disabled={!enabled || !session.online}
+                      reply={(payload) =>
+                        action(
+                          `/_palomar/sessions/${session.wa_id}/messages`,
+                          "POST",
+                          { ...payload, phone_number_id: phone?.id },
+                        )
+                      }
+                    />
                     <InteractiveMessage
                       message={message}
                       disabled={!enabled || !session.online}

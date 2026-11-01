@@ -66,6 +66,7 @@ pub(crate) enum RichContent {
     Location(Location),
     Contacts(Vec<Contact>),
     Button(crate::template_send::ButtonReply),
+    NfmReply(crate::flows::messaging::Reply),
 }
 
 fn coordinate<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
@@ -217,7 +218,7 @@ impl RichContent {
     }
     pub const fn kind(&self) -> MessageType {
         match self {
-            Self::Interactive(_) | Self::Reply(_) => MessageType::Interactive,
+            Self::Interactive(_) | Self::Reply(_) | Self::NfmReply(_) => MessageType::Interactive,
             Self::Reaction(_) => MessageType::Reaction,
             Self::Location(_) => MessageType::Location,
             Self::Contacts(_) => MessageType::Contacts,
@@ -230,6 +231,7 @@ impl RichContent {
             Self::Interactive(interactive) => interactive.body.text.clone(),
             Self::Reply(reply) => reply.choice().title.clone(),
             Self::Button(reply) => reply.text.clone(),
+            Self::NfmReply(reply) => reply.body.clone(),
             Self::Location(location) => format!(
                 "{}{}, {}{}",
                 location
@@ -259,6 +261,10 @@ impl RichContent {
             Self::Location(value) => ("location", serde_json::json!(value)),
             Self::Contacts(value) => ("contacts", serde_json::json!(value)),
             Self::Button(value) => ("button", serde_json::json!(value)),
+            Self::NfmReply(value) => (
+                "interactive",
+                serde_json::json!({"type":"nfm_reply","nfm_reply":value}),
+            ),
         }
     }
 }

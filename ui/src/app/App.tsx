@@ -1,3 +1,4 @@
+import { FlowDraftProvider } from "../features/flows/drafts";
 import { CredentialProvider } from "../state/credentials";
 import { BrowserRouter } from "react-router";
 import { TemplateDraftProvider } from "../features/templates/drafts";
@@ -44,7 +45,9 @@ export default function App() {
       <LiveProvider>
         <CredentialProvider>
           <TemplateDraftProvider>
-            <Workspace />
+            <FlowDraftProvider>
+              <Workspace />
+            </FlowDraftProvider>
           </TemplateDraftProvider>
         </CredentialProvider>
       </LiveProvider>

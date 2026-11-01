@@ -8,6 +8,13 @@ import type { Message, Snapshot } from "../../protocol";
 import { controlRequest } from "../../lib/api/client";
 
 export function StructuredDetails({ message }: { message: Message }) {
+  if (message.rich?.type === "nfm_reply")
+    return (
+      <details className="flow-result">
+        <summary>Flow response</summary>
+        <pre>{message.rich.data.response_json}</pre>
+      </details>
+    );
   if (message.rich?.type === "location")
     return (
       <small>

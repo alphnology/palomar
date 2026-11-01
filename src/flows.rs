@@ -1,0 +1,270 @@
+//! Bounded Flow records are account-owned; JSON assets and lifecycle changes commit atomically.
+
+pub(crate) mod json;
+pub(crate) mod messaging;
+pub(crate) mod r#static;
+pub(crate) mod upload;
+
+use std::sync::Arc;
+
+use palomar_domain::flows::{self, Metadata};
+pub(crate) use palomar_domain::flows::{Category, LifecycleError, Status};
+use serde::{Deserialize, Serialize, Serializer};
+
+use crate::{engine::EngineError, events::EventKind, model::Db, state::AppState};
+
+pub(crate) const CAPACITY: usize = 64;
+pub(crate) const ASSET_LIMIT: usize = 256 * 1024;
+const MAX_TIMESTAMP: u64 = 253_402_300_799;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct Flow {
+    #[serde(flatten)]
+    pub metadata: Metadata,
+    /// Snapshots and live events carry only the size; the text is served by the
+    /// download route and persisted through the checkpoint's `flow_assets`.
+    #[serde(
+        rename = "asset_bytes",
+        serialize_with = "asset_bytes",
+        skip_deserializing
+    )]
+    pub asset: Option<Arc<str>>,
+    pub validation_errors: Vec<json::ValidationError>,
+    pub updated_at: u64,
+}
+
+pub(crate) struct Draft {
+    pub name: String,
+    pub categories: Vec<Category>,
+    pub endpoint_uri: Option<String>,
+    pub clone_flow_id: Option<String>,
+    pub asset: Option<String>,
+    pub publish: bool,
+}
+
+pub(crate) struct Patch {
+    pub name: Option<String>,
+    pub categories: Option<Vec<Category>>,
+    pub endpoint_uri: EndpointChange,
+}
+
+pub(crate) enum EndpointChange {
+    Keep,
+    Clear,
+    Set(String),
+}
+
+#[allow(
+    clippy::ref_option,
+    reason = "serde's serialize_with passes a reference to the field."
+)]
+fn asset_bytes<S: Serializer>(asset: &Option<Arc<str>>, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_some(&asset.as_ref().map(|asset| asset.len()))
+}
+
+pub(crate) fn validate_endpoint(endpoint: Option<&str>) -> Result<(), EngineError> {
+    if endpoint.is_some_and(|value| {
+        value.len() > 2048
+            || !reqwest::Url::parse(value).is_ok_and(|url| {
+                url.scheme() == "https"
+                    && url.host_str().is_some()
+                    && url.username().is_empty()
+                    && url.password().is_none()
+                    && url.fragment().is_none()
+            })
+    }) {
+        return Err(EngineError::Invalid(
+            "Flow endpoints require an https URL without credentials or fragments.",
+        ));
+    }
+    Ok(())
+}
+
+impl Flow {
+    pub(crate) fn validate(&self) -> Result<(), EngineError> {
+        if self.updated_at > MAX_TIMESTAMP {
+            return Err(EngineError::Invalid(
+                "Flow timestamp exceeds the supported calendar range.",
+            ));
+        }
+        flows::validate(&self.metadata.name, &self.metadata.categories)?;
+        validate_endpoint(self.metadata.endpoint_uri.as_deref())?;
+        let errors = self
+            .asset
+            .as_deref()
+            .map(json::validate)
+            .transpose()?
+            .unwrap_or_default();
+        if errors != self.validation_errors {
+            return Err(EngineError::Invalid(
+                "Flow validation results do not match its asset.",
+            ));
+        }
+        if self.metadata.status != Status::Draft && !self.publishable() {
+            return Err(LifecycleError::Publish.into());
+        }
+        Ok(())
+    }
+
+    fn publishable(&self) -> bool {
+        self.asset.is_some()
+            && self.validation_errors.is_empty()
+            && self.metadata.endpoint_uri.is_none()
+            && self
+                .asset
+                .as_deref()
+                .and_then(|asset| serde_json::from_str::<serde_json::Value>(asset).ok())
+                .is_some_and(|asset| {
+                    asset.get("data_api_version").is_none() && !json::uses_exchange(&asset)
+                })
+    }
+}
+
+fn existing<'a>(db: &'a Db, id: &str) -> Result<&'a Flow, EngineError> {
+    db.flows
+        .get(id)
+        .ok_or(EngineError::Invalid("Unknown Flow."))
+}
+
+impl AppState {
+    pub(crate) fn create_flow(&self, waba: &str, draft: Draft) -> Result<Flow, EngineError> {
+        flows::validate(&draft.name, &draft.categories)?;
+        validate_endpoint(draft.endpoint_uri.as_deref())?;
+        let supplied_errors = draft.asset.as_deref().map(json::validate).transpose()?;
+        self.mutate(|db, events| {
+            self.ensure_running()?;
+            if !db.wabas.contains_key(waba) {
+                return Err(EngineError::Invalid("Unknown WABA."));
+            }
+            if db.flows.len() >= CAPACITY {
+                return Err(EngineError::Capacity(
+                    "Flow limit reached; delete unused drafts or reset state.",
+                ));
+            }
+            let source = draft
+                .clone_flow_id
+                .as_deref()
+                .map(|id| {
+                    existing(db, id).and_then(|source| {
+                        if source.metadata.waba_id == waba {
+                            Ok(source)
+                        } else {
+                            Err(EngineError::Invalid("Clone a Flow owned by this WABA."))
+                        }
+                    })
+                })
+                .transpose()?;
+            if source.is_some() && draft.asset.is_some() {
+                return Err(EngineError::Invalid(
+                    "Supply clone_flow_id or flow_json, not both.",
+                ));
+            }
+            let mut flow = Flow {
+                updated_at: self.now().min(MAX_TIMESTAMP),
+                metadata: Metadata {
+                    id: self.numeric_id()?,
+                    waba_id: waba.into(),
+                    name: draft.name,
+                    categories: draft.categories,
+                    status: Status::Draft,
+                    endpoint_uri: draft
+                        .endpoint_uri
+                        .or_else(|| source.and_then(|s| s.metadata.endpoint_uri.clone())),
+                },
+                asset: draft
+                    .asset
+                    .map(Arc::from)
+                    .or_else(|| source.and_then(|s| s.asset.clone())),
+                validation_errors: supplied_errors.clone().unwrap_or_else(|| {
+                    source.map_or_else(Vec::new, |s| s.validation_errors.clone())
+                }),
+            };
+            // Meta publishes only inline JSON without validation errors; an invalid
+            // definition is still saved as a draft with its errors.
+            if draft.publish && supplied_errors.as_ref().is_some_and(Vec::is_empty) {
+                flow.metadata.status = flow.metadata.status.publish(flow.publishable())?;
+            }
+            db.flows.insert(flow.metadata.id.clone(), flow.clone());
+            events.publish(EventKind::FlowChanged(flow.clone()));
+            Ok(flow)
+        })
+    }
+
+    pub(crate) fn edit_flow(&self, id: &str, patch: Patch) -> Result<(), EngineError> {
+        self.mutate(|db, events| {
+            self.ensure_running()?;
+            let flow = existing(db, id)?;
+            flow.metadata.status.editable()?;
+            let mut flow = flow.clone();
+            flow.updated_at = self.now().min(MAX_TIMESTAMP);
+            if let Some(name) = patch.name {
+                flow.metadata.name = name;
+            }
+            if let Some(categories) = patch.categories {
+                flow.metadata.categories = categories;
+            }
+            match patch.endpoint_uri {
+                EndpointChange::Keep => {}
+                EndpointChange::Clear => flow.metadata.endpoint_uri = None,
+                EndpointChange::Set(endpoint) => flow.metadata.endpoint_uri = Some(endpoint),
+            }
+            flow.validate()?;
+            db.flows.insert(id.into(), flow.clone());
+            events.publish(EventKind::FlowChanged(flow));
+            Ok(())
+        })
+    }
+
+    pub(crate) fn set_flow_asset(
+        &self,
+        id: &str,
+        asset: String,
+        epoch: &tokio_util::sync::CancellationToken,
+    ) -> Result<Vec<json::ValidationError>, EngineError> {
+        let errors = json::validate(&asset)?;
+        self.mutate(|db, events| {
+            self.ensure_running()?;
+            if epoch.is_cancelled() {
+                return Err(EngineError::Invalid(
+                    "State changed during the Flow upload; retry.",
+                ));
+            }
+            let flow = db
+                .flows
+                .get_mut(id)
+                .ok_or(EngineError::Invalid("Unknown Flow."))?;
+            flow.metadata.status.editable()?;
+            flow.asset = Some(asset.into());
+            flow.updated_at = self.now().min(MAX_TIMESTAMP);
+            flow.validation_errors.clone_from(&errors);
+            events.publish(EventKind::FlowChanged(flow.clone()));
+            Ok(errors)
+        })
+    }
+
+    pub(crate) fn flow_lifecycle(&self, id: &str, action: &str) -> Result<(), EngineError> {
+        self.mutate(|db, events| {
+            self.ensure_running()?;
+            let flow = existing(db, id)?;
+            let status = match action {
+                "publish" => flow.metadata.status.publish(flow.publishable())?,
+                "deprecate" => flow.metadata.status.deprecate()?,
+                "delete" => {
+                    flow.metadata.status.deletable()?;
+                    db.flows.remove(id);
+                    events.publish(EventKind::FlowDeleted(id.into()));
+                    return Ok(());
+                }
+                _ => return Err(EngineError::Invalid("Unknown Flow lifecycle operation.")),
+            };
+            let flow = db
+                .flows
+                .get_mut(id)
+                .ok_or(EngineError::Invalid("Unknown Flow."))?;
+            flow.metadata.status = status;
+            flow.updated_at = self.now().min(MAX_TIMESTAMP);
+            events.publish(EventKind::FlowChanged(flow.clone()));
+            Ok(())
+        })
+    }
+}

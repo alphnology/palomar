@@ -6,6 +6,7 @@
 pub mod accounts;
 pub mod bsuid;
 pub mod error_codes;
+pub mod flows;
 pub mod messages;
 pub mod phone;
 pub mod sessions;

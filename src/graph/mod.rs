@@ -1,6 +1,7 @@
 //! Version validation and node-kind dispatch are shared by every Graph resource.
 
 mod blocks;
+mod flows;
 mod media;
 mod messages;
 mod phone;
@@ -44,6 +45,10 @@ pub(crate) async fn edge(
     dispatch(&state, &trace, &version, &id, Some(&edge), request).await
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "Graph resource routing stays in one table; resource behavior is delegated to adapters."
+)]
 async fn dispatch(
     state: &AppState,
     trace: &RequestId,
@@ -67,6 +72,11 @@ async fn dispatch(
             .await
             .map(Json);
     }
+    if edge == Some("assets") && method == Method::POST {
+        return crate::flows::upload::asset(state, trace, id, request)
+            .await
+            .map(Json);
+    }
     let params = Params::parse(request, trace).await?;
     state.authorize_graph(params.token(), id, &method, trace)?;
     let kind = state
@@ -75,6 +85,19 @@ async fn dispatch(
         .read()
         .kind_of(id)
         .ok_or_else(|| GraphError::invalid(trace, "The requested object does not exist."))?;
+    if matches!((kind, edge), (NodeKind::Waba, Some("flows"))) || kind == NodeKind::Flow {
+        return flows::dispatch(
+            state,
+            version,
+            id,
+            kind == NodeKind::Waba,
+            if kind == NodeKind::Waba { None } else { edge },
+            &method,
+            &params,
+        )
+        .map(Json)
+        .map_err(|error| GraphError::engine(trace, error));
+    }
     if matches!(
         (kind, edge),
         (NodeKind::Waba, Some("message_templates")) | (NodeKind::Template, None)

@@ -128,11 +128,12 @@ def exercise(palomar, stack, report):
 
     sdk = client(verify_token=VERIFY_TOKEN, app_secret=SECRET, validate_updates=True,
                  app_id=int(APP))
-    statuses, inbound, taps = [], [], []
+    statuses, inbound, taps, completions = [], [], [], []
     sdk.add_handlers(
         handlers.MessageStatusHandler(lambda _, status: statuses.append(
             (status.id, status.status.value))),
         handlers.MessageHandler(lambda _, message: inbound.append(message)),
+        handlers.FlowCompletionHandler(lambda _, completion: completions.append(completion)),
         handlers.CallbackButtonHandler(lambda _, button: taps.append(button)))
     paths = []
     endpoint = receiver(sdk, paths)
@@ -215,6 +216,7 @@ def exercise(palomar, stack, report):
 
     templates(palomar, sdk, image, statuses, taps, report)
     interactive(palomar, sdk, image, statuses, inbound, report)
+    flows(palomar, sdk, statuses, completions, expect_error, report)
 
     invalid = client(token="invalid-compatibility-token")
     expect_error(lambda: invalid.send_message(to=USER, text="Rejected"), 190, 401)
@@ -354,6 +356,53 @@ def interactive(palomar, sdk, image, statuses, inbound, report):
           "The shared location lost its request context")
     report["passed"].append("SDK CTA URL messages with text and uploaded image headers, and a "
                             "location request answered with a location parsed by Pywa")
+
+
+def flows(palomar, sdk, statuses, completions, expect_error, report):
+    """Exercise Flow management, sending and completion using the pinned SDK."""
+    from pywa import types
+    flow_json = {
+        "version": "7.3",
+        "screens": [{"id": "WELCOME", "terminal": True, "layout": {
+            "type": "SingleColumnLayout", "children": [
+                {"type": "TextInput", "name": "name", "label": "Your name", "required": True},
+                {"type": "Footer", "label": "Done", "on-click-action": {
+                    "name": "complete", "payload": {"name": "${form.name}"}}}]}}]}
+    flow = sdk.create_flow(name="SDK survey", categories=["SURVEY"])
+    check(bool(sdk.update_flow_metadata(flow.id, name="SDK survey updated")),
+          "SDK Flow metadata update failed")
+    invalid = sdk.update_flow_json(flow.id, {"version": "7.3", "screens": []})
+    # Meta reports the saved definition as success, with its validation errors beside it.
+    check(bool(invalid) and bool(invalid.validation_errors), "SDK lost Flow JSON validation errors")
+    expect_error(lambda: sdk.publish_flow(flow.id), 139002, 400)
+    check(bool(sdk.update_flow_json(flow.id, flow_json)), "SDK Flow JSON upload failed")
+    details = sdk.get_flow(flow.id)
+    check(details.name == "SDK survey updated" and details.json_version == "7.3",
+          "SDK Flow details changed")
+    check(any(item.id == flow.id for item in sdk.get_flows()), "SDK Flow list lost the Flow")
+    check(any(item.name == "flow.json" for item in sdk.get_flow_assets(flow.id)),
+          "SDK Flow asset listing lost the definition")
+    check(bool(sdk.publish_flow(flow.id)), "SDK Flow publish failed")
+    check(str(sdk.get_flow(flow.id).status) == "PUBLISHED", "SDK Flow status changed")
+    sent = sdk.send_message(to=USER, text="Complete this survey", buttons=types.FlowButton(
+        title="Open survey", flow_id=flow.id, flow_token="sdk-flow-token",
+        flow_action_type=types.FlowActionType.NAVIGATE, flow_action_screen="WELCOME"))
+    until(lambda: statuses, lambda value: (sent.id, "delivered") in value)
+    seen = len(completions)
+    palomar.control("POST", f"/_palomar/sessions/{USER}/messages", {
+        "type": "flow_completion", "context": {"message_id": sent.id},
+        "flow_completion": {"steps": [{"screen": "WELCOME", "form": {"name": "Ana"}}]}})
+    completed = until(lambda: completions[seen:], bool)[0]
+    check(completed.token == "sdk-flow-token" and completed.response == {"name": "Ana"},
+          "Pywa lost the Flow token or completion response")
+    check(completed.reply_to_message.message_id == sent.id, "Flow completion lost context")
+    expect_error(lambda: sdk.delete_flow(flow.id), 139004, 400)
+    clone = sdk.create_flow(name="SDK clone", categories=["SURVEY"], clone_flow_id=flow.id)
+    check(str(sdk.get_flow(clone.id).status) == "DRAFT", "SDK Flow clone is not a draft")
+    check(bool(sdk.delete_flow(clone.id)), "SDK draft Flow deletion failed")
+    check(bool(sdk.deprecate_flow(flow.id)), "SDK Flow deprecation failed")
+    report["passed"].append("SDK Flow creation, metadata, multipart JSON validation, details, "
+                            "publish, clone, delete, deprecate, lifecycle errors and typed nfm_reply completion")
 
 
 def save_report(path, report):

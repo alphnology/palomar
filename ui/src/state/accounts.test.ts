@@ -3,7 +3,7 @@ import { snapshot } from "../test/fixtures";
 import { accountSnapshot, accountModel } from "./accounts";
 import { initialModel, applyEvent } from "./model";
 import { parseEvent } from "../lib/protocol";
-import type { Snapshot, Template } from "../lib/protocol";
+import type { Snapshot, Template, Flow } from "../lib/protocol";
 const a = "1000000000000101",
   b = "2000000000000001",
   phoneB = "2000000000000002";
@@ -180,4 +180,48 @@ it("applies business events without changing WABA ownership or the active accoun
       }),
     ),
   ).toThrow();
+});
+
+it("scopes Flow live updates and deletions to their owning account", () => {
+  const flow: Flow = {
+    id: "2000000000000090",
+    waba_id: a,
+    name: "Survey",
+    categories: ["SURVEY"],
+    status: "DRAFT",
+    asset_bytes: null,
+    validation_errors: [],
+    updated_at: 1700000000,
+  };
+  let model: ReturnType<typeof applyEvent> = {
+    ...initialModel,
+    snapshot: twoAccounts(),
+  };
+  const changed = { id: 1, type: "flow_changed", data: flow };
+  model = applyEvent(model, parseEvent(JSON.stringify(changed)));
+  expect(accountSnapshot(model.snapshot, a)?.data.flows?.[flow.id]).toEqual(
+    flow,
+  );
+  expect(accountSnapshot(model.snapshot, b)?.data.flows).toEqual({});
+  expect(() =>
+    parseEvent(
+      JSON.stringify({ ...changed, data: { ...flow, status: "UNKNOWN" } }),
+    ),
+  ).toThrow();
+  model = applyEvent(
+    model,
+    parseEvent(
+      JSON.stringify({
+        id: 2,
+        type: "flow_changed",
+        data: { ...flow, status: "PUBLISHED" },
+      }),
+    ),
+  );
+  expect(model.snapshot?.data.flows?.[flow.id]?.status).toBe("PUBLISHED");
+  model = applyEvent(
+    model,
+    parseEvent(JSON.stringify({ id: 3, type: "flow_deleted", data: flow.id })),
+  );
+  expect(model.snapshot?.data.flows).toEqual({});
 });

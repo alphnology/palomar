@@ -11,6 +11,7 @@ export const pages = [
   "overview",
   "phones",
   "templates",
+  "flows",
   "media",
   "webhooks",
   "messages",

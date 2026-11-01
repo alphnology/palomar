@@ -450,3 +450,59 @@
   display: grid;
   gap: 6px;
 }
+
+.flow-json {
+  font-family: var(--font-mono, monospace);
+  font-size: 0.82rem;
+  line-height: 1.5;
+  tab-size: 2;
+  resize: vertical;
+}
+.flow-categories {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 0.5rem;
+}
+.flow-player {
+  max-width: 30rem;
+  margin: 1rem auto;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+}
+.flow-player form {
+  display: grid;
+  gap: 1rem;
+}
+.flow-player fieldset {
+  min-width: 0;
+}
+.flow-screen-title {
+  font-weight: 600;
+}
+.flow-result pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.flow-editor code {
+  overflow-wrap: anywhere;
+}
+
+.flow-category-fieldset,
+.flow-player fieldset {
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  padding: 0.75rem;
+}
+.flow-category-fieldset legend,
+.flow-player legend {
+  padding: 0 0.25rem;
+  font-weight: 600;
+}
+.flow-invitation {
+  display: grid;
+  gap: 0.5rem;
+}
+.workspace-dialog:has(.flow-player) {
+  width: min(30rem, calc(100vw - 2rem));
+}

@@ -1,0 +1,329 @@
+import { useEffect, useMemo, useState } from "react";
+import { Button, Dialog, Field } from "../../components/ui/Primitives";
+import { request, readJson } from "../../lib/api/client";
+import { resultId } from "../../lib/api/messages";
+import { useCredential } from "../../state/credentials";
+import type { Snapshot } from "../../protocol";
+import type { FlowDraft } from "./drafts";
+import { FlowEditor } from "./FlowEditor";
+import { FlowSender } from "./FlowSender";
+export function FlowPanel({
+  state,
+  connected,
+}: {
+  state: Snapshot;
+  connected: boolean;
+}) {
+  const waba = state.data.waba_id;
+  const [token, setToken] = useCredential(waba);
+  const [selected, setSelected] = useState("new"),
+    [asset, setAsset] = useState<string | null>(null),
+    [loading, setLoading] = useState(false),
+    [pending, setPending] = useState(false),
+    [error, setError] = useState<string | null>(null),
+    [notice, setNotice] = useState<string | null>(null),
+    [confirm, setConfirm] = useState<"publish" | "deprecate" | "delete" | null>(
+      null,
+    ),
+    [cloneName, setCloneName] = useState("");
+  const scope = useMemo(
+    () => ({ controller: new AbortController() }),
+    [waba, token],
+  );
+  useEffect(() => {
+    // StrictMode replays effects during development; each setup needs a live scope.
+    if (scope.controller.signal.aborted)
+      scope.controller = new AbortController();
+    const controller = scope.controller;
+    setPending(false);
+    setError(null);
+    setNotice(null);
+    return () => controller.abort();
+  }, [scope]);
+  const flows = Object.values(state.data.flows ?? {});
+  const flow = flows.find((f) => f.id === selected);
+  useEffect(() => {
+    setAsset(null);
+    setLoading(false);
+    if (!flow || flow.asset_bytes === null) return;
+    const controller = new AbortController();
+    setLoading(true);
+    void request(`/_palomar/flows/${flow.id}/asset`, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.any([controller.signal, scope.controller.signal]),
+    })
+      .then((r) => r.text())
+      .then((text) => {
+        if (!controller.signal.aborted && !scope.controller.signal.aborted)
+          setAsset(text);
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted && !scope.controller.signal.aborted)
+          setError(
+            error instanceof Error
+              ? error.message
+              : "Could not load Flow definition.",
+          );
+      })
+      .finally(() => {
+        if (!controller.signal.aborted && !scope.controller.signal.aborted)
+          setLoading(false);
+      });
+    return () => controller.abort();
+  }, [flow, token, scope]);
+  async function api(path: string, method: string, body?: unknown) {
+    return readJson(
+      await request(path, {
+        method,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          ...(body instanceof FormData
+            ? {}
+            : { "Content-Type": "application/json" }),
+        },
+        ...(body === undefined
+          ? {}
+          : { body: body instanceof FormData ? body : JSON.stringify(body) }),
+        signal: scope.controller.signal,
+      }),
+    );
+  }
+  async function run(work: () => Promise<unknown>, message: string) {
+    setPending(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await work();
+      if (scope.controller.signal.aborted) return false;
+      setNotice(message);
+      return true;
+    } catch (error) {
+      if (!scope.controller.signal.aborted)
+        setError(
+          error instanceof Error
+            ? error.message
+            : "Could not reach the emulator.",
+        );
+      return false;
+    } finally {
+      if (!scope.controller.signal.aborted) setPending(false);
+    }
+  }
+  async function save(draft: FlowDraft) {
+    return run(
+      async () => {
+        if (new TextEncoder().encode(draft.json ?? "").length > 262144)
+          throw new Error("Flow JSON exceeds 256 KiB.");
+        if (flow) {
+          await api(`/v26.0/${flow.id}`, "POST", {
+            name: draft.name,
+            categories: draft.categories,
+          });
+          const body = new FormData();
+          body.set("name", "flow.json");
+          body.set("asset_type", "FLOW_JSON");
+          body.set(
+            "file",
+            new Blob([draft.json ?? ""], { type: "application/json" }),
+            "flow.json",
+          );
+          await api(`/v26.0/${flow.id}/assets`, "POST", body);
+        } else
+          await api(`/v26.0/${waba}/flows`, "POST", {
+            name: draft.name,
+            categories: draft.categories,
+            flow_json: draft.json,
+          });
+      },
+      flow
+        ? "Flow draft saved. Check validation errors before publishing."
+        : "Flow created. Select it to send or publish.",
+    );
+  }
+  const disabled = !connected || pending;
+  return (
+    <>
+      <section className="panel">
+        <h2>WhatsApp Flows</h2>
+        <p className="muted">
+          Manage static forms in this account. Endpoint exchange and encrypted
+          data channels are not supported yet.
+        </p>
+        <Field label="Flow access token">
+          <input
+            type="password"
+            autoComplete="off"
+            value={token}
+            disabled={pending}
+            onChange={(e) => setToken(e.target.value)}
+          />
+        </Field>
+        <label>
+          Selected Flow
+          <select
+            value={selected}
+            disabled={disabled}
+            onChange={(e) => {
+              setSelected(e.target.value);
+              setError(null);
+              setNotice(null);
+            }}
+          >
+            <option value="new">Create a new Flow</option>
+            {flows.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.name} · {f.status}
+              </option>
+            ))}
+          </select>
+        </label>
+        {selected !== "new" && !flow && (
+          <p role="status">
+            Waiting for this Flow in the live account view. Choose another Flow
+            if it was deleted.
+          </p>
+        )}
+        {error && (
+          <p className="notice error" role="alert">
+            {error}
+          </p>
+        )}
+        {notice && (
+          <p className="notice success" role="status">
+            {notice}
+          </p>
+        )}
+      </section>
+      {(selected === "new" || flow) && (
+        <FlowEditor
+          key={selected}
+          waba={waba}
+          flow={flow}
+          asset={asset}
+          loading={
+            loading || (!!flow && flow.asset_bytes !== null && asset === null)
+          }
+          disabled={disabled}
+          save={save}
+        />
+      )}
+      {flow && (
+        <>
+          <section className="panel">
+            <h2>Flow lifecycle</h2>
+            <div className="template-actions">
+              {flow.status === "DRAFT" && (
+                <Button
+                  disabled={
+                    disabled ||
+                    loading ||
+                    flow.asset_bytes === null ||
+                    flow.validation_errors.length > 0
+                  }
+                  onClick={() => setConfirm("publish")}
+                >
+                  Publish Flow
+                </Button>
+              )}
+              {flow.status === "PUBLISHED" && (
+                <Button
+                  disabled={disabled}
+                  onClick={() => setConfirm("deprecate")}
+                >
+                  Deprecate Flow
+                </Button>
+              )}
+              {flow.status === "DRAFT" && (
+                <Button
+                  disabled={disabled}
+                  onClick={() => setConfirm("delete")}
+                >
+                  Delete Flow
+                </Button>
+              )}
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void run(async () => {
+                  const result = await api(`/v26.0/${waba}/flows`, "POST", {
+                    name: cloneName,
+                    categories: flow.categories,
+                    clone_flow_id: flow.id,
+                  });
+                  if (!scope.controller.signal.aborted) {
+                    const id = resultId(result);
+                    if (id) setSelected(id);
+                    setCloneName("");
+                  }
+                }, "Flow cloned as an editable draft.");
+              }}
+            >
+              <label>
+                Cloned Flow name
+                <input
+                  required
+                  maxLength={255}
+                  value={cloneName}
+                  disabled={disabled}
+                  onChange={(e) => setCloneName(e.target.value)}
+                />
+              </label>
+              <Button disabled={disabled}>Clone saved Flow</Button>
+            </form>
+          </section>
+          <FlowSender
+            key={flow.id}
+            flow={flow}
+            asset={asset}
+            state={state}
+            disabled={disabled || loading}
+            send={(phone, payload) =>
+              run(
+                () => api(`/v26.0/${phone}/messages`, "POST", payload),
+                "Flow message accepted. Open it in the simulator after delivery.",
+              )
+            }
+          />
+        </>
+      )}
+      {confirm && flow && (
+        <Dialog
+          title={`${confirm[0]!.toUpperCase() + confirm.slice(1)} ${flow.name}?`}
+          close={() => {
+            if (!pending) setConfirm(null);
+          }}
+        >
+          <p>
+            {confirm === "publish"
+              ? "Publishing locks this saved definition. Clone it for future edits."
+              : confirm === "delete"
+                ? "This removes the saved draft and its definition."
+                : "Deprecated Flows cannot be sent again."}{" "}
+            Accepted messages keep their frozen definitions.
+          </p>
+          <Button
+            disabled={disabled}
+            onClick={() => {
+              void run(
+                () =>
+                  api(
+                    `/v26.0/${flow.id}${confirm === "delete" ? "" : `/${confirm}`}`,
+                    confirm === "delete" ? "DELETE" : "POST",
+                  ),
+                `Flow ${confirm === "delete" ? "deleted" : confirm === "publish" ? "published" : "deprecated"}.`,
+              ).then((ok) => {
+                if (ok && !scope.controller.signal.aborted) {
+                  setConfirm(null);
+                  if (confirm === "delete") setSelected("new");
+                }
+              });
+            }}
+          >
+            Confirm {confirm}
+          </Button>
+        </Dialog>
+      )}
+    </>
+  );
+}

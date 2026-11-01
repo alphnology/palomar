@@ -15,6 +15,18 @@ pub(crate) struct Upload {
 }
 
 pub(crate) fn decode(body: &Bytes, content_type: &str) -> Result<Upload, MediaError> {
+    decode_fields(
+        body,
+        content_type,
+        &["messaging_product", "type", "access_token"],
+    )
+}
+
+pub(crate) fn decode_fields(
+    body: &Bytes,
+    content_type: &str,
+    allowed: &[&str],
+) -> Result<Upload, MediaError> {
     let mime: mime::Mime = content_type.parse().map_err(|_| invalid())?;
     if mime.essence_str() != "multipart/form-data" {
         return Err(invalid());
@@ -73,7 +85,7 @@ pub(crate) fn decode(body: &Bytes, content_type: &str) -> Result<Upload, MediaEr
                 Bytes::copy_from_slice(bytes),
             ));
         } else {
-            if !matches!(name.as_str(), "messaging_product" | "type" | "access_token")
+            if !allowed.contains(&name.as_str())
                 || attributes.contains_key("filename")
                 || bytes.len() > 8192
                 || fields.contains_key(name)
