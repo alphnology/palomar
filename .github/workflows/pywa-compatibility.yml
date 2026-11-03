@@ -6,6 +6,11 @@ on:
     paths:
       - "compat/pywa/**"
       - "scripts/verify-pywa.sh"
+      - "scripts/generate-flow-crypto-fixture.mjs"
+      - "tests/fixtures/flow-crypto.json"
+      - "tests/fixtures/endpoint-flow.json"
+      - "tests/fixtures/choice-flow.json"
+      - ".node-version"
       - "src/**"
       - "crates/**"
       - "Cargo.*"
@@ -14,6 +19,11 @@ on:
     paths:
       - "compat/pywa/**"
       - "scripts/verify-pywa.sh"
+      - "scripts/generate-flow-crypto-fixture.mjs"
+      - "tests/fixtures/flow-crypto.json"
+      - "tests/fixtures/endpoint-flow.json"
+      - "tests/fixtures/choice-flow.json"
+      - ".node-version"
       - "src/**"
       - "crates/**"
       - "Cargo.*"
@@ -32,6 +42,9 @@ jobs:
         with:
           toolchain: "1.94"
       - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

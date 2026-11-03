@@ -25,14 +25,24 @@ export function FlowSender({
     [data, setData] = useState("{}");
   const [error, setError] = useState<string | null>(null);
   const phone = resolvePhone(state.data.phone_numbers, phoneId);
+  const endpoint = !!flow.endpoint_uri;
   let screens: string[] = [];
   let problem: string | null = null;
   try {
-    screens = readDefinition(asset ?? "").screens.map((s) => s.id);
+    const definition = readDefinition(asset ?? "");
+    if (!!definition.data_api_version !== endpoint)
+      throw new Error(
+        "Endpoint URLs require a data API 3.0 definition; static forms must omit both.",
+      );
+    screens = definition.screens.map((s) => s.id);
   } catch (error) {
     problem =
       error instanceof Error ? error.message : "Saved definition is not ready.";
   }
+  const [opening, setOpening] = useState<"data_exchange" | "navigate">(
+    "data_exchange",
+  );
+  const init = endpoint && opening === "data_exchange";
   const screen = screens.includes(screenId) ? screenId : (screens[0] ?? "");
   const locked =
     disabled ||
@@ -53,7 +63,7 @@ export function FlowSender({
           e.preventDefault();
           setError(null);
           try {
-            const values: unknown = JSON.parse(data);
+            const values: unknown = init ? {} : JSON.parse(data);
             if (!values || typeof values !== "object" || Array.isArray(values))
               throw new Error("Initial screen data must be a JSON object.");
             if (phone)
@@ -72,8 +82,10 @@ export function FlowSender({
                       flow_id: flow.id,
                       flow_cta: cta,
                       ...(token ? { flow_token: token } : {}),
-                      flow_action: "navigate",
-                      flow_action_payload: { screen, data: values },
+                      flow_action: init ? "data_exchange" : "navigate",
+                      ...(!init
+                        ? { flow_action_payload: { screen, data: values } }
+                        : {}),
                     },
                   },
                 },
@@ -115,19 +127,35 @@ export function FlowSender({
             />
           </label>
           <label>
-            Flow token (optional)
+            {endpoint ? "Flow token (required)" : "Flow token (optional)"}
             <input
               maxLength={256}
+              required={endpoint}
               value={token}
               disabled={locked}
               onChange={(e) => setToken(e.target.value)}
             />
           </label>
+          {endpoint && (
+            <label>
+              Flow opening action
+              <select
+                disabled={locked}
+                value={opening}
+                onChange={(e) =>
+                  setOpening(e.target.value as "data_exchange" | "navigate")
+                }
+              >
+                <option value="data_exchange">Load from endpoint (INIT)</option>
+                <option value="navigate">Open a saved screen</option>
+              </select>
+            </label>
+          )}
           <label>
             Initial Flow screen
             <select
               value={screen}
-              disabled={locked}
+              disabled={locked || init}
               onChange={(e) => setScreen(e.target.value)}
             >
               {screens.map((id) => (
@@ -155,7 +183,7 @@ export function FlowSender({
             rows={3}
             maxLength={8192}
             value={data}
-            disabled={locked}
+            disabled={locked || init}
             onChange={(e) => setData(e.target.value)}
           />
         </label>

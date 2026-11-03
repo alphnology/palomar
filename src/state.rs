@@ -36,6 +36,7 @@ pub(crate) struct Inner {
     pub db: RwLock<Db>,
     pub media: crate::media::Store,
     pub uploads: crate::uploads::Sessions,
+    pub flow_endpoint: crate::flows::endpoint::Runtime,
     requests: Mutex<VecDeque<RequestLog>>,
     sequence: AtomicU64,
     // Mutation order: event bus, then database/logs. Never reverse this lock order.
@@ -116,6 +117,7 @@ impl AppState {
                 db: RwLock::new(Db::seeded()),
                 media: crate::media::Store::new(),
                 uploads: crate::uploads::Sessions::default(),
+                flow_endpoint: crate::flows::endpoint::Runtime::new(),
                 requests: Mutex::new(VecDeque::with_capacity(REQUEST_LOG_CAPACITY)),
                 sequence: AtomicU64::new(1),
                 events: Mutex::new(EventBus::new()),
@@ -152,6 +154,10 @@ impl AppState {
             db.phone_waba(&media.phone_number_id)
                 .ok()
                 .map(str::to_owned)
+        } else if path.starts_with("/_palomar/flow-messages/")
+            && let Some(message) = db.messages.iter().find(|message| message.id == *id)
+        {
+            Some(message.waba_id.clone())
         } else if let Some(hook) = db.webhooks.iter().find(|hook| hook.id == *id) {
             Some(hook.waba_id.clone())
         } else if let Some(fault) = db.faults.iter().find(|fault| fault.id == *id) {

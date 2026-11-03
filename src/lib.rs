@@ -111,6 +111,11 @@ pub fn router(state: AppState) -> Router {
         .route("/_palomar/webhooks", get(control::webhooks))
         .route("/_palomar/media", get(control::media))
         .route("/_palomar/flows/{id}/asset", get(flows::upload::download))
+        .route("/_palomar/flow-messages/{id}", post(flows::forms::action))
+        .route(
+            "/_palomar/flows/{id}/exchange",
+            post(flows::endpoint::exchange),
+        )
         .route("/_palomar/phone_numbers", post(control::create_phone))
         .route("/_palomar/templates", get(control::templates))
         .route(

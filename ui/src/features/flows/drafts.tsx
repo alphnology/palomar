@@ -8,6 +8,7 @@ import {
 import type { ReactNode } from "react";
 import { useLive } from "../../state/LiveProvider";
 export interface FlowDraft {
+  endpoint?: string;
   name: string;
   categories: string[];
   json: string | null;

@@ -3,6 +3,8 @@
 from contextlib import ExitStack
 import argparse
 import base64
+import hashlib
+import hmac
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.metadata import version
@@ -217,6 +219,7 @@ def exercise(palomar, stack, report):
     templates(palomar, sdk, image, statuses, taps, report)
     interactive(palomar, sdk, image, statuses, inbound, report)
     flows(palomar, sdk, statuses, completions, expect_error, report)
+    encrypted_flows(palomar, sdk, statuses, completions, report)
 
     invalid = client(token="invalid-compatibility-token")
     expect_error(lambda: invalid.send_message(to=USER, text="Rejected"), 190, 401)
@@ -358,6 +361,105 @@ def interactive(palomar, sdk, image, statuses, inbound, report):
                             "location request answered with a location parsed by Pywa")
 
 
+def encrypted_flows(palomar, sdk, statuses, completions, report):
+    """Real HTTP, Pywa key registration, and independent Node/OpenSSL endpoint crypto."""
+    fixture = json.loads((ROOT / "tests/fixtures/flow-crypto.json").read_text())
+    check(bool(sdk.set_business_public_key(public_key=fixture["public_key"])),
+          "SDK Flow public key registration failed")
+    requests = []
+
+    class Endpoint(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length", "0"))
+            if length > 32768:
+                self.send_error(413)
+                return
+            body = self.rfile.read(length)
+            expected = "sha256=" + hmac.new(SECRET.encode(), body, hashlib.sha256).hexdigest()
+            if not hmac.compare_digest(self.headers.get("X-Hub-Signature-256", ""), expected):
+                self.send_error(432)
+                return
+            result = subprocess.run(["node", "compat/pywa/flow-endpoint.mjs"], input=body,
+                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                    cwd=ROOT, timeout=5, check=True)
+            value = json.loads(result.stdout)
+            requests.append(value["request"])
+            encrypted = value["response"].encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", str(len(encrypted)))
+            self.end_headers()
+            self.wfile.write(encrypted)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Endpoint)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        flow = sdk.create_flow(name="SDK encrypted endpoint", categories=["SURVEY"],
+                               endpoint_uri=f"http://127.0.0.1:{server.server_port}/flow")
+        for request in [{"version": "3.0", "action": "ping"},
+                        {"version": "3.0", "action": "INIT", "flow_token": "sdk-secret-token",
+                         "data": {"name": "Ana"}}]:
+            result = palomar.control("POST", f"/_palomar/flows/{flow.id}/exchange", {
+                "phone_number_id": PHONE, "request": request})
+            expected = {"data": {"status": "active"}} if request["action"] == "ping" else {
+                "screen": "WELCOME", "data": {"name": "Ana"}}
+            check(result == {"data": expected}, "Encrypted Flow response changed")
+        check(len(requests) == 2 and requests[1]["flow_token"] == "sdk-secret-token",
+              "Independent endpoint did not decrypt the request")
+        check(bool(sdk.delete_flow(flow.id)), "SDK endpoint draft cleanup failed")
+        from pywa import types
+        definition = json.loads((ROOT / "tests/fixtures/endpoint-flow.json").read_text())
+        dynamic = sdk.create_flow(name="SDK endpoint form", categories=["SURVEY"],
+                                  endpoint_uri=f"http://127.0.0.1:{server.server_port}/flow",
+                                  flow_json=definition, publish=True)
+        sent = sdk.send_message(to=USER, text="Complete the endpoint form", buttons=types.FlowButton(
+            title="Open form", flow_id=dynamic.id, flow_token="sdk-form-token",
+            flow_action_type=types.FlowActionType.DATA_EXCHANGE))
+        until(lambda: statuses, lambda values: (sent.id, "delivered") in values)
+        seen = len(completions)
+        path = f"/_palomar/flow-messages/{sent.id}"
+        session = None
+        def step(action, revision=None, form=None):
+            nonlocal session
+            body = {"phone_number_id": PHONE, "wa_id": USER, "action": action}
+            if revision is not None:
+                body["revision"] = revision
+                body["session"] = session
+            if form is not None:
+                body["form"] = form
+            result = palomar.control("POST", path, body)["data"]
+            session = result.get("session", session)
+            return result
+        opened = step("open")
+        check(opened["frame"]["screen"] == "DETAILS", "INIT did not select the first screen")
+        confirmation = step("submit", opened["revision"], {"name": "Ana"})
+        check(confirmation["frame"]["data"]["summary"] == "Hello Ana", "Endpoint data was lost")
+        previous = step("back", confirmation["revision"])
+        check(previous["frame"]["screen"] == "DETAILS", "Encrypted BACK failed")
+        confirmation = step("submit", previous["revision"], {"name": "Ana"})
+        check(bool(sdk.deprecate_flow(dynamic.id)), "Flow deprecation failed")
+        check(step("submit", confirmation["revision"], {})["complete"], "Endpoint SUCCESS failed")
+        completed = until(lambda: completions[seen:], bool)[0]
+        check(completed.token == "sdk-form-token" and completed.response == {"name": "Ana"},
+              "Pywa lost endpoint completion fields")
+        check(completed.reply_to_message.id == sent.id, "Endpoint completion lost its invitation")
+        check(step("open")["complete"], "Completed Flow did not remain completed")
+        check(len(requests) == 7, "Reopening a completed Flow called its endpoint again")
+        check(requests[4]["action"] == "BACK" and requests[4]["screen"] == "CONFIRM",
+              "BACK did not name the screen being left")
+
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+    report["passed"].append("SDK RSA public key setup and signed RSA-OAEP/AES-GCM ping/INIT "
+                            "round trips, revisioned forms, BACK and typed completion through an independent Node/OpenSSL endpoint")
+
+
 def flows(palomar, sdk, statuses, completions, expect_error, report):
     """Exercise Flow management, sending and completion using the pinned SDK."""
     from pywa import types
@@ -396,6 +498,22 @@ def flows(palomar, sdk, statuses, completions, expect_error, report):
     check(completed.token == "sdk-flow-token" and completed.response == {"name": "Ana"},
           "Pywa lost the Flow token or completion response")
     check(completed.reply_to_message.message_id == sent.id, "Flow completion lost context")
+    choices = json.loads((ROOT / "tests/fixtures/choice-flow.json").read_text())
+    choice_flow = sdk.create_flow(name="SDK rich choices", categories=["SURVEY"],
+                                  flow_json=choices, publish=True)
+    selected = {"delivery": "standard", "service": "express", "extras": ["standard"]}
+    choice_sent = sdk.send_message(to=USER, text="Choose your service", buttons=types.FlowButton(
+        title="Choose", flow_id=choice_flow.id, flow_token="sdk-choice-token",
+        flow_action_type=types.FlowActionType.NAVIGATE, flow_action_screen="DETAILS",
+        flow_action_payload={"options": choices["screens"][0]["data"]["options"]["__example__"]}))
+    until(lambda: statuses, lambda value: (choice_sent.id, "delivered") in value)
+    seen = len(completions)
+    palomar.control("POST", f"/_palomar/sessions/{USER}/messages", {
+        "type": "flow_completion", "context": {"message_id": choice_sent.id},
+        "flow_completion": {"steps": [{"screen": "DETAILS", "form": selected}]}})
+    choice_completed = until(lambda: completions[seen:], bool)[0]
+    check(choice_completed.token == "sdk-choice-token" and choice_completed.response == selected,
+          "SDK rich choice completion changed")
     expect_error(lambda: sdk.delete_flow(flow.id), 139004, 400)
     clone = sdk.create_flow(name="SDK clone", categories=["SURVEY"], clone_flow_id=flow.id)
     check(str(sdk.get_flow(clone.id).status) == "DRAFT", "SDK Flow clone is not a draft")

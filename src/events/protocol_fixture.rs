@@ -244,6 +244,10 @@ fn static_flow_messages_match_the_shared_fixture() {
             id: "2000000000000010".into(),
             name: "Survey".into(),
             mode: Mode::Published,
+            endpoint: false,
+            init: false,
+            completed: false,
+            endpoint_uri: None,
             token: Some("fixture-token".into()),
             cta: "Open".into(),
             header: None,
@@ -270,7 +274,41 @@ fn static_flow_messages_match_the_shared_fixture() {
         id: 2,
         kind: EventKind::MessageChanged(message),
     };
-    let encoded = serde_json::to_string_pretty(&[invitation, completion]).unwrap() + "\n";
+    let duplicate = |event: &Event, id| {
+        let EventKind::MessageChanged(message) = &event.kind else {
+            panic!("message fixture required")
+        };
+        Event {
+            id,
+            kind: EventKind::MessageChanged(message.clone()),
+        }
+    };
+    let mut endpoint = duplicate(&invitation, 3);
+    endpoint.id = 3;
+    if let EventKind::MessageChanged(message) = &mut endpoint.kind {
+        message.id = "wamid.endpoint-fixture".into();
+        if let MessageContent::Flow { flow, .. } = &mut message.content {
+            flow.endpoint = true;
+            flow.init = true;
+            flow.endpoint_uri = Some("https://endpoint.test/private?token=hidden".into());
+            flow.definition.data_api_version = Some("3.0".into());
+            flow.definition.screens[0].layout.children[1].on_click_action =
+                Some(crate::flows::r#static::Action::DataExchange {
+                    payload: serde_json::from_value(json!({"name":"${form.name}"})).unwrap(),
+                });
+        }
+    }
+    let mut completed = duplicate(&endpoint, 4);
+    completed.id = 4;
+    if let EventKind::MessageChanged(message) = &mut completed.kind
+        && let MessageContent::Flow { flow, .. } = &mut message.content
+    {
+        flow.completed = true;
+    }
+    let encoded = serde_json::to_string_pretty(&[invitation, completion, endpoint, completed])
+        .unwrap()
+        + "\n";
+    assert!(!encoded.contains("endpoint.test"));
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/protocol-flow-messages.json");
     if std::env::var("PALOMAR_UPDATE_PROTOCOL_FIXTURES").as_deref() == Ok("1") {

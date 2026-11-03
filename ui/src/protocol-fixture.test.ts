@@ -84,5 +84,5 @@ it("accepts Rust-serialized Flow invitations and nfm_reply completions", () => {
       "utf8",
     ),
   ) as unknown[];
-  expect(samples.map((s) => parseEvent(JSON.stringify(s)))).toHaveLength(2);
+  expect(samples.map((s) => parseEvent(JSON.stringify(s)))).toHaveLength(4);
 });

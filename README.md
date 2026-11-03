@@ -446,7 +446,7 @@ messages follow normal registration, blocking, service-window, fault and deliver
 rules. Accepted messages freeze their definition and initial data, so later edits,
 deletion or deprecation do not alter an invitation already sent.
 
-The simulator opens delivered invitations as forms. Its local completion command
+The simulator opens delivered invitations as forms. Static forms use the local completion command
 is `POST /_palomar/sessions/{user}/messages` with `type:"flow_completion"`,
 `phone_number_id`, `context:{message_id:"OUTBOUND_ID"}`, and
 `flow_completion:{steps:[{screen:"FIRST_SCREEN",form:{field:"value"}}]}`. Include
@@ -461,17 +461,109 @@ one-level Form wrappers, TextInput, TextArea, Dropdown, RadioButtonsGroup,
 CheckboxGroup, OptIn, DatePicker and one Footer per screen with navigate/complete.
 Only exact `${data.field}` and `${form.field}` references are interpreted; form
 references are restricted to action payloads. Text renders as plain text. Required
-fields, choice membership, character/selection limits, basic email/numeric input,
+fields, enabled choice membership, character/selection limits, basic email/numeric input,
 and calendar dates/ranges are checked on completion. Screen data declarations and
 routing models are advisory; this is a bounded static subset of Meta's schema.
 Messaging/preview bounds are 16 KiB per definition, 16 screens, 100 flattened
 components per screen, 32 navigation steps and 8 KiB per data/form/result object.
 Management still permits larger assets that cannot be sent in this subset.
 
-**Phone encryption and endpoint data exchange remain pending.** Endpoint definitions
-can be stored as drafts but cannot be published or sent yet. Unsupported components,
-properties, expressions and actions are rejected for static messaging/preview.
-See the [Flows plan](docs/plans/flows.md) for the validation and remaining increments.
+Choice rows support `id`, `title`, optional `description`, `metadata`, and `enabled`
+(default true), following the [Pywa DataSource contract](https://pywa.readthedocs.io/en/latest/content/flows/flow_json.html#pywa.types.flows.DataSource).
+Radio/checkbox rows show details beneath the title; native dropdowns combine them
+in the option text. Disabled choices remain visible but cannot be selected or
+submitted, including through local control requests. Rows can come from exact data
+references or inline arrays. Emulator bounds remain 1–50 rows with unique nonblank
+IDs/titles up to 80 characters, descriptions up to 300 and metadata up to 20.
+Optional text must be nonblank. All rows are validated before display, including
+disabled rows. Images, colors and row actions are outside this subset and rejected
+instead of silently ignored. This tightens messaging/preview and checkpoint restore
+validation for previously accepted rows using unsupported properties; management
+still retains such draft assets.
+
+Phone encryption setup and explicit endpoint diagnostics are also available:
+
+```sh
+curl -H 'Authorization: Bearer EMULATOR_TOKEN' \
+  --data-urlencode business_public_key@public.pem \
+  http://127.0.0.1:4590/v26.0/1000000000000201/whatsapp_business_encryption
+curl -H 'Authorization: Bearer EMULATOR_TOKEN' \
+  http://127.0.0.1:4590/v26.0/1000000000000201/whatsapp_business_encryption
+curl -H 'Authorization: Bearer EMULATOR_TOKEN' -H 'Content-Type: application/json' \
+  http://127.0.0.1:4590/_palomar/flows/FLOW_ID/exchange \
+  -d '{"phone_number_id":"1000000000000201","request":{"version":"3.0","action":"ping"}}'
+```
+
+Register a 2048-bit RSA public key in SubjectPublicKeyInfo PEM format (`BEGIN PUBLIC
+KEY`). The emulator never receives the endpoint's private key. GET returns the
+registered key and `business_public_key_signature_status:"VALID"`, meaning local
+key validation succeeded; an unset key returns an empty `data` array. This is not
+Meta key attestation. Keys are phone-owned, survive checkpoints, clear on reset,
+and are excluded from live snapshots. Scoped credentials govern setup and reads.
+
+Set the Flow's `endpoint_uri` through its Graph metadata API. HTTPS is supported;
+HTTP is accepted only for loopback development endpoints (`localhost`, IPv4/IPv6
+loopback). Explicit `/_palomar/flows/{id}/exchange` requires a write credential for
+the Flow and phone, which must share a WABA. Its `request` accepts data API `3.0`
+with `ping`, `INIT`, `BACK` or `data_exchange`; interactive requests require a
+`flow_token`, and BACK/data_exchange require a `screen`. Optional `data` is an
+object of up to 8 KiB. The decrypted endpoint response is returned under `data`.
+For example, INIT can use `{"version":"3.0","action":"INIT",
+"flow_token":"test-run","data":{"name":"Ana"}}`.
+
+Requests use fresh AES-128-GCM keys, 16-byte IVs, RSA-OAEP with SHA-256/MGF1-SHA-256,
+and `X-Hub-Signature-256` over the exact encrypted JSON body. Responses must be plain
+base64 ciphertext with the GCM tag appended, encrypted with the complemented IV.
+Bounds are 16 KiB plaintext, 32 KiB encoded response, four pending exchanges, two
+crypto workers and a ten-second HTTP deadline. Redirects and retries are disabled.
+Reset/shutdown cancels exchanges; key/endpoint changes invalidate pending results.
+Diagnostic bodies, AES material and decrypted results are not retained in journals
+or checkpoints. Treat the returned JSON as endpoint output, not a validated form.
+
+Endpoint-backed forms can now be published and sent in the supported component
+subset. Add `data_api_version:"3.0"` to the definition, configure `endpoint_uri`,
+and register a public key for the sending number. Publishing validates the local
+definition; it makes no endpoint health or Meta policy claim. Endpoint sends require
+a nonempty `flow_token`. Use `flow_action:"data_exchange"` with no
+`flow_action_payload` to load the first screen through encrypted INIT, or use
+`flow_action:"navigate"` with explicit screen/data. The portal includes public-key
+setup, endpoint URL editing, a sample definition and both opening modes.
+
+The simulator keeps each endpoint form on the server. Its local control is
+`POST /_palomar/flow-messages/{outbound-message-id}` with `phone_number_id`, `wa_id`,
+and `action:"open"`, `"submit"` or `"back"`. Open returns a `data` view containing
+an opaque `session`, `revision`, `step`, `frame:{screen,data,form}`, `back` and
+`complete`. Submit includes that session/revision and a `form` object; Back includes
+the session/revision. Stale or simultaneous
+steps are rejected. Validated Footer payloads drive local navigate/complete or
+signed encrypted data_exchange. Endpoint responses must name a screen in the frozen
+definition with renderable bounded data. Back restores prior fields and calls the
+endpoint when the screen being left sets `refresh_on_back:true`; BACK names that
+screen and must return the previous screen.
+
+An endpoint may close a terminal data_exchange screen with
+`{"screen":"SUCCESS","data":{"extension_message_response":{"params":
+{"flow_token":"THE_OFFERED_TOKEN","answer":"value"}}}}`. The token must match
+the invitation. The server derives the ordinary signed `nfm_reply` and records a
+completion marker atomically with the inbound message, preventing duplicate
+webhooks when the form is reopened or retried. Endpoint URLs are frozen privately
+with accepted messages; editing, deleting or deprecating the source does not redirect
+an existing invitation. Frozen URLs and completion markers survive checkpoints.
+
+Active forms are transient: at most 32 instance-wide, with 30-minute idle expiry
+and 32 successful steps per session. They are excluded from snapshots/checkpoints;
+reopening after restart starts from the invitation again, including INIT when
+requested. Completed invitations remain completed after restart. Closing the dialog
+cancels its browser requests; unfinished server work retains the existing network
+deadline and releases its reservation on completion/cancellation. Reload is explicit
+and no endpoint request is automatically retried; endpoints should use `flow_token`
+for business-side idempotency if a user retries after a lost response.
+
+The renderer still supports the documented component subset and exact references.
+Conditional visibility, component-level on-select exchange, arbitrary expressions,
+additional data API versions and full JSON Schema validation remain pending. Local
+preview uses example data; encrypted endpoint steps run from saved simulator
+invitations. See the [Flows plan](docs/plans/flows.md) for details.
 
 ## Template management
 
@@ -1261,7 +1353,10 @@ Build features in independently verifiable increments:
 | M5–M6: full UIs | CTA URL and location request messages implemented locally; product and call-permission interactive families, dynamic Flow exchange and OpenUI adoption remain | Remaining |
 | M7a: Flow management | Account-owned CRUD/cloning, static JSON assets, lifecycle, checkpoints and SDK contracts | Implemented locally; structural validation subset |
 | M7b: static Flows | Portal editor/preview, Flow sends, simulator forms and nfm_reply | Implemented locally; bounded static subset |
-| M7–M8: advanced API | Encrypted Flow exchange, commerce and call signaling | Planned |
+| M7c: encrypted endpoint foundation | Phone public keys, signed/encrypted endpoint diagnostics, checkpoints and independent crypto fixtures | Implemented locally; API 3.0 subset |
+| M7d: endpoint forms | Frozen endpoint sends, revisioned simulator forms, encrypted INIT/BACK/data_exchange and normal completion webhooks | Implemented locally; common component subset |
+| M7e: richer Flow choices | Descriptions, metadata and disabled selections across shared forms, server validation and SDK fixtures | Implemented locally; text-only rows |
+| M7–M8: advanced API | Broader Flow schema/components, commerce and call signaling | Planned |
 | M9a: persistence | Versioned atomic manifest, media checkpoints, exclusive process lease, conservative restart semantics | Implemented locally |
 | M9b: distribution | Container build/smoke CI and manual cross-platform artifact workflow | Added; container execution requires Docker access |
 | M9c: SDK compatibility | Versioned client integration matrix | Paloma 0.1.0 captured requests and live runner pass; other SDKs pending |

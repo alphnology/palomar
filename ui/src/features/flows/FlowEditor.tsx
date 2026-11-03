@@ -5,6 +5,7 @@ import { useFlowDraft } from "./drafts";
 import type { FlowDraft } from "./drafts";
 import { FlowPlayer } from "./FlowPlayer";
 import { readDefinition, examples } from "./runtime";
+import { endpointSample } from "./sample";
 import { sample } from "./sample";
 const categories = [
   "SIGN_UP",
@@ -37,6 +38,7 @@ export function FlowEditor({
     name: flow?.name ?? "",
     categories: flow?.categories ?? ["SURVEY"],
     json: null,
+    endpoint: flow?.endpoint_uri ?? "",
   };
   const raw = value.json ?? asset ?? (flow ? "" : sample);
   const locked = disabled || (!!flow && flow.status !== "DRAFT");
@@ -82,6 +84,16 @@ export function FlowEditor({
           void submit();
         }}
       >
+        <label>
+          Endpoint URL (optional)
+          <input
+            type="url"
+            maxLength={2048}
+            disabled={locked}
+            value={value.endpoint ?? flow?.endpoint_uri ?? ""}
+            onChange={(e) => setDraft({ ...value, endpoint: e.target.value })}
+          />
+        </label>
         <label>
           Flow name
           <input
@@ -137,6 +149,13 @@ export function FlowEditor({
             onClick={() => setDraft({ ...value, json: sample })}
           >
             Use sample definition
+          </Button>
+          <Button
+            type="button"
+            disabled={locked}
+            onClick={() => setDraft({ ...value, json: endpointSample })}
+          >
+            Use endpoint definition
           </Button>
           <Button
             type="button"

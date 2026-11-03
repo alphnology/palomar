@@ -26,6 +26,10 @@ pub(crate) struct Db {
     pub templates: BTreeMap<String, crate::templates::Template>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub flows: BTreeMap<String, crate::flows::Flow>,
+    #[serde(skip)]
+    pub flow_keys: BTreeMap<String, String>,
+    #[serde(skip)]
+    pub flow_forms: BTreeMap<String, crate::flows::forms::Session>,
     pub media: BTreeMap<String, crate::media::Media>,
     pub messages: VecDeque<Message>,
     pub webhooks: VecDeque<crate::webhook::Webhook>,
@@ -111,6 +115,8 @@ impl Db {
                 .collect(),
             templates: BTreeMap::new(),
             flows: BTreeMap::new(),
+            flow_keys: BTreeMap::new(),
+            flow_forms: BTreeMap::new(),
             media: BTreeMap::new(),
             messages: VecDeque::new(),
             webhooks: VecDeque::new(),

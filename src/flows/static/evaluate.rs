@@ -261,7 +261,25 @@ pub(crate) fn options(node: &Node, data: &Map<String, Value>) -> Result<Vec<Stri
         .filter(|a| !a.is_empty() && a.len() <= 50)
         .ok_or_else(invalid)?;
     let mut ids = Vec::new();
+    let mut selectable = Vec::new();
     for row in rows {
+        let properties = row.as_object().ok_or_else(invalid)?;
+        if properties.keys().any(|key| {
+            !matches!(
+                key.as_str(),
+                "id" | "title" | "description" | "metadata" | "enabled"
+            )
+        }) || [("description", 300), ("metadata", 20)]
+            .iter()
+            .any(|(key, max)| {
+                properties
+                    .get(*key)
+                    .is_some_and(|v| !v.as_str().is_some_and(|s| bounded(s, *max)))
+            })
+            || properties.get("enabled").is_some_and(|v| !v.is_boolean())
+        {
+            return Err(invalid());
+        }
         let id = row["id"]
             .as_str()
             .filter(|s| bounded(s, 80))
@@ -270,8 +288,11 @@ pub(crate) fn options(node: &Node, data: &Map<String, Value>) -> Result<Vec<Stri
             return Err(invalid());
         }
         ids.push(id.to_owned());
+        if row["enabled"] != false {
+            selectable.push(id.to_owned());
+        }
     }
-    Ok(ids)
+    Ok(selectable)
 }
 fn validate_form(
     screen: &Screen,
@@ -439,10 +460,42 @@ pub(crate) fn complete(
                 check_data(&response)?;
                 return response.as_object().cloned().ok_or_else(invalid);
             }
-            Action::Complete { .. } => return Err(invalid()),
+            Action::Complete { .. } | Action::DataExchange { .. } => return Err(invalid()),
         }
     }
     Err(EngineError::Invalid(
         "Flow completion must reach a terminal complete action.",
     ))
+}
+
+/// Validate defaults and submitted fields before deriving a single Footer action.
+pub(crate) fn step_action(
+    screen: &Screen,
+    data: &Map<String, Value>,
+    submitted: &Map<String, Value>,
+) -> Result<Action, EngineError> {
+    let mut form = initial_form(screen, data)?;
+    form.extend(submitted.clone());
+    validate_form(screen, data, &form)?;
+    let footer = flatten(&screen.layout.children)
+        .into_iter()
+        .find(|n| n.r#type == "Footer")
+        .ok_or_else(invalid)?;
+    let resolved = |payload: &Map<String, Value>| -> Result<Map<String, Value>, EngineError> {
+        let value = resolve(&Value::Object(payload.clone()), data, &form)?;
+        check_data(&value)?;
+        value.as_object().cloned().ok_or_else(invalid)
+    };
+    match footer.on_click_action.as_ref().ok_or_else(invalid)? {
+        Action::Navigate { next, payload } => Ok(Action::Navigate {
+            next: next.clone(),
+            payload: resolved(payload)?,
+        }),
+        Action::Complete { payload } => Ok(Action::Complete {
+            payload: resolved(payload)?,
+        }),
+        Action::DataExchange { payload } => Ok(Action::DataExchange {
+            payload: resolved(payload)?,
+        }),
+    }
 }

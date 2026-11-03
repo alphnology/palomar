@@ -1,0 +1,90 @@
+{
+  "version": "7.3",
+  "screens": [
+    {
+      "id": "DETAILS",
+      "title": "Choose a service",
+      "data": {
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "standard",
+              "title": "Standard",
+              "description": "Delivery in 3–5 days",
+              "metadata": "Free"
+            },
+            {
+              "id": "express",
+              "title": "Express",
+              "description": "Next business day",
+              "metadata": "$10"
+            },
+            {
+              "id": "sold-out",
+              "title": "Unavailable",
+              "description": "No slots remaining",
+              "enabled": false
+            }
+          ]
+        }
+      },
+      "terminal": true,
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "Dropdown",
+            "name": "delivery",
+            "label": "Delivery",
+            "data-source": "${data.options}",
+            "required": true
+          },
+          {
+            "type": "RadioButtonsGroup",
+            "name": "service",
+            "data-source": "${data.options}",
+            "label": "Service",
+            "required": true
+          },
+          {
+            "type": "CheckboxGroup",
+            "name": "extras",
+            "data-source": "${data.options}",
+            "label": "Extras",
+            "required": true
+          },
+          {
+            "type": "Footer",
+            "label": "Submit",
+            "on-click-action": {
+              "name": "complete",
+              "payload": {
+                "delivery": "${form.delivery}",
+                "service": "${form.service}",
+                "extras": "${form.extras}"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -477,6 +477,12 @@
 .flow-player fieldset {
   min-width: 0;
 }
+.flow-choice-copy {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .flow-screen-title {
   font-weight: 600;
 }

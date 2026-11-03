@@ -107,6 +107,49 @@ function Player({
         <pre>{JSON.stringify(result, null, 2)}</pre>
       </div>
     );
+  return (
+    <FlowScreenForm
+      screen={screen}
+      data={frame.data}
+      form={frame.form}
+      step={frames.length}
+      locked={locked}
+      error={error}
+      update={update}
+      next={next}
+      back={
+        frames.length > 1
+          ? () => {
+              setError(null);
+              setFrames((p) => p.slice(0, -1));
+            }
+          : undefined
+      }
+    />
+  );
+}
+export function FlowScreenForm({
+  screen,
+  data,
+  form,
+  step,
+  locked,
+  error,
+  update,
+  next,
+  back,
+}: {
+  screen: import("../../lib/protocol/flows").FlowScreen;
+  data: Values;
+  form: Values;
+  step: number;
+  locked: boolean;
+  error: string | null;
+  update: (name: string, value: unknown) => void;
+  next: () => Promise<void>;
+  back?: () => void;
+}) {
+  const frame = { data, form };
   let content;
   try {
     content = fields(screen).map((node, index) => {
@@ -129,7 +172,7 @@ function Player({
         );
       return (
         <FlowInput
-          key={`${frame.screen}:${node.name}`}
+          key={`${screen.id}:${node.name}`}
           node={node}
           title={title}
           data={frame.data}
@@ -151,8 +194,7 @@ function Player({
   return (
     <div className="flow-player">
       <p className="flow-screen-title">
-        {screen.title ?? "Flow"}{" "}
-        <span className="muted">· Step {frames.length}</span>
+        {screen.title ?? "Flow"} <span className="muted">· Step {step}</span>
       </p>
       <form
         onSubmit={(e) => {
@@ -167,15 +209,8 @@ function Player({
           {error}
         </p>
       )}
-      {frames.length > 1 && (
-        <Button
-          type="button"
-          disabled={locked}
-          onClick={() => {
-            setError(null);
-            setFrames((p) => p.slice(0, -1));
-          }}
-        >
+      {back && (
+        <Button type="button" disabled={locked} onClick={back}>
           Back
         </Button>
       )}
@@ -223,6 +258,7 @@ function FlowInput({
             <input
               type={radio ? "radio" : "checkbox"}
               name={node.name}
+              disabled={option.enabled === false}
               required={radio && node.required}
               checked={
                 radio
@@ -241,7 +277,13 @@ function FlowInput({
                 )
               }
             />
-            {option.title}
+            <span className="flow-choice-copy">
+              <span>{option.title}</span>
+              {option.description && <small>{option.description}</small>}
+              {option.metadata && (
+                <small className="muted">{option.metadata}</small>
+              )}
+            </span>
           </label>
         ))}
       </fieldset>
@@ -258,8 +300,14 @@ function FlowInput({
         >
           <option value="">Choose an option</option>
           {options(node, data).map((option) => (
-            <option key={option.id} value={option.id}>
-              {option.title}
+            <option
+              key={option.id}
+              value={option.id}
+              disabled={option.enabled === false}
+            >
+              {[option.title, option.description, option.metadata]
+                .filter(Boolean)
+                .join(" · ")}
             </option>
           ))}
         </select>

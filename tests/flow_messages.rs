@@ -392,3 +392,77 @@ async fn flows_obey_service_windows_and_offline_delivery() {
         StatusCode::OK
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn rich_choices_reject_disabled_selections_and_malformed_rows() {
+    let (app, _) = application(&[]);
+    // Produced by pinned Pywa FlowJSON/DataSource, shared with UI and SDK contracts.
+    let definition: Value =
+        serde_json::from_str(include_str!("fixtures/choice-flow.json")).unwrap();
+    let rows = definition["screens"][0]["data"]["options"]["__example__"].clone();
+    let id = create(&app, definition).await;
+    let mut offer = invitation(&id);
+    offer["interactive"]["action"]["parameters"]["flow_action_payload"]["data"] =
+        json!({"options": rows});
+    let (status, sent) = call(&app, Method::POST, SEND, Some(offer.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{sent}");
+    let parent = sent["messages"][0]["id"].as_str().unwrap();
+    for _ in 0..3 {
+        tokio::time::advance(std::time::Duration::from_millis(100)).await;
+        tokio::task::yield_now().await;
+    }
+    let good = json!({"delivery":"standard","service":"express","extras":["standard"]});
+    for (field, invalid) in [
+        ("delivery", json!("sold-out")),
+        ("service", json!("sold-out")),
+        ("extras", json!(["standard", "sold-out"])),
+    ] {
+        let mut form = good.clone();
+        form[field] = invalid;
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            INBOUND,
+            Some(completion(
+                parent,
+                &json!([{"screen":"DETAILS","form":form}]),
+            )),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    }
+    assert_eq!(
+        call(
+            &app,
+            Method::POST,
+            INBOUND,
+            Some(completion(
+                parent,
+                &json!([{"screen":"DETAILS","form":good}])
+            ))
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+
+    for (key, invalid) in [
+        ("description", json!(42)),
+        ("description", json!("x".repeat(301))),
+        ("metadata", json!("x".repeat(21))),
+        ("enabled", json!("false")),
+        ("enabled", Value::Null),
+        ("id", json!("standard")),
+        ("image", json!("unsupported")),
+        (
+            "on-select-action",
+            json!({"name":"data_exchange","payload":{}}),
+        ),
+    ] {
+        let mut malformed = offer.clone();
+        malformed["interactive"]["action"]["parameters"]["flow_action_payload"]["data"]["options"]
+            [2][key] = invalid;
+        let (status, body) = call(&app, Method::POST, SEND, Some(malformed)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{key}: {body}");
+    }
+}

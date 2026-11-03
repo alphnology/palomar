@@ -75,3 +75,63 @@ export const sample = JSON.stringify(
   null,
   2,
 );
+
+export const endpointSample = JSON.stringify(
+  {
+    version: "7.3",
+    data_api_version: "3.0",
+    screens: [
+      {
+        id: "DETAILS",
+        title: "Your details",
+        data: { name: { type: "string", __example__: "" } },
+        layout: {
+          type: "SingleColumnLayout",
+          children: [
+            {
+              type: "TextInput",
+              name: "name",
+              label: "Your name",
+              required: true,
+              "init-value": "${data.name}",
+            },
+            {
+              type: "Footer",
+              label: "Continue",
+              "on-click-action": {
+                name: "data_exchange",
+                payload: { name: "${form.name}" },
+              },
+            },
+          ],
+        },
+      },
+      {
+        id: "CONFIRM",
+        title: "Confirm your details",
+        terminal: true,
+        refresh_on_back: true,
+        data: {
+          name: { type: "string", __example__: "Ana" },
+          summary: { type: "string", __example__: "Ready to submit" },
+        },
+        layout: {
+          type: "SingleColumnLayout",
+          children: [
+            { type: "TextBody", text: "${data.summary}" },
+            {
+              type: "Footer",
+              label: "Submit",
+              "on-click-action": {
+                name: "data_exchange",
+                payload: { name: "${data.name}" },
+              },
+            },
+          ],
+        },
+      },
+    ],
+  },
+  null,
+  2,
+);

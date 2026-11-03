@@ -135,10 +135,7 @@ impl Webhook {
                 json!(timestamp.parse::<u64>().map_err(|_| EngineError::Signing)?);
         }
         let body = envelope.to_string();
-        let mut signer =
-            Hmac::<Sha256>::new_from_slice(secret.as_bytes()).map_err(|_| EngineError::Signing)?;
-        signer.update(body.as_bytes());
-        let signature = format!("sha256={:x}", signer.finalize().into_bytes());
+        let signature = signature(&body, secret)?;
         Ok(Self {
             waba_id: waba_id.into(),
             id,
@@ -266,4 +263,12 @@ fn business_number(db: &Db, phone_id: &str) -> String {
                 .filter(char::is_ascii_digit)
                 .collect()
         })
+}
+
+/// Sign the exact UTF-8 HTTP body for callbacks and encrypted Flow exchanges.
+pub(crate) fn signature(body: &str, secret: &str) -> Result<String, EngineError> {
+    let mut signer =
+        Hmac::<Sha256>::new_from_slice(secret.as_bytes()).map_err(|_| EngineError::Signing)?;
+    signer.update(body.as_bytes());
+    Ok(format!("sha256={:x}", signer.finalize().into_bytes()))
 }

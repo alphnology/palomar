@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Button, Dialog } from "../../components/ui/Primitives";
 import type { Message } from "../../protocol";
+import { EndpointPlayer } from "./EndpointPlayer";
 import { FlowPlayer } from "./FlowPlayer";
 export function FlowMessage({
   message,
@@ -13,6 +14,9 @@ export function FlowMessage({
 }) {
   const [open, setOpen] = useState(false);
   const flow = message.flow;
+  useEffect(() => {
+    if (flow?.completed) setOpen(false);
+  }, [flow?.completed]);
   if (!flow) return null;
   return (
     <div className="flow-invitation">
@@ -20,28 +24,40 @@ export function FlowMessage({
       {flow.footer && <small>{flow.footer}</small>}
       <Button
         type="button"
-        disabled={disabled || !["delivered", "read"].includes(message.status)}
+        disabled={
+          disabled ||
+          flow.completed ||
+          !["delivered", "read"].includes(message.status)
+        }
         onClick={() => setOpen(true)}
       >
-        {flow.cta}
+        {flow.completed ? "Flow completed" : flow.cta}
       </Button>
       {open && (
         <Dialog title={flow.name} close={() => setOpen(false)}>
-          <FlowPlayer
-            definition={flow.definition}
-            start={flow.screen}
-            data={flow.data}
-            disabled={disabled}
-            complete={async (steps) => {
-              const accepted = await reply({
-                type: "flow_completion",
-                context: { message_id: message.id },
-                flow_completion: { steps },
-              });
-              if (accepted) setOpen(false);
-              return accepted;
-            }}
-          />
+          {flow.endpoint ? (
+            <EndpointPlayer
+              message={message}
+              disabled={disabled}
+              close={() => setOpen(false)}
+            />
+          ) : (
+            <FlowPlayer
+              definition={flow.definition}
+              start={flow.screen}
+              data={flow.data}
+              disabled={disabled}
+              complete={async (steps) => {
+                const accepted = await reply({
+                  type: "flow_completion",
+                  context: { message_id: message.id },
+                  flow_completion: { steps },
+                });
+                if (accepted) setOpen(false);
+                return accepted;
+              }}
+            />
+          )}
           <Button type="button" onClick={() => setOpen(false)}>
             Close Flow
           </Button>

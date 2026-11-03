@@ -82,5 +82,130 @@
       "callback_data": null,
       "reply_to": "wamid.flow-fixture"
     }
+  },
+  {
+    "id": 3,
+    "type": "message_changed",
+    "data": {
+      "waba_id": "1000000000000101",
+      "id": "wamid.endpoint-fixture",
+      "phone_number_id": "1000000000000201",
+      "wa_id": "15551230001",
+      "direction": "outbound",
+      "body": "Welcome",
+      "flow": {
+        "id": "2000000000000010",
+        "name": "Survey",
+        "mode": "published",
+        "token": "fixture-token",
+        "cta": "Open",
+        "header": null,
+        "footer": null,
+        "screen": "WELCOME",
+        "data": {},
+        "definition": {
+          "version": "7.3",
+          "data_api_version": "3.0",
+          "screens": [
+            {
+              "id": "WELCOME",
+              "terminal": true,
+              "data": {},
+              "layout": {
+                "type": "SingleColumnLayout",
+                "children": [
+                  {
+                    "type": "TextInput",
+                    "name": "name",
+                    "label": "Your name",
+                    "required": true
+                  },
+                  {
+                    "type": "Footer",
+                    "label": "Done",
+                    "on-click-action": {
+                      "name": "data_exchange",
+                      "payload": {
+                        "name": "${form.name}"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "endpoint": true,
+        "init": true
+      },
+      "status": "delivered",
+      "timestamp": "1700000000",
+      "error": null,
+      "callback_data": null,
+      "reply_to": null
+    }
+  },
+  {
+    "id": 4,
+    "type": "message_changed",
+    "data": {
+      "waba_id": "1000000000000101",
+      "id": "wamid.endpoint-fixture",
+      "phone_number_id": "1000000000000201",
+      "wa_id": "15551230001",
+      "direction": "outbound",
+      "body": "Welcome",
+      "flow": {
+        "id": "2000000000000010",
+        "name": "Survey",
+        "mode": "published",
+        "token": "fixture-token",
+        "cta": "Open",
+        "header": null,
+        "footer": null,
+        "screen": "WELCOME",
+        "data": {},
+        "definition": {
+          "version": "7.3",
+          "data_api_version": "3.0",
+          "screens": [
+            {
+              "id": "WELCOME",
+              "terminal": true,
+              "data": {},
+              "layout": {
+                "type": "SingleColumnLayout",
+                "children": [
+                  {
+                    "type": "TextInput",
+                    "name": "name",
+                    "label": "Your name",
+                    "required": true
+                  },
+                  {
+                    "type": "Footer",
+                    "label": "Done",
+                    "on-click-action": {
+                      "name": "data_exchange",
+                      "payload": {
+                        "name": "${form.name}"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "endpoint": true,
+        "init": true,
+        "completed": true
+      },
+      "status": "delivered",
+      "timestamp": "1700000000",
+      "error": null,
+      "callback_data": null,
+      "reply_to": null
+    }
   }
 ]

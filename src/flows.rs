@@ -1,5 +1,8 @@
 //! Bounded Flow records are account-owned; JSON assets and lifecycle changes commit atomically.
 
+mod crypto;
+pub(crate) mod endpoint;
+pub(crate) mod forms;
 pub(crate) mod json;
 pub(crate) mod messaging;
 pub(crate) mod r#static;
@@ -62,22 +65,35 @@ fn asset_bytes<S: Serializer>(asset: &Option<Arc<str>>, serializer: S) -> Result
     serializer.serialize_some(&asset.as_ref().map(|asset| asset.len()))
 }
 
-pub(crate) fn validate_endpoint(endpoint: Option<&str>) -> Result<(), EngineError> {
-    if endpoint.is_some_and(|value| {
-        value.len() > 2048
-            || !reqwest::Url::parse(value).is_ok_and(|url| {
-                url.scheme() == "https"
-                    && url.host_str().is_some()
-                    && url.username().is_empty()
-                    && url.password().is_none()
-                    && url.fragment().is_none()
-            })
-    }) {
-        return Err(EngineError::Invalid(
-            "Flow endpoints require an https URL without credentials or fragments.",
-        ));
+pub(crate) fn endpoint_url(value: &str) -> Result<reqwest::Url, EngineError> {
+    let invalid = || {
+        EngineError::Invalid(
+            "Flow endpoints require HTTPS, or HTTP on loopback, without credentials or fragments.",
+        )
+    };
+    let url = reqwest::Url::parse(value).map_err(|_| invalid())?;
+    let loopback = url.host_str().is_some_and(|host| {
+        host.eq_ignore_ascii_case("localhost")
+            || host
+                .trim_start_matches('[')
+                .trim_end_matches(']')
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(|ip| ip.is_loopback())
+    });
+    if value.len() > 2048
+        || value.chars().any(char::is_control)
+        || url.host_str().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.fragment().is_some()
+        || !(url.scheme() == "https" || url.scheme() == "http" && loopback)
+    {
+        return Err(invalid());
     }
-    Ok(())
+    Ok(url)
+}
+pub(crate) fn validate_endpoint(endpoint: Option<&str>) -> Result<(), EngineError> {
+    endpoint.map(endpoint_url).transpose().map(|_| ())
 }
 
 impl Flow {
@@ -107,6 +123,14 @@ impl Flow {
     }
 
     fn publishable(&self) -> bool {
+        if self.metadata.endpoint_uri.is_some() {
+            return self.validation_errors.is_empty()
+                && self
+                    .asset
+                    .as_deref()
+                    .and_then(|raw| r#static::Definition::parse(raw).ok())
+                    .is_some_and(|d| d.data_api_version.as_deref() == Some("3.0"));
+        }
         self.asset.is_some()
             && self.validation_errors.is_empty()
             && self.metadata.endpoint_uri.is_none()

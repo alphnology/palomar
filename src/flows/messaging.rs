@@ -81,6 +81,14 @@ pub(crate) struct Sent {
     pub screen: String,
     pub data: Map<String, Value>,
     pub definition: Definition,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub endpoint: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub init: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub completed: bool,
+    #[serde(skip)]
+    pub endpoint_uri: Option<String>,
 }
 impl Send {
     pub(crate) fn parse(params: &Params) -> Result<Self, EngineError> {
@@ -103,7 +111,7 @@ impl Send {
             || params
                 .flow_action
                 .as_deref()
-                .is_some_and(|s| s != "navigate")
+                .is_some_and(|s| !matches!(s, "navigate" | "data_exchange"))
             || !r#static::bounded(&self.body.text, 1024)
             || self
                 .header
@@ -144,14 +152,25 @@ impl Send {
         if !matches!(
             (params.mode, flow.metadata.status),
             (Mode::Published, Status::Published) | (Mode::Draft, Status::Draft)
-        ) || flow.metadata.endpoint_uri.is_some()
-            || !flow.validation_errors.is_empty()
+        ) || !flow.validation_errors.is_empty()
         {
             return Err(EngineError::Invalid(
                 "Send a valid static Flow in its matching published/draft mode.",
             ));
         }
         let definition = Definition::parse(flow.asset.as_deref().ok_or_else(r#static::invalid)?)?;
+        let endpoint = flow.metadata.endpoint_uri.is_some();
+        let init = params.flow_action.as_deref() == Some("data_exchange");
+        if endpoint != definition.data_api_version.is_some()
+            || init && (!endpoint || params.flow_action_payload.is_some())
+            || endpoint
+                && (!db.flow_keys.contains_key(phone)
+                    || params.flow_token.as_ref().is_none_or(String::is_empty))
+        {
+            return Err(EngineError::Invalid(
+                "Endpoint Flows require data API 3.0, a phone public key and a nonempty flow_token; data_exchange starts without an action payload.",
+            ));
+        }
         let (screen, data) = params.flow_action_payload.map_or_else(
             || (definition.screens[0].id.clone(), Map::new()),
             |s| (s.screen, s.data),
@@ -167,6 +186,10 @@ impl Send {
             screen,
             data,
             definition,
+            endpoint,
+            init,
+            completed: false,
+            endpoint_uri: flow.metadata.endpoint_uri.clone(),
         };
         sent.validate()?;
         Ok(MessageContent::Flow {
@@ -178,6 +201,21 @@ impl Send {
 impl Sent {
     pub(crate) fn validate(&self) -> Result<(), EngineError> {
         self.definition.validate()?;
+        if self.completed && !self.endpoint {
+            return Err(r#static::invalid());
+        }
+        if self.endpoint != self.endpoint_uri.is_some()
+            || self.endpoint != self.definition.data_api_version.is_some()
+            || self.init && !self.endpoint
+        {
+            return Err(r#static::invalid());
+        }
+        if let Some(uri) = &self.endpoint_uri {
+            super::endpoint_url(uri)?;
+        }
+        if self.endpoint && self.token.as_ref().is_none_or(String::is_empty) {
+            return Err(r#static::invalid());
+        }
         if !r#static::bounded(&self.cta, 20)
             || self
                 .token
@@ -196,7 +234,9 @@ impl Sent {
         }
         r#static::check_data(&Value::Object(self.data.clone()))?;
         let screen = self.definition.screen(&self.screen)?;
-        r#static::prepare(screen, &self.data)?;
+        if !self.init {
+            r#static::prepare(screen, &self.data)?;
+        }
         Ok(())
     }
 }
@@ -249,6 +289,11 @@ impl Completion {
             .ok_or(EngineError::Invalid(
                 "Flow completion must reference a retained, delivered Flow message in this conversation.",
             ))?;
+        if flow.endpoint {
+            return Err(EngineError::Invalid(
+                "Use the server-owned endpoint Flow session.",
+            ));
+        }
         let mut response =
             r#static::complete(&flow.definition, &flow.screen, &flow.data, &self.steps)?;
         if let Some(token) = &flow.token {

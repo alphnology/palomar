@@ -18,6 +18,7 @@ export interface FlowNode {
   "on-click-action"?: FlowAction;
 }
 export type FlowAction =
+  | { name: "data_exchange"; payload: Record<string, unknown> }
   | { name: "complete"; payload: Record<string, unknown> }
   | {
       name: "navigate";
@@ -29,15 +30,20 @@ export interface FlowScreen {
   title?: string;
   terminal?: boolean;
   success?: boolean;
+  refresh_on_back?: boolean;
   data?: Record<string, unknown>;
   layout: { type: "SingleColumnLayout"; children: FlowNode[] };
 }
 export interface FlowDefinition {
+  data_api_version?: string;
   version: string;
   screens: FlowScreen[];
   routing_model?: Record<string, string[]>;
 }
 export interface SentFlow {
+  endpoint?: boolean;
+  init?: boolean;
+  completed?: boolean;
   id: string;
   name: string;
   mode: "published" | "draft";
@@ -56,7 +62,7 @@ function action(value: unknown): value is FlowAction {
   return (
     object(value) &&
     object(value.payload) &&
-    (value.name === "complete" ||
+    (["complete", "data_exchange"].includes(String(value.name)) ||
       (value.name === "navigate" &&
         object(value.next) &&
         value.next.type === "screen" &&
@@ -96,6 +102,8 @@ export function isDefinition(value: unknown): value is FlowDefinition {
   return (
     object(value) &&
     typeof value.version === "string" &&
+    (value.data_api_version === undefined ||
+      value.data_api_version === "3.0") &&
     (value.routing_model === undefined ||
       (object(value.routing_model) &&
         Object.values(value.routing_model).every(
@@ -109,6 +117,8 @@ export function isDefinition(value: unknown): value is FlowDefinition {
         object(s) &&
         typeof s.id === "string" &&
         (s.title === undefined || typeof s.title === "string") &&
+        (s.refresh_on_back === undefined ||
+          typeof s.refresh_on_back === "boolean") &&
         (s.success === undefined || typeof s.success === "boolean") &&
         (s.terminal === undefined || typeof s.terminal === "boolean") &&
         (s.data === undefined || object(s.data)) &&
@@ -123,6 +133,9 @@ export function isDefinition(value: unknown): value is FlowDefinition {
 export function isSentFlow(value: unknown): value is SentFlow {
   return (
     object(value) &&
+    ["endpoint", "init", "completed"].every(
+      (k) => value[k] === undefined || typeof value[k] === "boolean",
+    ) &&
     typeof value.id === "string" &&
     typeof value.name === "string" &&
     ["published", "draft"].includes(String(value.mode)) &&

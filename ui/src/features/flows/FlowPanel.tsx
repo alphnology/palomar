@@ -6,6 +6,7 @@ import { useCredential } from "../../state/credentials";
 import type { Snapshot } from "../../protocol";
 import type { FlowDraft } from "./drafts";
 import { FlowEditor } from "./FlowEditor";
+import { FlowKeys } from "./FlowKeys";
 import { FlowSender } from "./FlowSender";
 export function FlowPanel({
   state,
@@ -118,6 +119,10 @@ export function FlowPanel({
           await api(`/v26.0/${flow.id}`, "POST", {
             name: draft.name,
             categories: draft.categories,
+            ...(draft.endpoint !== undefined &&
+            draft.endpoint !== (flow.endpoint_uri ?? "")
+              ? { endpoint_uri: draft.endpoint }
+              : {}),
           });
           const body = new FormData();
           body.set("name", "flow.json");
@@ -133,6 +138,7 @@ export function FlowPanel({
             name: draft.name,
             categories: draft.categories,
             flow_json: draft.json,
+            ...(draft.endpoint ? { endpoint_uri: draft.endpoint } : {}),
           });
       },
       flow
@@ -146,8 +152,8 @@ export function FlowPanel({
       <section className="panel">
         <h2>WhatsApp Flows</h2>
         <p className="muted">
-          Manage static forms in this account. Endpoint exchange and encrypted
-          data channels are not supported yet.
+          Manage forms in this account. Endpoint Flows use signed, encrypted
+          exchange with your configured endpoint.
         </p>
         <Field label="Flow access token">
           <input
@@ -194,6 +200,20 @@ export function FlowPanel({
           </p>
         )}
       </section>
+      <FlowKeys
+        state={state}
+        token={token}
+        disabled={disabled}
+        save={(phone, key) =>
+          run(
+            () =>
+              api(`/v26.0/${phone}/whatsapp_business_encryption`, "POST", {
+                business_public_key: key,
+              }),
+            "Public key registered.",
+          )
+        }
+      />
       {(selected === "new" || flow) && (
         <FlowEditor
           key={selected}

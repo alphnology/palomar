@@ -105,6 +105,7 @@ pub(crate) struct Outbound {
 pub(crate) enum Submission {
     Flow(Box<crate::flows::messaging::Send>),
     FlowCompletion(crate::flows::messaging::Completion),
+    EndpointCompletion,
     Rich(crate::rich_messages::RichContent),
     Text(String),
     Template(crate::template_send::TemplateSend),
@@ -122,7 +123,7 @@ impl Submission {
     fn resolve(self, db: &Db, phone: &str) -> Result<MessageContent, EngineError> {
         match self {
             Self::Flow(send) => send.render(db, phone),
-            Self::FlowCompletion(_) => Err(EngineError::Invalid(
+            Self::EndpointCompletion | Self::FlowCompletion(_) => Err(EngineError::Invalid(
                 "Flow completions are simulator actions only.",
             )),
             Self::Rich(rich) => {
@@ -366,7 +367,9 @@ impl AppState {
                 && !reaction.valid_target(db, phone, recipient, self.now()) {
                     return Err(EngineError::Invalid("Reaction target must be a retained, delivered message in this conversation within 30 days, and cannot be another reaction."));
                 }
+            let endpoint_parent=matches!(&input.content,Submission::EndpointCompletion).then(||input.context.reply_to.clone()).flatten();
             let content = match input.content {
+                Submission::EndpointCompletion=>crate::flows::forms::completion(db,endpoint_parent.as_deref().ok_or(EngineError::Invalid("Flow invitation is required."))?,phone,recipient)?,
                 Submission::FlowCompletion(completion) => completion.render(db,phone,recipient,input.context.reply_to.as_deref())?,
                 content => content.resolve(db,phone)?,
             };
@@ -374,6 +377,7 @@ impl AppState {
             let message =
                 self.new_message(db.phone_waba(phone)?, phone, recipient, input.context, Direction::Inbound, content);
             if crate::contacts::is_blocked(db, phone, recipient) {
+                if let Some(id)=&endpoint_parent {crate::flows::forms::consume(db,events,id);}
                 make_room(db, eviction);
                 db.messages.push_back(message.clone());
                 events.publish(EventKind::MessageChanged(message.clone()));
@@ -386,6 +390,7 @@ impl AppState {
             )?;
             db.windows
                 .insert((phone.into(), recipient.into()), self.now());
+            if let Some(id)=&endpoint_parent {crate::flows::forms::consume(db,events,id);}
             make_room(db, eviction);
             db.messages.push_back(message.clone());
             events.publish(EventKind::MessageChanged(message.clone()));

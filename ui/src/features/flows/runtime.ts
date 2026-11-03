@@ -112,6 +112,9 @@ export function label(node: FlowNode, data: Values, form: Values): string {
 export interface Option {
   id: string;
   title: string;
+  description?: string;
+  metadata?: string;
+  enabled?: boolean;
 }
 export function options(node: FlowNode, data: Values): Option[] {
   const value = resolve(node["data-source"], data, {});
@@ -127,7 +130,21 @@ export function options(node: FlowNode, data: Values): Option[] {
         typeof v.id === "string" &&
         bounded(v.id, 80) &&
         typeof v.title === "string" &&
-        bounded(v.title, 80),
+        bounded(v.title, 80) &&
+        Object.keys(v).every((key) =>
+          ["id", "title", "description", "metadata", "enabled"].includes(key),
+        ) &&
+        (v.enabled === undefined || typeof v.enabled === "boolean") &&
+        (
+          [
+            ["description", 300],
+            ["metadata", 20],
+          ] as const
+        ).every(
+          ([key, max]) =>
+            v[key] === undefined ||
+            (typeof v[key] === "string" && bounded(v[key], max)),
+        ),
     )
   )
     return fail();
@@ -177,7 +194,7 @@ export function readDefinition(raw: string): FlowDefinition {
     );
   const value: unknown = JSON.parse(raw);
   if (!isDefinition(value)) return fail();
-  keys(value, ["version", "screens", "routing_model"]);
+  keys(value, ["version", "screens", "routing_model", "data_api_version"]);
   if (!/^\d{1,2}\.\d{1,2}$/.test(value.version)) return fail();
   const ids = new Set(value.screens.map((s) => s.id));
   if (
@@ -186,8 +203,21 @@ export function readDefinition(raw: string): FlowDefinition {
   )
     return fail();
   for (const screen of value.screens) {
-    keys(screen, ["id", "title", "terminal", "success", "data", "layout"]);
+    keys(screen, [
+      "id",
+      "title",
+      "terminal",
+      "success",
+      "data",
+      "layout",
+      "refresh_on_back",
+    ]);
     keys(screen.layout, ["type", "children"]);
+    if (
+      (value.data_api_version && screen.id === "SUCCESS") ||
+      (!value.data_api_version && screen.refresh_on_back)
+    )
+      return fail();
     if (!/^[A-Za-z0-9_]{1,80}$/.test(screen.id)) return fail();
     for (const node of screen.layout.children)
       if (node.type === "Form") {
@@ -260,9 +290,11 @@ export function readDefinition(raw: string): FlowDefinition {
         }
         if (
           !a ||
-          (screen.terminal
-            ? a.name !== "complete"
-            : a.name !== "navigate" || !ids.has(a.next.name))
+          (a.name === "data_exchange"
+            ? value.data_api_version !== "3.0"
+            : screen.terminal
+              ? a.name !== "complete"
+              : a.name !== "navigate" || !ids.has(a.next.name))
         )
           return fail();
       }
@@ -287,6 +319,11 @@ export function checkForm(
   for (const n of fields(screen).filter(isInput)) {
     const v = form[n.name!];
     const title = label(n, data, form);
+    const choices = ["Dropdown", "RadioButtonsGroup", "CheckboxGroup"].includes(
+      n.type,
+    )
+      ? options(n, data)
+      : [];
     if (n.type === "OptIn") {
       if (typeof v !== "boolean" || (n.required && !v))
         return `${title} is required.`;
@@ -298,7 +335,7 @@ export function checkForm(
         new Set(v).size !== v.length ||
         v.length < Math.max(n["min-selected-items"] ?? 0, n.required ? 1 : 0) ||
         v.length > (n["max-selected-items"] ?? 50) ||
-        v.some((s) => !options(n, data).some((o) => o.id === s))
+        v.some((s) => !choices.some((o) => o.id === s && o.enabled !== false))
       )
         return `Check ${title}.`;
       continue;
@@ -331,7 +368,7 @@ export function checkForm(
     if (
       v &&
       ["Dropdown", "RadioButtonsGroup"].includes(n.type) &&
-      !options(n, data).some((o) => o.id === v)
+      !choices.some((o) => o.id === v && o.enabled !== false)
     )
       return `Choose an option for ${title}.`;
   }
@@ -354,5 +391,11 @@ export function advance(
     throw new Error("Flow data and results must fit 8 KiB.");
   return action.name === "navigate"
     ? { screen: action.next.name, data: payload }
-    : { response: payload };
+    : action.name === "complete"
+      ? { response: payload }
+      : (() => {
+          throw new Error(
+            "Send this Flow and open it in the simulator to call its endpoint.",
+          );
+        })();
 }

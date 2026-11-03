@@ -1,0 +1,28 @@
+{
+  "other_public_key": "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAmZI62zvXlBEPAZ7IXsUR\nH41cdC30zf4bLFHA9kUiCAKcejYM9+rTlb6cEaO6ZDN/SqeRJ7ov1vjzyZNhJFwi\nIQs0kE+tJgjINZYga7re7nZcS/wARwi8BJmnJAaAUCaXg6cr4tlV0B0ReLYaBDw2\nlWhOVUsx77YVTRyyCzC0+HUW+PNMWKzH864GNxXzEmc6dK2SUZBLz82u5tAOPP3B\n9E2kO9SnggG94iLNCll5WT2gEmJ5594f+ectQ6LdG9ViRlufeVAXxFP6cK5+OJva\nhagQoM/DEDC6oN6dRdGifSr2geOxeAWCjwKIMZgZ1PY8jPd6WIkmliGZ78cClJx4\nqQIDAQAB\n-----END PUBLIC KEY-----\n",
+  "producer": "Node node:crypto / OpenSSL; test key only",
+  "public_key": "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAw5UmzSaMvdXoSJYWItQQ\nMRZ9dcu7WRK3TysHOpzsj/MwgfgGDBeqJN9+OFkgtPCLGD4hVzv1E20Nv1cE5O9Q\njfFplaKDPKrFiTyAKTmFEgwj1FLL9p5/wlaQjVtsv9Rxx/2OaAO4zuhlhfsGSCyA\nN93bZP8K0kn2VNzNqETF7ez3/zh3+UX/FzlaY4o01FvpnJ9o0avrrvkFTvKGmUA7\nv0sDsS5kLOJaxPLqUDUlFm7mSZvNe7b0alAA0U2Lvrruk4MClbJbS9ZGTWH2v2CP\ny+hAVwlAlmqhX4A6eRe6m7LQ0Xl8DiE1iUMG1KHbS4LOff/4T/2Z6Rv0JTzcYUn+\nYQIDAQAB\n-----END PUBLIC KEY-----\n",
+  "private_key": "-----BEGIN PRIVATE KEY-----\nMIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQDDlSbNJoy91ehI\nlhYi1BAxFn11y7tZErdPKwc6nOyP8zCB+AYMF6ok3344WSC08IsYPiFXO/UTbQ2/\nVwTk71CN8WmVooM8qsWJPIApOYUSDCPUUsv2nn/CVpCNW2y/1HHH/Y5oA7jO6GWF\n+wZILIA33dtk/wrSSfZU3M2oRMXt7Pf/OHf5Rf8XOVpjijTUW+mcn2jRq+uu+QVO\n8oaZQDu/SwOxLmQs4lrE8upQNSUWbuZJm817tvRqUADRTYu+uu6TgwKVsltL1kZN\nYfa/YI/L6EBXCUCWaqFfgDp5F7qbstDReXwOITWJQwbUodtLgs59//hP/ZnpG/Ql\nPNxhSf5hAgMBAAECggEAGBWIlOgrmh/abf/PY4QOJ2FP2z7Wh/IyUQUpK3pR9ir5\n/PM0GW6blNVRp3IwQR/C3R4fgGzBcd4yvG5ki6V9m7EP8a10sDaOQydIV+s9m/qT\nOezlMW4UqPN8cu/AbUHlrf0m+V+F9TKwd8Zw4FfchSSkhOQUKs+RTiNvjspDPlhB\nw2ofwEpnWvYo0aM2PPFSOY0Usb6NZsb6OqaMomMIFnL5SPZ8ebA+aFUPAAXvKv9n\nRcV2ngVN5aQF8gkC3J/dxlZPU1jk95UYPK7ICNdMMqVp64HM/DwLLDLUqzVlfa/C\n0euRDrhquGX5FsS9IXtDlTWrH1IYAt8+lwrYtLsxsQKBgQD5xdqkF1sOF74TPbmE\nia1pJya5CXX9k/JGD4KoNfsEXv3Kuh0YAZPZXXobq5FTKClVpUTn/UI5MHJ55giC\ndO0mx30jQrlcDpMl6dDEPy3ro0GoADZno4y6UNrQiURn2JMM/D/eu0ftkK0iVIzA\nDD+jritDHaLKbv+XTWMuiITIiQKBgQDIdW9E6qj2zqlqcbtH1gYut31r1RTtX5qh\n2pPnNVcjxd8sY7qMnRmzvFwMkZfg+AgguyfRQ518813wzai5ZL50Sq8Z4oVk5DPJ\neKdGxFMvq+cTIqicT+GPuGtR+FMjdoA4xK2QqFzW/DANILmuNKGPbt/Oxb/fVLP+\nDOYEzwLhGQKBgQC76O9RzkRxuMkGPsTIgq/U0WCfiw+ao+h8bwTUOjBMHI8BKr3i\npqUtvda05IGjty5JwdmyUuW0ks89CCPUydT0/NYXZgZ/zHNF7b9jNUj940fs9aP4\nmqGwNk4431x4aAZRmaEPl4RIpTSsBEIT5eMm6Eyh5LTpaVKe6Ni6VHjZSQKBgQCe\nfkN4wPTRF3tZ/wxtcuo2e7u9y58dQ672c+TnNQRt82BOL5fq37fXpYE+KstkA5gh\nkPide5GEnsNSxri1xNLVDcu+cpy3tbrAfBX+XPHMymUMeyXHWV1ljhHEoMvTSTl+\nKPt2Wbf1/zVa29oTw+dNigOI8E+Rm94oazhe6vJC2QKBgEnBYa7PS6h9EYZTjCyE\n6D5ZzYbv0xO1QlzaEMuQmhHlCT5Kl5EpWIRKjA6ZCOq5f7DBa4j+PgtkqqRP5lMn\nE7dKzpNYOxZKTGL3rCIRPigOZ2CIIlE0wMRNvQxHYDfBdlXhhiruXRd4YNsdMpGS\nQN/4+xiMjJciyyknz2kQ98h/\n-----END PRIVATE KEY-----\n",
+  "aes_key": "e0dPMGehS0ZjwXdkRsUNmg==",
+  "iv": "RgPqGOQZmjejEv3vPtHOEw==",
+  "request": {
+    "version": "3.0",
+    "action": "INIT",
+    "flow_token": "fixture-token",
+    "data": {
+      "name": "Ana"
+    }
+  },
+  "response": {
+    "screen": "WELCOME",
+    "data": {
+      "greeting": "Hello Ana"
+    }
+  },
+  "envelope": {
+    "encrypted_aes_key": "VtrKkyvCKFlPz0Cd8ZECQCqZy1EaiaPXYwpV4h3XpqmV88MdHJIED09bWsf5ooC51qtoFMnlNCQTODBYurkdZ83nx/psLX/sLvYOrcScZ/xAM7i/gOsQA4dn719gFbjYiJ9z7kxRRK4ZE3ERJKVWBl0htCCN2n8lM4xj2KvI8kAMF1apGwTbOwfJitoA4iPVMVnHzSxqys+inkBhi1Yy2VQeLMyDTWFnt2YC7waNDqQ6eaX+wi3bWmftsKZmnrRrUZiCpu0e4UsJcWFVt2u4zCIpPy0Btt7sw88gkf3Kvh7Ir0ly+Ln2QMrcK8SwNmzZFfCupKMPTJRpMdcrHlHFVA==",
+    "initial_vector": "RgPqGOQZmjejEv3vPtHOEw==",
+    "encrypted_flow_data": "GGabnwEYdcZ8wZDoziZmCF85xLDrSoZQbGWPm6LnnKQ9x6UCWzQno92mxbZvLBdFKe2VOg6dE9TlP9SztsWI2e1hanuTlAQFpwBTz4hwI0exSZG7AZNKKZCpV2ON8XzcachMfw=="
+  },
+  "encrypted_response": "jXS1vD9FseBX+PgGEVfMsfiXY/8RhIwVsSrhmtNnrLhl+yLJxRq6ZYV4UomNyENuEX1YOWp3By9/9zeNjNdfAohq0fc="
+}

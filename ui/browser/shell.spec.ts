@@ -1,7 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { resolve, sep } from "node:path";
-import { sample as flowSample } from "../src/features/flows/sample.ts";
+import {
+  sample as flowSample,
+  endpointSample,
+} from "../src/features/flows/sample.ts";
 import { snapshot } from "../src/test/fixtures.ts";
 import type {
   Snapshot,
@@ -96,6 +99,13 @@ test.beforeEach(async ({ page }) => {
           "utf8",
         ),
       });
+      return;
+    }
+    if (
+      url.pathname.endsWith("/whatsapp_business_encryption") &&
+      route.request().method() === "GET"
+    ) {
+      await route.fulfill({ status: 200, json: { data: [] } });
       return;
     }
     if (url.pathname === "/_palomar/credentials") {
@@ -2448,6 +2458,55 @@ test("Flow portal preview preserves account drafts across navigation", async ({
   ).toBe(true);
 });
 
+test("Flow choices show details and prevent disabled selections on mobile", async ({
+  page,
+}) => {
+  const definition = await readFile(
+    resolve("../tests/fixtures/choice-flow.json"),
+    "utf8",
+  );
+  await useSnapshot(page, snapshot);
+  await page.goto("/portal/wabas/1000000000000101/flows");
+  await page.getByLabel("Flow JSON definition").fill(definition);
+  await page.getByText("Local static preview", { exact: true }).click();
+  const player = page.locator(".flow-player");
+  await expect(
+    player.getByRole("option", { name: /Unavailable/ }),
+  ).toHaveJSProperty("disabled", true);
+  const radios = player.getByRole("group", { name: "Service", exact: false });
+  const extras = player.getByRole("group", { name: "Extras", exact: false });
+  await expect(
+    radios.getByRole("radio", { name: /Unavailable/ }),
+  ).toBeDisabled();
+  await expect(
+    extras.getByRole("checkbox", { name: /Unavailable/ }),
+  ).toBeDisabled();
+  await expect(radios).toContainText("Next business day");
+  await expect(radios).toContainText("$10");
+  await player
+    .getByRole("combobox", { name: "Delivery", exact: true })
+    .selectOption("standard");
+  await radios.getByRole("radio", { name: /Express/ }).focus();
+  await page.keyboard.press("Space");
+  await expect(radios.getByRole("radio", { name: /Express/ })).toBeChecked();
+  await extras.getByRole("checkbox", { name: /Standard/ }).check();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await player.scrollIntoViewIfNeeded();
+  await page.screenshot({
+    path: "../local/flows/choices-mobile.png",
+    fullPage: true,
+  });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await player.getByRole("button", { name: "Submit", exact: true }).click();
+  const result = page.locator(".flow-result");
+  await expect(result).toContainText("Flow completed.");
+  await expect(result).toContainText('"service": "express"');
+});
+
 test("simulator completes a Flow with immutable context and supports Escape", async ({
   page,
 }) => {
@@ -2629,4 +2688,187 @@ test("Flow portal saves authenticated JSON assets and manages lifecycle", async 
     .click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(published).toBe(true);
+});
+
+test("endpoint Flow dialog uses server revisions for INIT, BACK and completion", async ({
+  page,
+}) => {
+  const message: Message = {
+    id: "wamid.endpoint",
+    phone_number_id: "1000000000000201",
+    wa_id: "15551230001",
+    direction: "outbound",
+    body: "Endpoint form",
+    status: "delivered",
+    timestamp: "1700000000",
+    error: null,
+    callback_data: null,
+    reply_to: null,
+    flow: {
+      id: "2000000000000010",
+      name: "Endpoint survey",
+      mode: "published",
+      token: "form-token",
+      cta: "Open endpoint form",
+      header: null,
+      footer: null,
+      screen: "DETAILS",
+      data: {},
+      definition: JSON.parse(endpointSample),
+      endpoint: true,
+      init: true,
+    },
+  };
+  await useSnapshot(page, {
+    ...snapshot,
+    data: { ...snapshot.data, messages: [message] },
+  });
+  let index = 0;
+  await page.route(
+    "**/_palomar/flow-messages/wamid.endpoint",
+    async (route) => {
+      const body = route.request().postDataJSON();
+      expect(body.phone_number_id).toBe(message.phone_number_id);
+      expect(body.wa_id).toBe(message.wa_id);
+      const actions = ["open", "submit", "back", "submit", "submit"];
+      expect(body.action).toBe(actions[index]);
+      if (index > 0) {
+        expect(body.revision).toBe(index);
+        expect(body.session).toBe("form-1");
+      }
+      if (body.action === "submit")
+        expect(body.form).toEqual(index === 4 ? {} : { name: "Ana" });
+      index++;
+      if (index === 5) {
+        await route.fulfill({
+          status: 200,
+          json: {
+            data: {
+              session: null,
+              revision: 0,
+              step: 0,
+              complete: true,
+              back: false,
+              frame: null,
+            },
+          },
+        });
+        await page.evaluate(
+          (message) =>
+            window.dispatchEvent(
+              new CustomEvent("palomar:fixture-event", {
+                detail: JSON.stringify({
+                  id: 2,
+                  type: "message_changed",
+                  data: {
+                    ...message,
+                    flow: { ...message.flow, completed: true },
+                  },
+                }),
+              }),
+            ),
+          message,
+        );
+        return;
+      }
+      const details = index === 1 || index === 3;
+      await route.fulfill({
+        status: 200,
+        json: {
+          data: {
+            session: "form-1",
+            revision: index,
+            step: details ? 1 : 2,
+            complete: false,
+            back: !details,
+            frame: {
+              screen: details ? "DETAILS" : "CONFIRM",
+              data: details
+                ? { name: index === 3 ? "Ana" : "" }
+                : { name: "Ana", summary: "Hello Ana" },
+              form: {},
+            },
+          },
+        },
+      });
+    },
+  );
+  await page.goto("/simulator");
+  const phone = page.getByRole("article", { name: "Ana's simulated phone" });
+  await phone
+    .getByRole("button", { name: "Open endpoint form", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Endpoint survey" });
+  await dialog.getByLabel("Your name", { exact: true }).fill("Ana");
+  await dialog.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(dialog).toContainText("Hello Ana");
+  await dialog.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(dialog.getByLabel("Your name", { exact: true })).toHaveValue(
+    "Ana",
+  );
+  await dialog.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({
+    path: "../local/flows/endpoint-mobile.png",
+    fullPage: true,
+  });
+  await dialog.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(
+    phone.getByRole("button", { name: "Flow completed", exact: true }),
+  ).toBeDisabled();
+  expect(index).toBe(5);
+});
+
+test("Flow public key setup uses the account credential and refreshes saved state", async ({
+  page,
+}) => {
+  await useSnapshot(page, snapshot);
+  const fixture = JSON.parse(
+    await readFile(resolve("../tests/fixtures/flow-crypto.json"), "utf8"),
+  ) as { public_key: string };
+  let stored = false;
+  await page.route(
+    "**/v26.0/1000000000000201/whatsapp_business_encryption",
+    async (route) => {
+      expect(route.request().headers().authorization).toBe(
+        "Bearer EMULATOR_TOKEN",
+      );
+      if (route.request().method() === "POST") {
+        expect(route.request().postDataJSON()).toEqual({
+          business_public_key: fixture.public_key,
+        });
+        stored = true;
+        await route.fulfill({ status: 200, json: { success: true } });
+      } else
+        await route.fulfill({
+          status: 200,
+          json: {
+            data: stored
+              ? [
+                  {
+                    business_public_key: fixture.public_key,
+                    business_public_key_signature_status: "VALID",
+                  },
+                ]
+              : [],
+          },
+        });
+    },
+  );
+  await page.goto("/portal/wabas/1000000000000101/flows");
+  await page.getByText("Endpoint encryption keys", { exact: true }).click();
+  await expect(
+    page.getByText("No public key registered for this phone.", { exact: true }),
+  ).toBeVisible();
+  await page.getByLabel("RSA public key (PEM)").fill(fixture.public_key);
+  await page
+    .getByRole("button", { name: "Register public key", exact: true })
+    .click();
+  await expect(
+    page.getByText("Public key registered (local validation).", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  expect(stored).toBe(true);
 });

@@ -1,5 +1,6 @@
 #!/bin/sh
 # Opt-in SDK gate: no Python package dependency in ordinary cargo tests.
+# Requires the pinned Node version for the independent encrypted Flow endpoint.
 # Runs the pinned Pywa SDK over real loopback HTTP against a fresh Palomar process.
 set -eu
 cd "$(dirname "$0")/.."

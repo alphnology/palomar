@@ -6,6 +6,8 @@ use std::{collections::BTreeMap, fmt, future::Future, pin::Pin, sync::OnceLock};
 pub enum Method {
     Get,
     Post,
+    /// POST with a bounded 32 KiB response body, for encrypted Flow diagnostics.
+    PostWithResponse,
 }
 
 pub struct TransportRequest {
@@ -83,13 +85,13 @@ impl WebhookTransport for HttpTransport {
             let client = client?;
             let method = match request.method {
                 Method::Get => reqwest::Method::GET,
-                Method::Post => reqwest::Method::POST,
+                Method::Post | Method::PostWithResponse => reqwest::Method::POST,
             };
             let mut outgoing = client.request(method, request.url);
             for (key, value) in request.headers {
                 outgoing = outgoing.header(key, value);
             }
-            if request.method == Method::Post {
+            if request.method != Method::Get {
                 outgoing = outgoing.body(request.body);
             }
             let mut response = outgoing.send().await.map_err(|error| {
@@ -101,13 +103,18 @@ impl WebhookTransport for HttpTransport {
             })?;
             let status = response.status().as_u16();
             let mut body = Vec::new();
-            if request.method == Method::Get {
+            if request.method != Method::Post {
+                let limit = if request.method == Method::Get {
+                    4096
+                } else {
+                    32 * 1024
+                };
                 while let Some(chunk) = response
                     .chunk()
                     .await
                     .map_err(|_| TransportError::Network)?
                 {
-                    if body.len() + chunk.len() > 4096 {
+                    if body.len() + chunk.len() > limit {
                         return Err(TransportError::ResponseTooLarge);
                     }
                     body.extend_from_slice(&chunk);

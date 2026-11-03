@@ -2,7 +2,7 @@
 
 mod evaluate;
 pub(crate) use evaluate::Step;
-pub(crate) use evaluate::{complete, prepare};
+pub(crate) use evaluate::{complete, prepare, step_action};
 
 use crate::engine::EngineError;
 use serde::{Deserialize, Serialize};
@@ -15,6 +15,8 @@ pub(crate) const DATA_LIMIT: usize = 8 * 1024;
 #[serde(deny_unknown_fields)]
 pub(crate) struct Definition {
     pub version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_api_version: Option<String>,
     pub screens: Vec<Screen>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub routing_model: Option<Value>,
@@ -27,6 +29,8 @@ pub(crate) struct Screen {
     pub title: Option<String>,
     #[serde(default)]
     pub terminal: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub refresh_on_back: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub success: Option<bool>,
     #[serde(default)]
@@ -82,6 +86,9 @@ pub(crate) enum Action {
         payload: Map<String, Value>,
     },
     Complete {
+        payload: Map<String, Value>,
+    },
+    DataExchange {
         payload: Map<String, Value>,
     },
 }
@@ -157,6 +164,9 @@ impl Definition {
         if !super::json::validate(&canonical)?.is_empty() {
             return Err(invalid());
         }
+        if self.data_api_version.as_deref().is_some_and(|v| v != "3.0") {
+            return Err(invalid());
+        }
         if serde_json::to_vec(self).map_err(|_| invalid())?.len() > DEFINITION_LIMIT
             || self.screens.is_empty()
             || self.screens.len() > 16
@@ -171,6 +181,8 @@ impl Definition {
         for screen in &self.screens {
             if !name(&screen.id)
                 || screen.title.as_ref().is_some_and(|s| !bounded(s, 80))
+                || self.data_api_version.is_some() && screen.id == "SUCCESS"
+                || self.data_api_version.is_none() && screen.refresh_on_back
                 || screen.layout.r#type != "SingleColumnLayout"
                 || screen.layout.children.len() > 50
             {
@@ -200,6 +212,8 @@ impl Definition {
                 if let Some(action) = &node.on_click_action {
                     match action {
                         Action::Complete { .. } if screen.terminal => {}
+                        Action::DataExchange { .. }
+                            if self.data_api_version.as_deref() == Some("3.0") => {}
                         Action::Navigate { next, .. }
                             if !screen.terminal
                                 && next.r#type == "screen"

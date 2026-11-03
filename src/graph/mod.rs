@@ -85,6 +85,11 @@ async fn dispatch(
         .read()
         .kind_of(id)
         .ok_or_else(|| GraphError::invalid(trace, "The requested object does not exist."))?;
+    if kind == NodeKind::Phone && edge == Some("whatsapp_business_encryption") {
+        return crate::flows::endpoint::key(state, trace, id, &method, &params)
+            .await
+            .map(Json);
+    }
     if matches!((kind, edge), (NodeKind::Waba, Some("flows"))) || kind == NodeKind::Flow {
         return flows::dispatch(
             state,

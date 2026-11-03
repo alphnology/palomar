@@ -35,6 +35,10 @@ struct Checkpoint {
     /// Flow JSON by Flow ID, kept apart from `data` so snapshots carry only sizes.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     flow_assets: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    flow_keys: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    flow_message_endpoints: BTreeMap<String, String>,
 }
 
 fn invalid(message: &'static str) -> io::Error {
@@ -195,6 +199,18 @@ impl Checkpoint {
                         .iter()
                         .map(|((phone, user), time)| (phone.clone(), user.clone(), *time))
                         .collect(),
+                    flow_message_endpoints: db
+                        .messages
+                        .iter()
+                        .filter_map(|m| match &m.content {
+                            crate::model::MessageContent::Flow { flow, .. } => flow
+                                .endpoint_uri
+                                .as_ref()
+                                .map(|uri| (m.id.clone(), uri.clone())),
+                            _ => None,
+                        })
+                        .collect(),
+                    flow_keys: db.flow_keys.clone(),
                     flow_assets: db
                         .flows
                         .iter()
@@ -693,6 +709,26 @@ impl AppState {
                 .get_mut(&id)
                 .ok_or_else(|| invalid("Checkpoint contains a Flow asset without its Flow."))?
                 .asset = Some(asset.into());
+        }
+        for (phone, key) in std::mem::take(&mut checkpoint.flow_keys) {
+            if !checkpoint.data.phone_numbers.contains_key(&phone) {
+                return Err(invalid("Flow encryption key has no owning phone."));
+            }
+            let (canonical, _) = crate::flows::endpoint::validate_key(&key)
+                .map_err(|_| invalid("Invalid Flow public key in checkpoint."))?;
+            if key != canonical {
+                return Err(invalid("Flow public key is not canonical."));
+            }
+            checkpoint.data.flow_keys.insert(phone, key);
+        }
+        for (id, uri) in std::mem::take(&mut checkpoint.flow_message_endpoints) {
+            let Some(message) = checkpoint.data.messages.iter_mut().find(|m| m.id == id) else {
+                return Err(invalid("Orphaned Flow invitation endpoint."));
+            };
+            let crate::model::MessageContent::Flow { flow, .. } = &mut message.content else {
+                return Err(invalid("Endpoint belongs to a non-Flow message."));
+            };
+            flow.endpoint_uri = Some(uri);
         }
         checkpoint.validate(self)?;
         checkpoint.prepare(self)?;

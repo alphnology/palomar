@@ -6,6 +6,79 @@ import { sample } from "./sample";
 import { readDefinition, initialForm, advance, resolve } from "./runtime";
 import { createFlowDraftStore } from "./drafts";
 import { isSentFlow } from "../../lib/protocol/flows";
+import choiceFlow from "../../../../tests/fixtures/choice-flow.json";
+import { checkForm, examples, options } from "./runtime";
+
+describe("rich Flow choices", () => {
+  const screen = readDefinition(JSON.stringify(choiceFlow)).screens[0]!;
+  const data = examples(screen);
+  const good = {
+    delivery: "standard",
+    service: "express",
+    extras: ["standard"],
+  };
+  it("renders details as text and rejects disabled choices for every selector", () => {
+    expect(initialForm(screen, data)).toEqual({
+      delivery: "",
+      service: "",
+      extras: [],
+    });
+    expect(advance(screen, data, good)).toEqual({ response: good });
+    for (const [key, value] of [
+      ["delivery", "sold-out"],
+      ["service", "sold-out"],
+      ["extras", ["sold-out"]],
+    ] as const)
+      expect(checkForm(screen, data, { ...good, [key]: value })).toBeTruthy();
+    const html = renderToStaticMarkup(
+      createElement(FlowPlayer, {
+        definition: readDefinition(JSON.stringify(choiceFlow)),
+        start: "DETAILS",
+        data,
+        complete: () => true,
+      }),
+    );
+    expect(html).toContain("Next business day");
+    expect(html).toContain("Free");
+    expect(html).toContain('value="sold-out" disabled=""');
+    const malicious = {
+      options: [
+        {
+          id: "safe",
+          title: "<script>alert(1)</script>",
+          description: "<b>plain text</b>",
+        },
+      ],
+    };
+    const safe = renderToStaticMarkup(
+      createElement(FlowPlayer, {
+        definition: readDefinition(JSON.stringify(choiceFlow)),
+        start: "DETAILS",
+        data: malicious,
+        complete: () => true,
+      }),
+    );
+    expect(safe).toContain("&lt;script&gt;");
+    expect(safe).not.toContain("<script>");
+  });
+  it("validates every row before a selection, including disabled rows", () => {
+    for (const invalid of [
+      { description: 42 },
+      { description: "x".repeat(301) },
+      { metadata: "x".repeat(21) },
+      { enabled: "false" },
+      { enabled: null },
+      { id: "standard" },
+      { image: "unsupported" },
+      { "on-select-action": { name: "data_exchange", payload: {} } },
+    ]) {
+      const rows = structuredClone(data.options) as Record<string, unknown>[];
+      Object.assign(rows[2]!, invalid);
+      expect(() => initialForm(screen, { options: rows })).toThrow();
+    }
+    expect(options(screen.layout.children[0]!, data)[2]!.enabled).toBe(false);
+  });
+});
 describe("static Flow interpreter", () => {
   it("carries form values through navigation and derives the terminal response", () => {
     const definition = readDefinition(sample),
@@ -107,4 +180,15 @@ describe("Flow drafts", () => {
     store.clear("1:new", newer);
     expect(store.get("1:new")).toBeNull();
   });
+});
+
+it("endpoint sample renders data but does not call an endpoint in local preview", async () => {
+  const { endpointSample } = await import("./sample");
+  const definition = readDefinition(endpointSample),
+    first = definition.screens[0]!;
+  expect(definition.data_api_version).toBe("3.0");
+  expect(initialForm(first, { name: "Ana" })).toEqual({ name: "Ana" });
+  expect(() => advance(first, { name: "Ana" }, { name: "Ana" })).toThrow(
+    "simulator",
+  );
 });

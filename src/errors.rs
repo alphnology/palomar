@@ -87,7 +87,7 @@ impl GraphError {
                     LifecycleError::Publish => (
                         139_002,
                         "Flow failed to publish",
-                        "Publish a draft with valid static Flow JSON. Endpoint/data-exchange publishing is not implemented.",
+                        "Publish a draft with valid Flow JSON; endpoint Flows require the supported data API 3.0 subset.",
                     ),
                     LifecycleError::Deprecate => (
                         139_003,
