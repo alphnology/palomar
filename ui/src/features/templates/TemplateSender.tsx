@@ -192,10 +192,16 @@ export function TemplateSender({
   disabled: boolean;
   run: Run;
 }) {
-  const [selected, setSelected] = useState("");
-  const approved = Object.values(state?.data.templates ?? {}).filter(
+  const [choice, setSelected] = useState("");
+  const templates = Object.values(state?.data.templates ?? {});
+  const approved = templates.filter(
     (template) => template.status === "APPROVED",
   );
+  // A deleted choice falls back to the first approved template; one that still exists
+  // but lost approval stays selected so the sender explains why it cannot send.
+  const selected = templates.some((template) => template.id === choice)
+    ? choice
+    : "";
   const template = selected
     ? approved.find((template) => template.id === selected)
     : approved[0];

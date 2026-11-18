@@ -1587,6 +1587,11 @@ test("issues a scoped credential once and revokes it from instance settings", as
   await page
     .getByRole("button", { name: `Revoke ${data.name}`, exact: true })
     .click();
+  // The dialog renders inside a nowrap table cell; its text must still wrap.
+  const description = page.locator("dialog.workspace-dialog p").first();
+  expect(
+    await description.evaluate((node) => node.scrollWidth <= node.clientWidth),
+  ).toBe(true);
   await page
     .getByRole("button", { name: "Revoke credential", exact: true })
     .click();
@@ -2627,6 +2632,12 @@ test("simulator completes a Flow with immutable context and supports Escape", as
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await phone.getByRole("button", { name: "Open survey", exact: true }).click();
   const dialog = page.getByRole("dialog");
+  // The chat screen keeps WhatsApp styling, but the Flow form gets full-width fields.
+  const [field, form] = await Promise.all([
+    dialog.getByLabel("Your name", { exact: true }).boundingBox(),
+    dialog.locator(".flow-player form").boundingBox(),
+  ]);
+  expect(field!.width).toBeGreaterThan(form!.width * 0.9);
   await dialog.getByLabel("Your name", { exact: true }).fill("Ana");
   await dialog.getByRole("button", { name: "Continue", exact: true }).click();
   await dialog.getByRole("button", { name: "Back", exact: true }).click();
@@ -3045,4 +3056,64 @@ test("template and Flow results appear beside the control that sent them", async
   await expect(
     page.getByText(/Waiting for this Flow in the live account view/),
   ).toBeVisible();
+});
+
+test("portal navigation opens each page at the top", async ({ page }) => {
+  await useSnapshot(page, snapshot);
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await page.goto("/portal/wabas/1000000000000101/templates");
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  await page.getByRole("link", { name: "Media", exact: true }).click();
+  await expect(page).toHaveURL(/\/media$/);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+});
+
+test("template sender falls back after the chosen template is deleted", async ({
+  page,
+}) => {
+  const approved = (id: string, name: string) => ({
+    waba_id: "1000000000000101",
+    id,
+    name,
+    language: "en_US",
+    category: "UTILITY" as const,
+    parameter_format: "POSITIONAL" as const,
+    status: "APPROVED" as const,
+    rejected_reason: null,
+    components: [{ type: "BODY" as const, text: `Hello from ${name}` }],
+  });
+  await useSnapshot(page, {
+    ...snapshot,
+    data: {
+      ...snapshot.data,
+      templates: {
+        "2000000000000001": approved("2000000000000001", "first_note"),
+        "2000000000000002": approved("2000000000000002", "second_note"),
+      },
+    },
+  });
+  await page.goto("/portal/wabas/1000000000000101/templates");
+  const sender = page.locator("details.disclosure", {
+    has: page.getByText("Send an approved template", { exact: true }),
+  });
+  await sender.getByRole("radio", { name: /second_note/ }).check();
+  await page.evaluate(() =>
+    window.dispatchEvent(
+      new CustomEvent("palomar:fixture-event", {
+        detail: JSON.stringify({
+          id: 2,
+          type: "template_deleted",
+          data: "2000000000000002",
+        }),
+      }),
+    ),
+  );
+  await expect(sender.getByRole("radio", { name: /second_note/ })).toHaveCount(
+    0,
+  );
+  await expect(sender.getByRole("radio", { name: /first_note/ })).toBeChecked();
+  await expect(
+    sender.getByText("The selected template is no longer approved."),
+  ).toHaveCount(0);
 });

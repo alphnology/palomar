@@ -83,7 +83,7 @@ export function ResetInstance({ connected }: { connected: boolean }) {
         </p>
       )}
       {notice && (
-        <p role="status" className="notice">
+        <p role="status" className="notice success">
           {notice}
         </p>
       )}

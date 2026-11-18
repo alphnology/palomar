@@ -167,7 +167,7 @@ export function CredentialsPanel({
         </p>
       )}
       {notice && (
-        <p className="notice" role="status">
+        <p className="notice success" role="status">
           {notice}
         </p>
       )}

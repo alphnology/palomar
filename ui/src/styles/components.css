@@ -360,7 +360,7 @@
 .workspace-app .inline-form label {
   flex: 1 1 180px;
 }
-.workspace-app .notice.success {
+.notice.success {
   background: #edf7ee;
   border-color: #c5dfc8;
   color: #285d36;
@@ -495,15 +495,30 @@
 }
 
 .flow-category-fieldset,
+.template-buttons-editor,
 .flow-player fieldset {
   border: 1px solid var(--border);
   border-radius: 0.5rem;
   padding: 0.75rem;
 }
 .flow-category-fieldset legend,
+.template-buttons-editor legend,
 .flow-player legend {
   padding: 0 0.25rem;
   font-weight: 600;
+}
+.checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--navy);
+}
+.checkbox input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--navy);
 }
 .flow-invitation {
   display: grid;

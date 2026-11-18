@@ -1,6 +1,7 @@
 import { FlowDraftProvider } from "../features/flows/drafts";
 import { CredentialProvider } from "../state/credentials";
-import { BrowserRouter } from "react-router";
+import { BrowserRouter, useLocation, useNavigationType } from "react-router";
+import { useEffect } from "react";
 import { TemplateDraftProvider } from "../features/templates/drafts";
 import { LiveProvider, useLive } from "../state/LiveProvider";
 import { Layout } from "./Layout";
@@ -8,7 +9,16 @@ import { Portal } from "./Portal";
 import { Simulator } from "../features/simulator/SimulatorPage";
 import { useRoute, Link } from "./router";
 import { EmptyState } from "../components/ui/Primitives";
+/** Start each newly visited page at the top. Back/forward and in-place URL updates keep the position. */
+function useScrollReset() {
+  const { pathname, search } = useLocation();
+  const navigation = useNavigationType();
+  useEffect(() => {
+    if (navigation === "PUSH") window.scrollTo(0, 0);
+  }, [pathname, search, navigation]);
+}
 function Workspace() {
+  useScrollReset();
   const route = useRoute();
   const { model, status } = useLive();
   return (

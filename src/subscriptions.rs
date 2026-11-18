@@ -14,7 +14,7 @@ use crate::{
     events::EventKind,
     params::Params,
     state::AppState,
-    transport::{Method, TransportRequest},
+    transport::{Method, TransportError, TransportRequest},
 };
 
 #[derive(Clone)]
@@ -224,6 +224,14 @@ pub(crate) fn fields(params: &Params) -> Result<BTreeSet<String>, EngineError> {
     Ok(values)
 }
 
+/// A positive integer of up to ten digits, like Meta's `hub.challenge` values.
+fn challenge_from(seed: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(seed.as_bytes());
+    let value = u64::from_be_bytes(digest[..8].try_into().unwrap_or_default());
+    (value % 9_000_000_000 + 1_000_000_000).to_string()
+}
+
 impl AppState {
     async fn verify_callback(
         &self,
@@ -243,7 +251,8 @@ impl AppState {
             .clone()
             .try_acquire_owned()
             .map_err(|_| EngineError::Capacity("Too many callback verifications are pending."))?;
-        let challenge = self.resource_id("challenge");
+        // Meta sends an integer challenge; derive one from a unique ID for determinism.
+        let challenge = challenge_from(&self.resource_id("challenge"));
         let mut url = endpoint.0.clone();
         url.query_pairs_mut()
             .append_pair("hub.mode", "subscribe")
@@ -260,15 +269,20 @@ impl AppState {
             () = epoch.cancelled() => return Err(EngineError::ShuttingDown),
             result = tokio::time::timeout(Duration::from_millis(self.settings().webhook_timeout_ms), self.inner.transport.execute(request)) => result,
         };
-        let verified = result.ok().and_then(Result::ok).is_some_and(|response| {
-            response.status == 200 && response.body == challenge.as_bytes()
-        });
-        if !verified {
-            return Err(EngineError::Invalid(
+        match result {
+            Err(_) | Ok(Err(TransportError::Timeout)) => Err(EngineError::Invalid(
+                "Callback verification timed out: the callback URL did not respond in time.",
+            )),
+            Ok(Err(TransportError::Network | TransportError::Client)) => Err(EngineError::Invalid(
+                "Callback verification could not connect: check that the callback URL is reachable.",
+            )),
+            Ok(Ok(response)) if response.status == 200 && response.body == challenge.as_bytes() => {
+                Ok(())
+            }
+            Ok(Ok(_) | Err(TransportError::ResponseTooLarge)) => Err(EngineError::Invalid(
                 "Callback verification failed: return HTTP 200 with the exact hub.challenge body before retrying.",
-            ));
+            )),
         }
-        Ok(())
     }
 
     pub(crate) fn callback_waba(

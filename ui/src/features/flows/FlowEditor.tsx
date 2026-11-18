@@ -121,7 +121,7 @@ export function FlowEditor({
                     })
                   }
                 />
-                {category.toLowerCase().replaceAll("_", " ")}
+                {categoryLabel(category)}
               </label>
             ))}
           </div>
@@ -140,7 +140,10 @@ export function FlowEditor({
         </label>
         {loading && <p role="status">Loading the saved definition…</p>}
         <div className="template-actions">
-          <Button disabled={locked || loading || !value.categories.length}>
+          <Button
+            variant="primary"
+            disabled={locked || loading || !value.categories.length}
+          >
             {flow ? "Save Flow draft" : "Create Flow"}
           </Button>
           <Button
@@ -204,4 +207,10 @@ export function FlowEditor({
       </details>
     </section>
   );
+}
+
+/** Sentence case for Meta's category enum, e.g. `APPOINTMENT_BOOKING` → "Appointment booking". */
+function categoryLabel(category: string): string {
+  const words = category.toLowerCase().replaceAll("_", " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }

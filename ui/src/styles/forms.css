@@ -1,4 +1,5 @@
-/* Form baseline for the portal and the simulator's controls outside the chat screen.
+/* Form baseline for the portal, the simulator's controls outside the chat screen, and
+   Flow forms (including the one opened from a chat).
    Zero-specificity selectors let feature layouts adjust sizing without restating
    control styles; the chat composer keeps its WhatsApp styling. */
 :where(
@@ -7,7 +8,8 @@
       :is(
         .simulator-settings,
         .session-rail,
-        .simulator-phone-frame > :not(.phone)
+        .simulator-phone-frame > :not(.phone),
+        .flow-player
       )
   )
   :where(
@@ -31,7 +33,8 @@
       :is(
         .simulator-settings,
         .session-rail,
-        .simulator-phone-frame > :not(.phone)
+        .simulator-phone-frame > :not(.phone),
+        .flow-player
       )
   )
   :where(textarea) {
@@ -43,7 +46,8 @@
       :is(
         .simulator-settings,
         .session-rail,
-        .simulator-phone-frame > :not(.phone)
+        .simulator-phone-frame > :not(.phone),
+        .flow-player
       )
   )
   :where(label:not(:has(input[type="checkbox"], input[type="radio"]))) {
@@ -60,7 +64,8 @@
       :is(
         .simulator-settings,
         .session-rail,
-        .simulator-phone-frame > :not(.phone)
+        .simulator-phone-frame > :not(.phone),
+        .flow-player
       )
   )
   :where(

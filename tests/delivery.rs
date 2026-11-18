@@ -51,6 +51,7 @@ struct Receiver {
     replies: Mutex<VecDeque<Reply>>,
     bad_verification: Mutex<bool>,
     pending_verification: Mutex<bool>,
+    failed_verification: Mutex<Option<TransportError>>,
 }
 
 impl WebhookTransport for Receiver {
@@ -58,6 +59,8 @@ impl WebhookTransport for Receiver {
         let reply = if request.method == OutgoingMethod::Get {
             if *self.pending_verification.lock().unwrap() {
                 None
+            } else if let Some(error) = *self.failed_verification.lock().unwrap() {
+                Some(Err(error))
             } else {
                 let challenge = request
                     .url
@@ -783,4 +786,49 @@ async fn waba_and_phone_callbacks_reverify_the_selected_scope_without_configurat
     }
     state.shutdown();
     state.wait_for_shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn verification_failures_say_whether_the_callback_was_unreachable_slow_or_wrong() {
+    let (app, _, receiver) = application(&[]);
+    let attempt = || async {
+        let (status, body) = call(
+            &app,
+            Method::PUT,
+            "/_palomar/webhook",
+            Some(json!({"callback_url":"http://receiver.test/cb","verify_token":"token"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        body["error"]["error_data"]["details"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    *receiver.failed_verification.lock().unwrap() = Some(TransportError::Network);
+    assert!(attempt().await.contains("could not connect"));
+    *receiver.failed_verification.lock().unwrap() = Some(TransportError::Timeout);
+    assert!(attempt().await.contains("timed out"));
+    *receiver.failed_verification.lock().unwrap() = None;
+    *receiver.pending_verification.lock().unwrap() = true;
+    assert!(attempt().await.contains("timed out"));
+    *receiver.pending_verification.lock().unwrap() = false;
+    *receiver.bad_verification.lock().unwrap() = true;
+    assert!(attempt().await.contains("exact hub.challenge body"));
+    let challenge = receiver
+        .calls
+        .lock()
+        .unwrap()
+        .last()
+        .unwrap()
+        .url
+        .query_pairs()
+        .find(|(name, _)| name == "hub.challenge")
+        .unwrap()
+        .1
+        .into_owned();
+    assert!(
+        challenge.len() == 10 && challenge.bytes().all(|b| b.is_ascii_digit()),
+        "Meta-style integer challenge: {challenge}"
+    );
 }

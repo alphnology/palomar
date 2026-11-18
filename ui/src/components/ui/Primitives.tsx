@@ -166,7 +166,7 @@ const COPIED_FOR = 2000;
 export function ResultNotice({
   text,
   id,
-  className = "notice",
+  className = "notice success",
 }: {
   text: string;
   id?: string;

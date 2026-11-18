@@ -297,8 +297,9 @@ curl -X PUT -H 'Content-Type: application/json' \
 
 `scope` may be `app`, `waba`, or `phone` (with `phone_number_id`). A nonempty callback
 URL is committed only after the receiver returns HTTP 200 with the exact
-`hub.challenge` from a GET containing `hub.mode=subscribe` and `hub.verify_token`.
-Empty `callback_url` clears that scope without a handshake. Control writes activate
+`hub.challenge` (a ten-digit integer, as Meta sends) from a GET containing
+`hub.mode=subscribe` and `hub.verify_token`. A failed handshake says whether the URL
+could not be reached, timed out, or answered with the wrong status or body. Empty `callback_url` clears that scope without a handshake. Control writes activate
 the WABA and update the app's subscribed fields; `fields: []` disables callback
 forwarding while events remain captured. Query strings and verification tokens are omitted from saved views and
 request diagnostics. Re-enter the full URL, including its query, when changing it.

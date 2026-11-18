@@ -197,7 +197,7 @@ export function SessionManager({
         </p>
       )}
       {notice && (
-        <p role="status" className="notice">
+        <p role="status" className="notice success">
           {notice}
         </p>
       )}
