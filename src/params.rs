@@ -73,7 +73,7 @@ impl Params {
                 _ => {
                     return Err(GraphError::invalid(
                         id,
-                        "Supported body types are JSON and URL-encoded form data; multipart is supported only on the media upload edge.",
+                        "Supported body types are JSON and URL-encoded form data; multipart is supported only on media and Flow asset uploads.",
                     ));
                 }
             }
@@ -212,7 +212,7 @@ impl Params {
                     .ok_or(EngineError::Missing("template is required."))?;
                 let send = serde_json::from_value(serde_json::Value::Object(template)).map_err(|_| {
                     EngineError::Template(crate::template_send::SendError::ParameterFormat(
-                        "Template sends require name, language.code, and optional header/body components containing text parameters only.",
+                        "Template sends require name, language.code, and optional components whose parameters match the template.",
                     ))
                 })?;
                 Ok(Outbound {

@@ -12,7 +12,44 @@ interface View {
   step: number;
   complete: boolean;
   back: boolean;
+  // The Flow finished but its completion was not delivered; submit sends it.
+  completion_pending: boolean;
   frame: { screen: string; data: Values; form: Values } | null;
+}
+// One open per invitation: a remount (React's development double effect) reuses the
+// request in flight instead of colliding with its pending server step. The request
+// is aborted once no mounted player uses it, so closing a dialog cancels it.
+interface Opening {
+  reply: Promise<unknown>;
+  controller: AbortController;
+  users: number;
+}
+const opening = new Map<string, Opening>();
+function shareOpen(id: string, post: (abort: AbortSignal) => Promise<unknown>) {
+  let entry = opening.get(id);
+  if (!entry) {
+    const controller = new AbortController();
+    const created: Opening = {
+      controller,
+      users: 0,
+      reply: post(controller.signal).finally(() => {
+        if (opening.get(id) === created) opening.delete(id);
+      }),
+    };
+    entry = created;
+    opening.set(id, entry);
+  }
+  entry.users += 1;
+  return entry;
+}
+function releaseOpen(id: string, entry: Opening) {
+  entry.users -= 1;
+  // Deferred so an immediate remount can still reuse the request.
+  setTimeout(() => {
+    if (entry.users > 0) return;
+    entry.controller.abort();
+    if (opening.get(id) === entry) opening.delete(id);
+  }, 0);
 }
 function view(value: unknown): View {
   if (!object(value) || !object(value.data))
@@ -27,6 +64,7 @@ function view(value: unknown): View {
     !Number.isSafeInteger(data.step) ||
     typeof data.complete !== "boolean" ||
     typeof data.back !== "boolean" ||
+    typeof data.completion_pending !== "boolean" ||
     !(
       data.frame === null ||
       (object(data.frame) &&
@@ -50,7 +88,9 @@ export function EndpointPlayer({
   const [state, setState] = useState<View | null>(null),
     [form, setForm] = useState<Values>({}),
     [error, setError] = useState<string | null>(null),
-    [pending, setPending] = useState(false);
+    [pending, setPending] = useState(false),
+    // Meta shows an endpoint's error_message once, like a snackbar.
+    [notice, setNotice] = useState<string | null>(null);
   const scope = useMemo(
     () => ({ controller: new AbortController() }),
     [message.id],
@@ -60,30 +100,37 @@ export function EndpointPlayer({
     setPending(true);
     setError(null);
     try {
-      const result = view(
-        await readJson(
-          await request(
-            `/_palomar/flow-messages/${encodeURIComponent(message.id)}`,
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              signal,
-              body: JSON.stringify({
-                phone_number_id: message.phone_number_id,
-                wa_id: message.wa_id,
-                action,
-                ...(revision !== undefined
-                  ? { revision, session: state?.session }
-                  : {}),
-                ...(action === "submit" ? { form } : {}),
-              }),
-            },
-          ),
-        ),
-      );
+      const post = (abort?: AbortSignal) =>
+        request(`/_palomar/flow-messages/${encodeURIComponent(message.id)}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          ...(abort ? { signal: abort } : {}),
+          body: JSON.stringify({
+            phone_number_id: message.phone_number_id,
+            wa_id: message.wa_id,
+            action,
+            ...(revision !== undefined
+              ? { revision, session: state?.session }
+              : {}),
+            ...(action === "submit" ? { form } : {}),
+          }),
+        }).then(readJson);
+      let reply: Promise<unknown>;
+      if (action === "open" && revision === undefined) {
+        const entry = shareOpen(message.id, post);
+        signal.addEventListener("abort", () => releaseOpen(message.id, entry), {
+          once: true,
+        });
+        reply = entry.reply;
+      } else reply = post(signal);
+      const result = view(await reply);
       if (signal.aborted) return;
       if (result.complete) {
         close();
+        return;
+      }
+      if (result.completion_pending) {
+        setState(result);
         return;
       }
       const screen = message.flow!.definition.screens.find(
@@ -97,6 +144,11 @@ export function EndpointPlayer({
       };
       setState(result);
       setForm(values);
+      setNotice(
+        typeof result.frame.data.error_message === "string"
+          ? result.frame.data.error_message
+          : null,
+      );
     } catch (error) {
       if (!signal.aborted)
         setError(
@@ -116,6 +168,25 @@ export function EndpointPlayer({
     return () => controller.abort();
     // View ownership is the immutable invitation; state changes must not reopen it.
   }, [scope]);
+  if (state?.completion_pending)
+    return (
+      <div>
+        <p className="notice">
+          This Flow finished, but its completion was not delivered.
+        </p>
+        {error && (
+          <p role="alert" className="notice error">
+            {error}
+          </p>
+        )}
+        <Button
+          disabled={pending || disabled}
+          onClick={() => void call("submit", state.revision)}
+        >
+          Send completion
+        </Button>
+      </div>
+    );
   const screen = message.flow!.definition.screens.find(
     (s) => s.id === state?.frame?.screen,
   );
@@ -145,13 +216,11 @@ export function EndpointPlayer({
         form={form}
         step={state.step}
         locked={disabled || pending}
-        error={
-          error ??
-          (typeof frame.data.error_message === "string"
-            ? frame.data.error_message
-            : null)
-        }
-        update={(name, value) => setForm((p) => ({ ...p, [name]: value }))}
+        error={error ?? notice}
+        update={(name, value) => {
+          setNotice(null);
+          setForm((p) => ({ ...p, [name]: value }));
+        }}
         next={async () => {
           try {
             const problem = checkForm(screen, frame.data, form);

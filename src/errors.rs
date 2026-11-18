@@ -77,31 +77,15 @@ impl GraphError {
                 (StatusCode::BAD_REQUEST, code, title, details)
             }
             EngineError::Flow(error) => {
-                use palomar_domain::flows::LifecycleError;
-                let (code, title, details) = match error {
-                    LifecycleError::Update => (
-                        139_001,
-                        "Flow failed to update",
-                        "Only draft Flows can be edited.",
-                    ),
-                    LifecycleError::Publish => (
-                        139_002,
-                        "Flow failed to publish",
-                        "Publish a draft with valid Flow JSON; endpoint Flows require the supported data API 3.0 subset.",
-                    ),
-                    LifecycleError::Deprecate => (
-                        139_003,
-                        "Flow failed to deprecate",
-                        "Only published Flows can be deprecated.",
-                    ),
-                    LifecycleError::Delete => (
-                        139_004,
-                        "Flow failed to delete",
-                        "Only draft Flows can be deleted.",
-                    ),
-                };
+                let (code, title, details) = flow_contract(error);
                 (StatusCode::BAD_REQUEST, code, title, details)
             }
+            EngineError::FlowPublish(details) => (
+                StatusCode::BAD_REQUEST,
+                139_002,
+                "Flow failed to publish",
+                details,
+            ),
             EngineError::Missing(details) => (
                 StatusCode::BAD_REQUEST,
                 131_008,
@@ -130,7 +114,7 @@ impl GraphError {
                 StatusCode::BAD_REQUEST,
                 131_051,
                 "Unsupported message type",
-                "Use an implemented message type: text, template, uploaded-ID media, location, contacts, interactive button/list, or reaction.",
+                "Use an implemented message type: text, template, uploaded-ID media, location, contacts, reaction, or interactive button, list, flow, cta_url, or location_request_message.",
             ),
             EngineError::Capacity(details) => (
                 StatusCode::TOO_MANY_REQUESTS,
@@ -156,6 +140,12 @@ impl GraphError {
                 135_000,
                 "Generic user error",
                 "Webhook signing failed.",
+            ),
+            EngineError::Internal(details) => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                135_000,
+                "Generic user error",
+                details,
             ),
         };
         Self::new(id, status, code, title, details)
@@ -225,6 +215,42 @@ impl IntoResponse for GraphError {
         let mut response = (self.status, Json(self.body)).into_response();
         response.extensions_mut().insert(logged);
         response
+    }
+}
+
+/// Graph contracts for Flow lifecycle failures.
+fn flow_contract(
+    error: palomar_domain::flows::LifecycleError,
+) -> (u32, &'static str, &'static str) {
+    use palomar_domain::flows::LifecycleError;
+    match error {
+        LifecycleError::Update => (
+            139_001,
+            "Flow failed to update",
+            "Only draft Flows can be edited.",
+        ),
+        LifecycleError::Publish => (
+            139_002,
+            "Flow failed to publish",
+            "Publish a draft with valid Flow JSON; endpoint Flows require the supported data API 3.0 subset.",
+        ),
+        // Meta's error table states this check without a code; Palomar
+        // reports it as its other publish failures.
+        LifecycleError::PublishKey => (
+            139_002,
+            "Flow failed to publish",
+            "You need to upload and sign a public key to a phone number before you can send or publish a flow.",
+        ),
+        LifecycleError::Deprecate => (
+            139_003,
+            "Flow failed to deprecate",
+            "Only published Flows can be deprecated.",
+        ),
+        LifecycleError::Delete => (
+            139_004,
+            "Flow failed to delete",
+            "Only draft Flows can be deleted.",
+        ),
     }
 }
 

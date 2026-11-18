@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { describe, it, expect } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { FlowPlayer } from "./FlowPlayer";
-import { sample } from "./sample";
+import { endpointSample, sample } from "./sample";
 import { readDefinition, initialForm, advance, resolve } from "./runtime";
 import { createFlowDraftStore } from "./drafts";
 import { isSentFlow } from "../../lib/protocol/flows";
@@ -69,6 +69,8 @@ describe("rich Flow choices", () => {
       { enabled: "false" },
       { enabled: null },
       { id: "standard" },
+      // C1 controls, as the server's `char::is_control` rejects.
+      { title: "Sold\u0085out" },
       { image: "unsupported" },
       { "on-select-action": { name: "data_exchange", payload: {} } },
     ]) {
@@ -77,6 +79,37 @@ describe("rich Flow choices", () => {
       expect(() => initialForm(screen, { options: rows })).toThrow();
     }
     expect(options(screen.layout.children[0]!, data)[2]!.enabled).toBe(false);
+  });
+});
+describe("endpoint routing", () => {
+  it("accepts Meta's sample routes and rejects dead ends and cycles", () => {
+    const base = JSON.parse(endpointSample) as {
+      routing_model: unknown;
+      screens: { id: string }[];
+    };
+    const routed = (routing_model: unknown) => {
+      const flow = structuredClone(base);
+      flow.routing_model = routing_model;
+      for (const id of ["A", "B"])
+        flow.screens.push({ ...structuredClone(flow.screens[0]!), id });
+      return () => readDefinition(JSON.stringify(flow));
+    };
+    expect(
+      routed({
+        DETAILS: ["CONFIRM"],
+        A: ["CONFIRM"],
+        B: ["CONFIRM"],
+        CONFIRM: [],
+      }),
+    ).not.toThrow();
+    // Meta requires every screen in the routing model.
+    expect(routed({ DETAILS: ["CONFIRM"], CONFIRM: [] })).toThrow();
+    // A route to an unlisted, non-terminal screen never ends at a terminal one.
+    expect(routed({ CONFIRM: ["DETAILS"] })).toThrow();
+    // Longer cycles are not forward routes.
+    expect(
+      routed({ DETAILS: ["A"], A: ["B"], B: ["DETAILS"], CONFIRM: [] }),
+    ).toThrow();
   });
 });
 describe("static Flow interpreter", () => {
@@ -191,4 +224,43 @@ it("endpoint sample renders data but does not call an endpoint in local preview"
   expect(() => advance(first, { name: "Ana" }, { name: "Ana" })).toThrow(
     "simulator",
   );
+});
+
+describe("optional text answers", () => {
+  const screen = readDefinition(
+    JSON.stringify({
+      version: "7.3",
+      screens: [
+        {
+          id: "NOTE",
+          terminal: true,
+          layout: {
+            type: "SingleColumnLayout",
+            children: [
+              {
+                type: "TextInput",
+                name: "note",
+                label: "Note",
+                "min-chars": 3,
+                "max-chars": 5,
+              },
+              {
+                type: "Footer",
+                label: "Done",
+                "on-click-action": {
+                  name: "complete",
+                  payload: { note: "${form.note}" },
+                },
+              },
+            ],
+          },
+        },
+      ],
+    }),
+  ).screens[0]!;
+  it("leaves a blank optional field unanswered, as the server does", () => {
+    expect(checkForm(screen, {}, { note: " " })).toBeNull();
+    expect(checkForm(screen, {}, { note: "      " })).toMatch(/length/);
+    expect(checkForm(screen, {}, { note: "ab" })).toMatch(/length/);
+  });
 });

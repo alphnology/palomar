@@ -82,6 +82,7 @@ Flags override their corresponding environment variables. Defaults are determini
 | `--template-review-delay-ms` | `PALOMAR_TEMPLATE_REVIEW_DELAY_MS` | `1000` |
 | `--no-auto-review-templates` | `PALOMAR_NO_AUTO_REVIEW_TEMPLATES` | `false` |
 | `--media-store-bytes` | `PALOMAR_MEDIA_STORE_BYTES` | `134217728` (128 MiB) |
+| `--allow-http-flow-endpoints` | `PALOMAR_ALLOW_HTTP_FLOW_ENDPOINTS` | `false` |
 | Environment only | `PALOMAR_PUBLIC_URL` | Listener origin |
 
 `lenient` accepts any nonempty nonreserved token without whitespace as an admin.
@@ -89,8 +90,8 @@ Flags override their corresponding environment variables. Defaults are determini
 starting with `palomar_scoped_` always require an active issued credential; this
 prefix is reserved and cannot be used for `PALOMAR_TOKEN`. Graph routes accept Bearer authorization or `access_token` in
 parameters. An Authorization header takes precedence, then body parameters, then
-query parameters. JSON and URL-encoded bodies are supported, up to 1 MiB; the media
-upload edge also accepts bounded multipart/form-data. Request handlers have a 30-second deadline;
+query parameters. JSON and URL-encoded bodies are supported, up to 1 MiB; media and Flow asset
+uploads also accept bounded multipart/form-data. Request handlers have a 30-second deadline;
 established live streams stay open until disconnect or shutdown.
 
 Emulator controls are unauthenticated local development endpoints. Binding to
@@ -395,6 +396,8 @@ Flow management supports `POST/GET /{waba}/flows`,
 `POST /{flow}/publish`, and `POST /{flow}/deprecate`. It follows
 [Meta's Flows API collection](https://www.postman.com/meta/whatsapp-business-platform/documentation/y5swede/moved-whatsapp-flows-api).
 Records are WABA-owned; scoped credentials apply to metadata, assets, and downloads.
+A rejected endpoint Flow publish returns 139002 with the specific reason (for
+example, a screen missing from `routing_model`).
 
 ```sh
 curl -H 'Authorization: Bearer EMULATOR_TOKEN' -H 'Content-Type: application/json' \
@@ -427,7 +430,9 @@ schema, version, or policy validation. Emulator bounds are 64 Flows, 256 KiB per
 asset, 100 screens, and 4096 JSON nodes. Meta's `download_url` is a CDN link whose
 authorization it does not document; Palomar's local URL requires the same
 authorization as the Flow. Snapshots and live events carry each definition's size as
-`asset_bytes`, not its text. Checkpoints retain assets (under `flow_assets`) and
+`asset_bytes`, not its text, plus a Palomar `asset_revision` that counts uploads
+(`updated_at` has whole-second resolution) and restarts at 0 on restore so clients
+know when to refetch. Checkpoints retain assets (under `flow_assets`) and
 metadata; reset removes them. Flows prevent deletion of their owning WABA.
 
 The account portal's **Flows** page provides creation, JSON editing, validation
@@ -438,10 +443,18 @@ form without sending messages. The send form always uses the saved definition.
 Send an interactive message with `interactive.type:"flow"`, a text body, and
 `action:{name:"flow",parameters:{flow_message_version:"3",flow_id:"FLOW_ID",
 flow_cta:"Open form",flow_token:"optional-token",flow_action:"navigate",
-flow_action_payload:{screen:"FIRST_SCREEN",data:{}}}}`. Parameters accept
+flow_action_payload:{screen:"FIRST_SCREEN",data:{name:"Ana"}}}}`. As Meta documents,
+the screen must be an entry screen (no navigate action, or route, leads to it) and
+`data` is optional but must be a non-empty object, or one serialized as a string.
+Without a payload, or without its `screen`, the first entry screen opens
+(Meta's default is `FIRST_ENTRY_SCREEN`); a static Flow whose every screen is a
+navigate target has no entry screen and cannot be sent. `flow_cta` is limited to the 30
+characters Meta advises (an emulator bound). Parameters accept
 `mode:"draft"` for draft testing; the default `"published"` requires a published
 Flow. The Flow must belong to the sending number's WABA. `flow_name` can replace
-`flow_id` when the name is unique. Text headers and footers are supported. These
+`flow_id`; the name is resolved among the WABA's Flows in the requested mode, so a
+deprecated original or a draft clone with the same name does not make a published
+send ambiguous, but two published Flows with the same name do. Text headers and footers are supported. These
 messages follow normal registration, blocking, service-window, fault and delivery
 rules. Accepted messages freeze their definition and initial data, so later edits,
 deletion or deprecation do not alter an invitation already sent.
@@ -454,7 +467,9 @@ every visited screen through its terminal action. The server replays navigation,
 validates fields and derives the result; clients cannot supply an arbitrary
 completion payload. Normal signed inbound webhooks use `interactive.type:"nfm_reply"`
 and `nfm_reply:{name:"flow",body:"Sent",response_json:"..."}`. `response_json` is a
-JSON string containing the complete action's payload and optional `flow_token`.
+JSON string containing the complete action's payload and `flow_token`, which is
+`"unused"` (Meta's default) when the send omitted it. An invitation accepts one
+completion; later completions are rejected and the invitation shows as completed.
 
 Static previews and messages support text headings/subheadings/body/captions,
 one-level Form wrappers, TextInput, TextArea, Dropdown, RadioButtonsGroup,
@@ -462,21 +477,34 @@ CheckboxGroup, OptIn, DatePicker and one Footer per screen with navigate/complet
 Only exact `${data.field}` and `${form.field}` references are interpreted; form
 references are restricted to action payloads. Text renders as plain text. Required
 fields, enabled choice membership, character/selection limits, basic email/numeric input,
-and calendar dates/ranges are checked on completion. Screen data declarations and
-routing models are advisory; this is a bounded static subset of Meta's schema.
+and calendar dates/ranges are checked on completion. A blank (empty or
+whitespace-only) answer leaves an optional text field unanswered; only its maximum
+length applies. Component limits follow Meta's
+components reference: text of 80 (heading, subheading), 4096 (body) and 409 (caption,
+as Meta's table prints it) characters; labels of 20 (TextInput, TextArea, Dropdown),
+30 (RadioButtonsGroup, CheckboxGroup), 40 (DatePicker), 120 (OptIn) and 35
+(Footer); 1–20 choice options (Dropdown 1–200) with 30-character titles; at most
+five OptIns per screen. TextInput answers default to 80 characters (`max-chars`) and
+TextArea answers to 600 (`max-length`); Palomar bounds either limit at 4096, since
+Meta states no maximum. Only TextInput takes `min-chars`, as in Meta's property
+lists. Screen data declarations are advisory; this is a bounded
+static subset of Meta's schema.
 Messaging/preview bounds are 16 KiB per definition, 16 screens, 100 flattened
 components per screen, 32 navigation steps and 8 KiB per data/form/result object.
 Management still permits larger assets that cannot be sent in this subset.
 
-Choice rows support `id`, `title`, optional `description`, `metadata`, and `enabled`
-(default true), following the [Pywa DataSource contract](https://pywa.readthedocs.io/en/latest/content/flows/flow_json.html#pywa.types.flows.DataSource).
+Choice rows support Meta's pre-5.0 row properties `id`, `title`, optional
+`description`, `metadata` and `enabled` ([components reference](https://developers.facebook.com/docs/whatsapp/flows/reference/components)).
+Meta states no default for `enabled`; Palomar treats a missing value as true, as the
+[Pywa DataSource contract](https://pywa.readthedocs.io/en/latest/content/flows/flow_json.html#pywa.types.flows.DataSource) does.
 Radio/checkbox rows show details beneath the title; native dropdowns combine them
 in the option text. Disabled choices remain visible but cannot be selected or
 submitted, including through local control requests. Rows can come from exact data
-references or inline arrays. Emulator bounds remain 1–50 rows with unique nonblank
-IDs/titles up to 80 characters, descriptions up to 300 and metadata up to 20.
+references or inline arrays. Meta's row limits apply: the option counts above,
+titles up to 30, descriptions up to 300 and metadata up to 20 characters. IDs are
+unique, nonblank and bounded at 80 characters by Palomar, since Meta states no limit.
 Optional text must be nonblank. All rows are validated before display, including
-disabled rows. Images, colors and row actions are outside this subset and rejected
+disabled rows. Images, alt text, colors (Flow JSON 5.0+) and row actions (6.0+) are outside this subset and rejected
 instead of silently ignored. This tightens messaging/preview and checkpoint restore
 validation for previously accepted rows using unsupported properties; management
 still retains such draft assets.
@@ -496,18 +524,31 @@ curl -H 'Authorization: Bearer EMULATOR_TOKEN' -H 'Content-Type: application/jso
 
 Register a 2048-bit RSA public key in SubjectPublicKeyInfo PEM format (`BEGIN PUBLIC
 KEY`). The emulator never receives the endpoint's private key. GET returns the
-registered key and `business_public_key_signature_status:"VALID"`, meaning local
-key validation succeeded; an unset key returns an empty `data` array. This is not
-Meta key attestation. Keys are phone-owned, survive checkpoints, clear on reset,
+registered key as Meta's flat object, `{"business_public_key":"…",
+"business_public_key_signature_status":"VALID"}`, where `VALID` means local key
+validation succeeded; with no key it returns `{}` (Meta documents no response for
+that case). This is not Meta key attestation. Only 2048-bit keys are accepted, the
+size Meta's encryption guide specifies. Keys are phone-owned, survive checkpoints, clear on reset,
 and are excluded from live snapshots. Scoped credentials govern setup and reads.
 
-Set the Flow's `endpoint_uri` through its Graph metadata API. HTTPS is supported;
-HTTP is accepted only for loopback development endpoints (`localhost`, IPv4/IPv6
-loopback). Explicit `/_palomar/flows/{id}/exchange` requires a write credential for
+Set the Flow's `endpoint_uri` through its Graph metadata API. Endpoints must use
+HTTPS, as Meta requires. For local development, start Palomar with
+`--allow-http-flow-endpoints` to also accept loopback HTTP endpoints (`localhost`,
+IPv4/IPv6 loopback); without it they are rejected when set and when called.
+Explicit `/_palomar/flows/{id}/exchange` requires a write credential for
 the Flow and phone, which must share a WABA. Its `request` accepts data API `3.0`
 with `ping`, `INIT`, `BACK` or `data_exchange`; interactive requests require a
-`flow_token`, and BACK/data_exchange require a `screen`. Optional `data` is an
-object of up to 8 KiB. The decrypted endpoint response is returned under `data`.
+`flow_token`. `data_exchange` requires a `screen`, except for error notifications
+(`data.error`, which Meta sends only for INIT and data_exchange); INIT and BACK may
+omit it, as Meta notes. Optional `data` is an
+object of up to 8 KiB. The decrypted endpoint response is returned under `data` once
+it meets Meta's documented answer: `{"data":{"status":"active"}}` for ping,
+`{"data":{"acknowledged":true}}` for an error notification, and otherwise a
+`screen` with a `data` object of up to 8 KiB, an optional `version` of 3.0 and no other
+fields; `SUCCESS` must carry the request's `flow_token` in
+`data.extension_message_response.params.flow_token`. These are the envelope rules
+simulator forms apply, so a response that passes here has a shape forms accept. An HTTP 421 is reported, not retried; Meta's client would re-fetch the
+public key and resend.
 For example, INIT can use `{"version":"3.0","action":"INIT",
 "flow_token":"test-run","data":{"name":"Ana"}}`.
 
@@ -515,15 +556,23 @@ Requests use fresh AES-128-GCM keys, 16-byte IVs, RSA-OAEP with SHA-256/MGF1-SHA
 and `X-Hub-Signature-256` over the exact encrypted JSON body. Responses must be plain
 base64 ciphertext with the GCM tag appended, encrypted with the complemented IV.
 Bounds are 16 KiB plaintext, 32 KiB encoded response, four pending exchanges, two
-crypto workers and a ten-second HTTP deadline. Redirects and retries are disabled.
+crypto workers (an answered exchange waits for one rather than failing) and a
+ten-second HTTP deadline. Redirects and retries are disabled.
 Reset/shutdown cancels exchanges; key/endpoint changes invalidate pending results.
 Diagnostic bodies, AES material and decrypted results are not retained in journals
 or checkpoints. Treat the returned JSON as endpoint output, not a validated form.
 
 Endpoint-backed forms can now be published and sent in the supported component
-subset. Add `data_api_version:"3.0"` to the definition, configure `endpoint_uri`,
-and register a public key for the sending number. Publishing validates the local
-definition; it makes no endpoint health or Meta policy claim. Endpoint sends require
+subset. Add `data_api_version:"3.0"` and a `routing_model` to the definition,
+configure `endpoint_uri`, and register a public key for the sending number.
+Publishing requires a public key on one of the WABA's phone numbers, as Meta's
+publishing checks do (error 139002 with Meta's message; Meta's error table gives this
+check no code). It validates the local definition, including Meta's routing rules: the
+model lists every screen, routes name existing screens, never their own screen, are forward-only (no A→B with B→A, and no
+longer cycle), end at terminal screens (including targets with no routes of their own), leave an entry screen with no inbound route, and number at
+most 10. Meta caps "branches" without defining them; Palomar counts routes. It makes
+no endpoint health or Meta policy claim: Meta asks that a health check be implemented,
+not that one pass at publish time. Endpoint sends require
 a nonempty `flow_token`. Use `flow_action:"data_exchange"` with no
 `flow_action_payload` to load the first screen through encrypted INIT, or use
 `flow_action:"navigate"` with explicit screen/data. The portal includes public-key
@@ -537,11 +586,12 @@ an opaque `session`, `revision`, `step`, `frame:{screen,data,form}`, `back` and
 the session/revision. Stale or simultaneous
 steps are rejected. Validated Footer payloads drive local navigate/complete or
 signed encrypted data_exchange. Endpoint responses must name a screen in the frozen
-definition with renderable bounded data. Back restores prior fields and calls the
+definition with renderable bounded data: INIT must open an entry screen, and
+data_exchange must follow a declared route or refresh the current screen. Back restores prior fields and calls the
 endpoint when the screen being left sets `refresh_on_back:true`; BACK names that
 screen and must return the previous screen.
 
-An endpoint may close a terminal data_exchange screen with
+An endpoint may answer any data_exchange with
 `{"screen":"SUCCESS","data":{"extension_message_response":{"params":
 {"flow_token":"THE_OFFERED_TOKEN","answer":"value"}}}}`. The token must match
 the invitation. The server derives the ordinary signed `nfm_reply` and records a
@@ -551,13 +601,20 @@ with accepted messages; editing, deleting or deprecating the source does not red
 an existing invitation. Frozen URLs and completion markers survive checkpoints.
 
 Active forms are transient: at most 32 instance-wide, with 30-minute idle expiry
-and 32 successful steps per session. They are excluded from snapshots/checkpoints;
+and 32 successful steps per session. Failed or cancelled steps do not count as
+steps, but every step attempt does, up to 64 per session, which bounds the endpoint
+requests one form can send. They are excluded from snapshots/checkpoints;
 reopening after restart starts from the invitation again, including INIT when
 requested. Completed invitations remain completed after restart. Closing the dialog
-cancels its browser requests; unfinished server work retains the existing network
+cancels its browser requests, including a pending INIT; unfinished server work retains the existing network
 deadline and releases its reservation on completion/cancellation. Reload is explicit
 and no endpoint request is automatically retried; endpoints should use `flow_token`
-for business-side idempotency if a user retries after a lost response.
+for business-side idempotency if a user retries after a lost response. A failed step
+keeps the form's revision, so the user can resubmit without reloading. If a finished
+form's completion could not be delivered, opening it reports
+`completion_pending:true` and only an explicit submit sends the `nfm_reply`. Blocked
+users can finish endpoint forms as they can static ones; the completion is stored
+without a webhook.
 
 The renderer still supports the documented component subset and exact references.
 Conditional visibility, component-level on-select exchange, arbitrary expressions,
@@ -1458,8 +1515,8 @@ committed. See [CONTRIBUTING.md](CONTRIBUTING.md) for implementation and review 
 
 ## Review remediation contracts
 
-Uploads authenticate Bearer/query credentials before reading bodies or reserving
-normal upload slots. Body-only `access_token` must occur in a scalar multipart
+Media and Flow asset uploads authenticate Bearer/query credentials before reading
+bodies or reserving normal upload slots. Body-only `access_token` must occur in a scalar multipart
 preamble before the file, within 16 KiB and three seconds. File-before-token and
 oversized/slow unauthenticated preambles return authentication errors. Prefer a
 Bearer header for SDK compatibility. A supplied invalid query credential is rejected

@@ -2595,6 +2595,7 @@ test("Flow portal saves authenticated JSON assets and manages lifecycle", async 
     categories: ["SURVEY"],
     status: "DRAFT" as const,
     asset_bytes: flowSample.length,
+    asset_revision: 0,
     updated_at: 1700000000,
     validation_errors: [],
   };
@@ -2650,6 +2651,7 @@ test("Flow portal saves authenticated JSON assets and manages lifecycle", async 
     flow = {
       ...flow,
       asset_bytes: asset.length,
+      asset_revision: flow.asset_revision + 1,
       updated_at: flow.updated_at + 1,
     };
     await route.fulfill({
@@ -2749,6 +2751,7 @@ test("endpoint Flow dialog uses server revisions for INIT, BACK and completion",
               step: 0,
               complete: true,
               back: false,
+              completion_pending: false,
               frame: null,
             },
           },
@@ -2781,6 +2784,7 @@ test("endpoint Flow dialog uses server revisions for INIT, BACK and completion",
             step: details ? 1 : 2,
             complete: false,
             back: !details,
+            completion_pending: false,
             frame: {
               screen: details ? "DETAILS" : "CONFIRM",
               data: details
@@ -2820,6 +2824,61 @@ test("endpoint Flow dialog uses server revisions for INIT, BACK and completion",
   expect(index).toBe(5);
 });
 
+test("closing an endpoint Flow cancels its pending INIT and reopening starts afresh", async ({
+  page,
+}) => {
+  const message: Message = {
+    id: "wamid.pending",
+    phone_number_id: "1000000000000201",
+    wa_id: "15551230001",
+    direction: "outbound",
+    body: "Endpoint form",
+    status: "delivered",
+    timestamp: "1700000000",
+    error: null,
+    callback_data: null,
+    reply_to: null,
+    flow: {
+      id: "2000000000000010",
+      name: "Endpoint survey",
+      mode: "published",
+      token: "form-token",
+      cta: "Open endpoint form",
+      header: null,
+      footer: null,
+      screen: "DETAILS",
+      data: {},
+      definition: JSON.parse(endpointSample),
+      endpoint: true,
+      init: true,
+    },
+  };
+  await useSnapshot(page, {
+    ...snapshot,
+    data: { ...snapshot.data, messages: [message] },
+  });
+  let opens = 0;
+  // The endpoint never answers, so INIT stays pending until the browser aborts it.
+  await page.route("**/_palomar/flow-messages/wamid.pending", async () => {
+    opens++;
+  });
+  await page.goto("/simulator");
+  const phone = page.getByRole("article", { name: "Ana's simulated phone" });
+  const button = phone.getByRole("button", {
+    name: "Open endpoint form",
+    exact: true,
+  });
+  await button.click();
+  const dialog = page.getByRole("dialog", { name: "Endpoint survey" });
+  await expect(dialog).toBeVisible();
+  await expect.poll(() => opens).toBe(1);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  // Before the fix, the shared open stayed pending and a reopen reused it.
+  await button.click();
+  await expect.poll(() => opens).toBe(2);
+});
+
 test("Flow public key setup uses the account credential and refreshes saved state", async ({
   page,
 }) => {
@@ -2843,16 +2902,12 @@ test("Flow public key setup uses the account credential and refreshes saved stat
       } else
         await route.fulfill({
           status: 200,
-          json: {
-            data: stored
-              ? [
-                  {
-                    business_public_key: fixture.public_key,
-                    business_public_key_signature_status: "VALID",
-                  },
-                ]
-              : [],
-          },
+          json: stored
+            ? {
+                business_public_key: fixture.public_key,
+                business_public_key_signature_status: "VALID",
+              }
+            : {},
         });
     },
   );

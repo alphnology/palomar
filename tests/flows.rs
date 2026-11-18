@@ -359,6 +359,28 @@ async fn flow_paging_preserves_fields_and_rejects_cross_account_clones() {
 }
 
 #[tokio::test]
+async fn same_length_asset_uploads_advance_the_asset_revision() {
+    let (app, _) = application_with_state();
+    let id = create(&app, "Revisions").await;
+    let revision = |app: Router, id: String| async move {
+        let snapshot = call(&app, Method::GET, "/_palomar/state", None).await.1;
+        snapshot["data"]["flows"][&id].clone()
+    };
+    assert_eq!(revision(app.clone(), id.clone()).await["asset_revision"], 0);
+    let mut renamed = definition();
+    // Same byte length, different text: only the revision tells clients to refetch.
+    for title in ["Hello", "Hallo"] {
+        renamed["screens"][0]["title"] = json!(title);
+        assert_eq!(
+            asset(&app, &id, &renamed.to_string()).await.0,
+            StatusCode::OK
+        );
+    }
+    let flow = revision(app, id).await;
+    assert_eq!(flow["asset_revision"], 2, "{flow}");
+}
+
+#[tokio::test]
 async fn flow_checkpoint_round_trip_retains_assets_and_rejects_tampered_ownership() {
     let (app, state) = application_with_state();
     let id = create(&app, "Persisted").await;
@@ -642,4 +664,91 @@ async fn flow_capacity_and_metadata_validation_do_not_replace_existing_records()
         StatusCode::BAD_REQUEST
     );
     assert_eq!(details(&app, id).await, before);
+}
+
+#[tokio::test]
+async fn plain_http_endpoints_need_the_local_development_opt_in() {
+    let body =
+        json!({"name":"Local","categories":["SURVEY"],"endpoint_uri":"http://127.0.0.1:9000/flow"});
+    // Meta requires HTTPS endpoints, so Palomar rejects HTTP by default.
+    let (status, value) = call(&application(), Method::POST, COLLECTION, Some(body.clone())).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{value}");
+    assert!(
+        value.to_string().contains("--allow-http-flow-endpoints"),
+        "{value}"
+    );
+    let matches = Config::command()
+        .mut_args(|arg| arg.env(None::<&str>))
+        .get_matches_from(["palomar", "--allow-http-flow-endpoints"]);
+    let local = router(AppState::new(Config::from_arg_matches(&matches).unwrap()));
+    let (status, value) = call(&local, Method::POST, COLLECTION, Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    // The opt-in is for loopback only.
+    let remote =
+        json!({"name":"Remote","categories":["SURVEY"],"endpoint_uri":"http://example.test/flow"});
+    assert_eq!(
+        call(&local, Method::POST, COLLECTION, Some(remote)).await.0,
+        StatusCode::BAD_REQUEST
+    );
+}
+#[tokio::test]
+async fn clones_recheck_an_inherited_http_endpoint_against_the_current_flag() {
+    let matches = Config::command()
+        .mut_args(|arg| arg.env(None::<&str>))
+        .get_matches_from(["palomar", "--allow-http-flow-endpoints"]);
+    let state = AppState::new(Config::from_arg_matches(&matches).unwrap());
+    let app = router(state.clone());
+    let (status, value) = call(
+        &app,
+        Method::POST,
+        COLLECTION,
+        Some(json!({"name":"Loopback","categories":["SURVEY"],"endpoint_uri":"http://127.0.0.1:9/flow"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    let source = value["id"].as_str().unwrap().to_owned();
+    let clone = json!({"name":"Copy","categories":["SURVEY"],"clone_flow_id":source});
+    assert_eq!(
+        call(&app, Method::POST, COLLECTION, Some(clone.clone()))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    // Restarted without the flag, the stored record restores but cannot be cloned.
+    let path = std::env::temp_dir().join(format!("palomar-flow-clone-{}.json", std::process::id()));
+    state.save_checkpoint(&path).unwrap();
+    let (strict, restored) = application_with_state();
+    restored.restore_checkpoint(&path).unwrap();
+    std::fs::remove_file(&path).ok();
+    let (status, value) = call(&strict, Method::POST, COLLECTION, Some(clone)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{value}");
+    assert!(
+        value.to_string().contains("allow-http-flow-endpoints"),
+        "{value}"
+    );
+}
+
+#[tokio::test]
+async fn flow_asset_upload_accepts_a_multipart_access_token() {
+    let app = application();
+    let id = create(&app, "Multipart token").await;
+    let upload = |token: &str| {
+        let body = format!(
+            "--flow\r\nContent-Disposition: form-data; name=\"access_token\"\r\n\r\n{token}\r\n--flow\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\nflow.json\r\n--flow\r\nContent-Disposition: form-data; name=\"asset_type\"\r\n\r\nFLOW_JSON\r\n--flow\r\nContent-Disposition: form-data; name=\"file\"; filename=\"flow.json\"\r\nContent-Type: application/json\r\n\r\n{}\r\n--flow--\r\n",
+            definition()
+        );
+        Request::builder()
+            .header("host", "localhost:4590")
+            .method(Method::POST)
+            .uri(format!("/v26.0/{id}/assets"))
+            .header("content-type", "multipart/form-data; boundary=flow")
+            .body(Body::from(body))
+            .unwrap()
+    };
+    let (status, value) = send(&app, upload("EMULATOR_TOKEN")).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    assert_eq!(value["success"], true);
+    // A reserved scoped token that was never issued is still rejected.
+    let (status, value) = send(&app, upload("palomar_scoped_unknown")).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{value}");
 }

@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Flow, Snapshot } from "../../protocol";
 import { PhonePicker, resolvePhone } from "../phones/PhonePicker";
 import { Button } from "../../components/ui/Primitives";
-import { readDefinition } from "./runtime";
+import { isEntry, readDefinition } from "./runtime";
 export function FlowSender({
   flow,
   asset,
@@ -22,7 +22,7 @@ export function FlowSender({
     [cta, setCta] = useState("Open form"),
     [token, setToken] = useState(""),
     [screenId, setScreen] = useState(""),
-    [data, setData] = useState("{}");
+    [data, setData] = useState("");
   const [error, setError] = useState<string | null>(null);
   const phone = resolvePhone(state.data.phone_numbers, phoneId);
   const endpoint = !!flow.endpoint_uri;
@@ -34,7 +34,10 @@ export function FlowSender({
       throw new Error(
         "Endpoint URLs require a data API 3.0 definition; static forms must omit both.",
       );
-    screens = definition.screens.map((s) => s.id);
+    // Meta: the first screen "needs to be an entry screen".
+    screens = definition.screens
+      .map((s) => s.id)
+      .filter((id) => isEntry(definition, id));
   } catch (error) {
     problem =
       error instanceof Error ? error.message : "Saved definition is not ready.";
@@ -63,9 +66,19 @@ export function FlowSender({
           e.preventDefault();
           setError(null);
           try {
-            const values: unknown = init ? {} : JSON.parse(data);
-            if (!values || typeof values !== "object" || Array.isArray(values))
-              throw new Error("Initial screen data must be a JSON object.");
+            // Meta's data is optional but must be a non-empty object when sent.
+            const values: unknown =
+              init || !data.trim() ? undefined : JSON.parse(data);
+            if (
+              values !== undefined &&
+              (!values ||
+                typeof values !== "object" ||
+                Array.isArray(values) ||
+                Object.keys(values).length === 0)
+            )
+              throw new Error(
+                "Initial screen data must be a non-empty JSON object, or left blank.",
+              );
             if (phone)
               void send(phone.id, {
                 messaging_product: "whatsapp",
@@ -84,7 +97,12 @@ export function FlowSender({
                       ...(token ? { flow_token: token } : {}),
                       flow_action: init ? "data_exchange" : "navigate",
                       ...(!init
-                        ? { flow_action_payload: { screen, data: values } }
+                        ? {
+                            flow_action_payload: {
+                              screen,
+                              ...(values === undefined ? {} : { data: values }),
+                            },
+                          }
                         : {}),
                     },
                   },
@@ -120,7 +138,7 @@ export function FlowSender({
             Flow button text
             <input
               required
-              maxLength={20}
+              maxLength={30}
               value={cta}
               disabled={locked}
               onChange={(e) => setCta(e.target.value)}
@@ -177,7 +195,7 @@ export function FlowSender({
           />
         </label>
         <label>
-          Initial screen data (JSON)
+          Initial screen data (JSON, optional)
           <textarea
             className="flow-json"
             rows={3}

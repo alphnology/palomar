@@ -67,5 +67,11 @@
       },
       "refresh_on_back": true
     }
-  ]
+  ],
+  "routing_model": {
+    "DETAILS": [
+      "CONFIRM"
+    ],
+    "CONFIRM": []
+  }
 }

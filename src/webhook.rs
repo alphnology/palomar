@@ -131,8 +131,11 @@ impl Webhook {
     ) -> Result<Self, EngineError> {
         let mut envelope = json!({"object": "whatsapp_business_account", "entry": [{"id": waba_id, "changes": [{"field": field.as_str(), "value": value}]}]});
         if !matches!(field, WebhookField::Messages) {
-            envelope["entry"][0]["time"] =
-                json!(timestamp.parse::<u64>().map_err(|_| EngineError::Signing)?);
+            envelope["entry"][0]["time"] = json!(
+                timestamp
+                    .parse::<u64>()
+                    .map_err(|_| EngineError::Internal("Webhook timestamp is invalid."))?
+            );
         }
         let body = envelope.to_string();
         let signature = signature(&body, secret)?;

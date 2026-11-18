@@ -56,7 +56,9 @@ class Palomar:
         self.process = subprocess.Popen(
             [str(self.executable.resolve()), "--host", "127.0.0.1", "--port", "0",
              "--auth-mode", "strict", "--sent-delay-ms", "0", "--delivered-delay-ms", "0",
-             "--no-auto-review-templates", "--webhook-retry-delay-ms", "10"],
+             "--no-auto-review-templates", "--webhook-retry-delay-ms", "10",
+             # The harness's Flow endpoint is a loopback HTTP server.
+             "--allow-http-flow-endpoints"],
             cwd=ROOT, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
             # Only these variables: never inherit a developer's PALOMAR_* configuration.
             env={"PATH": os.environ.get("PATH", ""), "PALOMAR_TOKEN": TOKEN,

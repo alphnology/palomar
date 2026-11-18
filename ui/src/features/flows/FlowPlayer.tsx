@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { FlowDefinition, FlowNode } from "../../lib/protocol/flows";
 import {
   advance,
+  answerLimit,
   fields,
   initialForm,
   isInput,
@@ -320,8 +321,7 @@ function FlowInput({
         {title}
         <textarea
           {...common}
-          minLength={node["min-chars"]}
-          maxLength={node["max-chars"] ?? 1024}
+          maxLength={answerLimit(node)}
           value={text}
           onChange={(e) => change(e.target.value)}
         />
@@ -342,7 +342,7 @@ function FlowInput({
         min={node["min-date"]}
         max={node["max-date"]}
         minLength={node["min-chars"]}
-        maxLength={node["max-chars"] ?? 1024}
+        maxLength={answerLimit(node)}
         value={text}
         onChange={(e) => change(e.target.value)}
       />

@@ -436,6 +436,7 @@
   {
     "data": {
       "asset_bytes": null,
+      "asset_revision": 0,
       "categories": [
         "SURVEY"
       ],

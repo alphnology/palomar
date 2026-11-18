@@ -34,6 +34,9 @@ publish.workspace = true
 embed-ui = []
 
 [dependencies]
+# RSA-OAEP for Flow endpoint encryption. ring (via rustls) has no RSA encryption, and
+# the pure-Rust `rsa` crate carries RUSTSEC-2023-0071, so this second crypto stack is
+# deliberate; it needs a C toolchain (cmake) at build time.
 aws-lc-rs = { version = "1.19", features = ["prebuilt-nasm"] }
 aes-gcm = { version = "0.10", features = ["std", "zeroize"] }
 base64 = "0.22"

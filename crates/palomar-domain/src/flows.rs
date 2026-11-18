@@ -57,6 +57,8 @@ pub enum LifecycleError {
     Update,
     #[error("Only a draft Flow with a valid JSON asset can be published.")]
     Publish,
+    #[error("An endpoint Flow needs a public key on one of its WABA's phone numbers.")]
+    PublishKey,
     #[error("Only published Flows can be deprecated.")]
     Deprecate,
     #[error("Only draft Flows can be deleted.")]

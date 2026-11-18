@@ -60,6 +60,10 @@ enum Mode {
     WrongToken,
     BadData,
     Hold,
+    /// INIT answers with a screen that is not an entry screen.
+    InitConfirm,
+    /// The first `data_exchange`, from a non-terminal screen, completes the Flow.
+    EarlySuccess,
 }
 #[derive(Debug)]
 struct Receiver {
@@ -138,6 +142,13 @@ impl WebhookTransport for Receiver {
             match mode {
                 Mode::Unknown => response["screen"] = json!("UNKNOWN"),
                 Mode::BadData => response["data"] = json!({"name":42}),
+                Mode::InitConfirm if input["action"] == "INIT" => {
+                    response =
+                        json!({"screen":"CONFIRM","data":{"name":"Ana","summary":"Hello Ana"}});
+                }
+                Mode::EarlySuccess if input["screen"] == "DETAILS" => {
+                    response = json!({"screen":"SUCCESS","data":{"extension_message_response":{"params":{"flow_token":input["flow_token"]}}}});
+                }
                 Mode::WrongToken => {
                     response = json!({"screen":"SUCCESS","data":{"extension_message_response":{"params":{"flow_token":"forged"}}}});
                 }
@@ -654,4 +665,174 @@ async fn back_does_not_exchange_when_only_the_destination_requests_refresh() {
     assert_eq!(status, StatusCode::OK, "{back}");
     assert_eq!(back["data"]["frame"]["form"]["name"], "Ana");
     assert_eq!(receiver.calls.lock().unwrap().len(), before);
+}
+
+#[tokio::test(start_paused = true)]
+async fn endpoint_flows_need_metas_routing_model_and_start_on_an_entry_screen() {
+    let (app, _, receiver) = application();
+    for routes in [
+        Value::Null,
+        json!({"DETAILS":["DETAILS"],"CONFIRM":[]}),
+        json!({"DETAILS":["CONFIRM"],"CONFIRM":["DETAILS"]}),
+        json!({"DETAILS":[],"CONFIRM":[]}),
+        // Meta requires every screen in the model (screens A and B are unlisted).
+        json!({"DETAILS":["CONFIRM"],"CONFIRM":[]}),
+        // Routes to an unlisted, non-terminal screen never reach a terminal screen.
+        json!({"CONFIRM":["DETAILS"]}),
+        // Longer cycles are not forward routes either (screens A and B are added).
+        json!({"DETAILS":["A"],"A":["B"],"B":["DETAILS"],"CONFIRM":[]}),
+    ] {
+        let mut flow = definition();
+        for extra in ["A", "B"] {
+            let mut screen = flow["screens"][0].clone();
+            screen["id"] = json!(extra);
+            flow["screens"].as_array_mut().unwrap().push(screen);
+        }
+        if routes.is_null() {
+            flow.as_object_mut().unwrap().remove("routing_model");
+        } else {
+            flow["routing_model"] = routes.clone();
+        }
+        let (status, value) = call(&app, Method::POST, "/v26.0/1000000000000101/flows", Some(json!({"name":"Routes","categories":["SURVEY"],"endpoint_uri":"https://example.test/flow","flow_json":flow.to_string(),"publish":true}))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{routes}: {value}");
+        assert_eq!(value["error"]["code"], 139_002, "{routes}");
+        // The specific routing problem is reported, not only the generic detail.
+        if routes == json!({"DETAILS":["CONFIRM"],"CONFIRM":[]}) {
+            assert!(
+                value
+                    .to_string()
+                    .contains("Every screen must appear in routing_model."),
+                "{value}"
+            );
+        }
+    }
+    let (_, id) = setup(&app).await;
+    *receiver.mode.lock().unwrap() = Mode::InitConfirm;
+    let (status, value) = form(&app, &id, "open", None, None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{value}");
+    assert!(
+        value.to_string().contains("routing_model does not allow"),
+        "{value}"
+    );
+}
+#[tokio::test(start_paused = true)]
+async fn failed_steps_retry_in_place_success_may_end_early_and_blocked_users_finish() {
+    let (app, _, receiver) = application();
+    let (_, id) = setup(&app).await;
+    let initial = open(&app, &id).await;
+    // A failed endpoint step keeps the revision, so the same form can be resent.
+    *receiver.mode.lock().unwrap() = Mode::BadData;
+    let (status, _) = form(
+        &app,
+        &id,
+        "submit",
+        Some(&initial),
+        Some(json!({"name":"Ana"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    // Meta lets any data_exchange answer SUCCESS, even from a non-terminal screen.
+    *receiver.mode.lock().unwrap() = Mode::EarlySuccess;
+    let block = json!({"messaging_product":"whatsapp","block_users":[{"user":"15551230001"}]});
+    let (status, value) = call(
+        &app,
+        Method::POST,
+        &format!("/v26.0/{PHONE}/block_users"),
+        Some(block),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    let done = submit(&app, &id, &initial, json!({"name":"Ana"})).await;
+    assert_eq!(done["complete"], true, "{done}");
+    // As with static Flows, a blocked user's completion is stored without a webhook.
+    let conversation = call(&app, Method::GET, "/_palomar/conversations", None)
+        .await
+        .1;
+    let last = conversation["data"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()
+        .clone();
+    assert_eq!(last["direction"], "inbound", "{last}");
+    assert_eq!(last["rich"]["type"], "nfm_reply", "{last}");
+    let hooks = call(&app, Method::GET, "/_palomar/webhooks", None).await.1;
+    assert!(!hooks.to_string().contains("nfm_reply"), "{hooks}");
+}
+#[tokio::test(start_paused = true)]
+async fn failed_steps_count_toward_a_bounded_number_of_endpoint_requests() {
+    let (app, _, receiver) = application();
+    let (_, id) = setup(&app).await;
+    // Opening sends INIT, the form's first attempt.
+    let initial = open(&app, &id).await;
+    *receiver.mode.lock().unwrap() = Mode::BadData;
+    for _ in 1..64 {
+        let (status, value) = form(
+            &app,
+            &id,
+            "submit",
+            Some(&initial),
+            Some(json!({"name":"Ana"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{value}");
+    }
+    let sent = receiver.calls.lock().unwrap().len();
+    assert_eq!(sent, 64);
+    // Retries are free of the step limit but not unlimited: the endpoint is no
+    // longer called once the attempts are spent, even with a valid answer.
+    *receiver.mode.lock().unwrap() = Mode::Normal;
+    let (status, value) = form(
+        &app,
+        &id,
+        "submit",
+        Some(&initial),
+        Some(json!({"name":"Ana"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{value}");
+    assert!(value.to_string().contains("64 step attempts"), "{value}");
+    assert_eq!(receiver.calls.lock().unwrap().len(), sent);
+}
+#[tokio::test(start_paused = true)]
+async fn endpoint_flows_publish_only_after_a_wabas_phone_has_a_public_key() {
+    let (app, _, _) = application();
+    let create = json!({"name":"Dynamic","categories":["SURVEY"],"endpoint_uri":"https://example.test/flow","flow_json":definition().to_string(),"publish":true});
+    let (status, value) = call(
+        &app,
+        Method::POST,
+        "/v26.0/1000000000000101/flows",
+        Some(create.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{value}");
+    assert_eq!(value["error"]["code"], 139_002);
+    assert!(
+        value.to_string().contains("upload and sign a public key"),
+        "{value}"
+    );
+    // A draft saves without a key; publishing it still needs one.
+    let mut draft = create.clone();
+    draft["publish"] = json!(false);
+    let (status, value) = call(
+        &app,
+        Method::POST,
+        "/v26.0/1000000000000101/flows",
+        Some(draft),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    let id = value["id"].as_str().unwrap().to_owned();
+    let publish = format!("/v26.0/{id}/publish");
+    assert_eq!(
+        call(&app, Method::POST, &publish, None).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    let key = json!({"business_public_key":fixture()["public_key"]});
+    assert_eq!(
+        call(&app, Method::POST, KEY, Some(key)).await.0,
+        StatusCode::OK
+    );
+    let (status, value) = call(&app, Method::POST, &publish, None).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
 }

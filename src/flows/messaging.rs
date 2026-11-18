@@ -63,9 +63,27 @@ pub(crate) enum Mode {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Start {
-    screen: String,
+    /// Meta: defaults to `FIRST_ENTRY_SCREEN`.
     #[serde(default)]
-    data: Map<String, Value>,
+    screen: Option<String>,
+    /// Meta: optional, but a non-empty object (or one serialized as a string).
+    #[serde(default)]
+    data: Option<Value>,
+}
+impl Start {
+    fn data(self) -> Result<(Option<String>, Map<String, Value>), EngineError> {
+        let data = match self.data {
+            None => return Ok((self.screen, Map::new())),
+            Some(Value::String(text)) => serde_json::from_str(&text).ok(),
+            Some(value) => Some(value),
+        };
+        match data {
+            Some(Value::Object(data)) if !data.is_empty() => Ok((self.screen, data)),
+            _ => Err(EngineError::Invalid(
+                "flow_action_payload.data must be a non-empty object when supplied.",
+            )),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -136,10 +154,21 @@ impl Send {
                 "Supply exactly one of flow_id or flow_name.",
             ));
         }
+        let in_mode = |status| {
+            matches!(
+                (params.mode, status),
+                (Mode::Published, Status::Published) | (Mode::Draft, Status::Draft)
+            )
+        };
+        // A name is resolved among Flows in the requested mode, so a deprecated
+        // original or a draft clone with the same name does not shadow the send.
         let mut candidates = db.flows.values().filter(|flow| {
             flow.metadata.waba_id == waba
                 && id.as_ref().map_or_else(
-                    || params.flow_name.as_ref() == Some(&flow.metadata.name),
+                    || {
+                        params.flow_name.as_ref() == Some(&flow.metadata.name)
+                            && in_mode(flow.metadata.status)
+                    },
                     |id| id == &flow.metadata.id,
                 )
         });
@@ -149,11 +178,7 @@ impl Send {
         if candidates.next().is_some() {
             return Err(EngineError::Invalid("Flow name is ambiguous; use its ID."));
         }
-        if !matches!(
-            (params.mode, flow.metadata.status),
-            (Mode::Published, Status::Published) | (Mode::Draft, Status::Draft)
-        ) || !flow.validation_errors.is_empty()
-        {
+        if !in_mode(flow.metadata.status) || !flow.validation_errors.is_empty() {
             return Err(EngineError::Invalid(
                 "Send a valid static Flow in its matching published/draft mode.",
             ));
@@ -171,10 +196,7 @@ impl Send {
                 "Endpoint Flows require data API 3.0, a phone public key and a nonempty flow_token; data_exchange starts without an action payload.",
             ));
         }
-        let (screen, data) = params.flow_action_payload.map_or_else(
-            || (definition.screens[0].id.clone(), Map::new()),
-            |s| (s.screen, s.data),
-        );
+        let (screen, data) = start(&definition, params.flow_action_payload)?;
         let sent = Sent {
             id: flow.metadata.id.clone(),
             name: flow.metadata.name.clone(),
@@ -198,12 +220,33 @@ impl Send {
         })
     }
 }
+/// The first screen and its data. Meta: the screen "needs to be an entry screen",
+/// and defaults to the first one.
+fn start(
+    definition: &Definition,
+    payload: Option<Start>,
+) -> Result<(String, Map<String, Value>), EngineError> {
+    let (screen, data) = payload.map_or_else(|| Ok((None, Map::new())), Start::data)?;
+    let Some(screen) = screen else {
+        let entry = definition
+            .screens
+            .iter()
+            .find(|s| definition.is_entry(&s.id))
+            .ok_or(EngineError::Invalid(
+                "The Flow has no entry screen: every screen is the next screen of a navigate action.",
+            ))?;
+        return Ok((entry.id.clone(), data));
+    };
+    if !definition.is_entry(&screen) {
+        return Err(EngineError::Invalid(
+            "flow_action_payload.screen must be an entry screen.",
+        ));
+    }
+    Ok((screen, data))
+}
 impl Sent {
     pub(crate) fn validate(&self) -> Result<(), EngineError> {
         self.definition.validate()?;
-        if self.completed && !self.endpoint {
-            return Err(r#static::invalid());
-        }
         if self.endpoint != self.endpoint_uri.is_some()
             || self.endpoint != self.definition.data_api_version.is_some()
             || self.init && !self.endpoint
@@ -216,7 +259,8 @@ impl Sent {
         if self.endpoint && self.token.as_ref().is_none_or(String::is_empty) {
             return Err(r#static::invalid());
         }
-        if !r#static::bounded(&self.cta, 20)
+        // Meta advises at most 30 characters; Palomar enforces that as its bound.
+        if !r#static::bounded(&self.cta, 30)
             || self
                 .token
                 .as_ref()
@@ -294,11 +338,16 @@ impl Completion {
                 "Use the server-owned endpoint Flow session.",
             ));
         }
+        if flow.completed {
+            return Err(EngineError::Invalid("Flow was already completed."));
+        }
         let mut response =
             r#static::complete(&flow.definition, &flow.screen, &flow.data, &self.steps)?;
-        if let Some(token) = &flow.token {
-            response.insert("flow_token".into(), Value::String(token.clone()));
-        }
+        // Meta's flow_token defaults to "unused" when the send omitted it.
+        response.insert(
+            "flow_token".into(),
+            Value::String(flow.token.clone().unwrap_or_else(|| "unused".into())),
+        );
         let response_json = serde_json::to_string(&response).map_err(|_| r#static::invalid())?;
         r#static::check_data(&Value::Object(response))?;
         Ok(crate::rich_messages::RichContent::NfmReply(Reply {

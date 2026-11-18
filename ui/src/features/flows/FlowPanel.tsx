@@ -71,7 +71,15 @@ export function FlowPanel({
           setLoading(false);
       });
     return () => controller.abort();
-  }, [flow, token, scope]);
+    // Live snapshots rebuild Flow objects; refetch only when the definition changes.
+  }, [
+    flow?.id,
+    flow?.updated_at,
+    flow?.asset_revision,
+    flow?.asset_bytes,
+    token,
+    scope,
+  ]);
   async function api(path: string, method: string, body?: unknown) {
     return readJson(
       await request(path, {

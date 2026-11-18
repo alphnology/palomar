@@ -56,11 +56,14 @@ impl Session {
     pub(super) fn seal(public: &str, plain: &[u8]) -> Result<(String, Self), EngineError> {
         let mut key = Zeroizing::new([0; 16]);
         let mut iv = [0; 16];
-        getrandom::fill(key.as_mut()).map_err(|_| EngineError::Signing)?;
-        getrandom::fill(&mut iv).map_err(|_| EngineError::Signing)?;
+        getrandom::fill(key.as_mut())
+            .map_err(|_| EngineError::Internal("Secure random number generation failed."))?;
+        getrandom::fill(&mut iv)
+            .map_err(|_| EngineError::Internal("Secure random number generation failed."))?;
         let session = Self { key, iv };
         let (_, public) = public_key(public)?;
-        let rsa = OaepPublicEncryptingKey::new(public).map_err(|_| EngineError::Signing)?;
+        let rsa = OaepPublicEncryptingKey::new(public)
+            .map_err(|_| EngineError::Internal("Flow encryption failed."))?;
         let mut encrypted_key = vec![0; rsa.ciphertext_size()];
         let encrypted_key = rsa
             .encrypt(
@@ -69,19 +72,20 @@ impl Session {
                 &mut encrypted_key,
                 None,
             )
-            .map_err(|_| EngineError::Signing)?;
-        let cipher =
-            Cipher::new_from_slice(session.key.as_ref()).map_err(|_| EngineError::Signing)?;
+            .map_err(|_| EngineError::Internal("Flow encryption failed."))?;
+        let cipher = Cipher::new_from_slice(session.key.as_ref())
+            .map_err(|_| EngineError::Internal("Flow encryption failed."))?;
         let encrypted = cipher
             .encrypt(&session.iv.into(), plain)
-            .map_err(|_| EngineError::Signing)?;
+            .map_err(|_| EngineError::Internal("Flow encryption failed."))?;
         let envelope = Envelope {
             encrypted_aes_key: STANDARD.encode(encrypted_key),
             encrypted_flow_data: STANDARD.encode(encrypted),
             initial_vector: STANDARD.encode(iv),
         };
         Ok((
-            serde_json::to_string(&envelope).map_err(|_| EngineError::Signing)?,
+            serde_json::to_string(&envelope)
+                .map_err(|_| EngineError::Internal("Flow payload could not be serialized."))?,
             session,
         ))
     }

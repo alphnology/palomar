@@ -99,7 +99,7 @@ impl TestCommand {
             }
             WebhookField::AccountUpdate => match self.scenario.as_str() {
                 "account_restriction" => {
-                    json!({"event":"ACCOUNT_RESTRICTION","restriction_info":[{"restriction_type":"RESTRICTED_BIZ_INITIATED_MESSAGING","expiration":timestamp.parse::<u64>().map_err(|_| EngineError::Signing)?}]})
+                    json!({"event":"ACCOUNT_RESTRICTION","restriction_info":[{"restriction_type":"RESTRICTED_BIZ_INITIATED_MESSAGING","expiration":timestamp.parse::<u64>().map_err(|_| EngineError::Internal("Webhook timestamp is invalid."))?}]})
                 }
                 "account_violation" => {
                     json!({"event":"ACCOUNT_VIOLATION","violation_info":{"violation_type":"ADULT"}})

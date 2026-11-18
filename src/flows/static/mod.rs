@@ -67,6 +67,9 @@ pub(crate) struct Node {
     pub min_chars: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_chars: Option<usize>,
+    /// `TextArea`'s limit; `TextInput` uses `max-chars`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_length: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_selected_items: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -115,6 +118,32 @@ pub(crate) fn name(value: &str) -> bool {
         && value
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+/// Whether the route graph has a cycle; recursion is bounded by the 16-screen limit.
+fn cyclic(routes: &std::collections::BTreeMap<&str, Vec<&str>>) -> bool {
+    fn visit<'a>(
+        id: &'a str,
+        routes: &std::collections::BTreeMap<&'a str, Vec<&'a str>>,
+        path: &mut Vec<&'a str>,
+        done: &mut std::collections::BTreeSet<&'a str>,
+    ) -> bool {
+        if path.contains(&id) {
+            return true;
+        }
+        if !done.insert(id) {
+            return false;
+        }
+        path.push(id);
+        let found = routes
+            .get(id)
+            .is_some_and(|targets| targets.iter().any(|to| visit(to, routes, path, done)));
+        path.pop();
+        found
+    }
+    let mut done = std::collections::BTreeSet::new();
+    routes
+        .keys()
+        .any(|id| visit(id, routes, &mut Vec::new(), &mut done))
 }
 pub(crate) fn check_data(value: &Value) -> Result<(), EngineError> {
     if serde_json::to_vec(value).map_err(|_| invalid())?.len() > DATA_LIMIT {
@@ -200,7 +229,11 @@ impl Definition {
                 }
             }
             let nodes = flatten(&screen.layout.children);
-            if nodes.len() > 100 || nodes.iter().filter(|n| n.r#type == "Footer").count() != 1 {
+            // Meta allows at most five `OptIn` components per screen.
+            if nodes.len() > 100
+                || nodes.iter().filter(|n| n.r#type == "Footer").count() != 1
+                || nodes.iter().filter(|n| n.r#type == "OptIn").count() > 5
+            {
                 return Err(invalid());
             }
             let mut fields = std::collections::BTreeSet::new();
@@ -223,22 +256,101 @@ impl Definition {
                 }
             }
         }
-        // Routing models are advisory graph declarations; all IDs must exist.
-        if let Some(model) = &self.routing_model {
-            let model = model.as_object().ok_or_else(invalid)?;
-            for (id, targets) in model {
-                if !ids.contains(id.as_str())
-                    || !targets.as_array().is_some_and(|targets| {
-                        targets
-                            .iter()
-                            .all(|t| t.as_str().is_some_and(|s| ids.contains(s)))
-                    })
-                {
-                    return Err(invalid());
-                }
-            }
+        self.validate_routes(&ids)?;
+        Ok(())
+    }
+    /// Meta's routing rules: endpoint Flows declare a model that lists every screen and
+    /// whose routes exist, never
+    /// target their own screen, are forward-only, end at terminal screens, leave an
+    /// entry screen, and number at most 10. Meta does not define a "branch"; Palomar
+    /// counts routes.
+    fn validate_routes(&self, ids: &std::collections::BTreeSet<&str>) -> Result<(), EngineError> {
+        let Some(model) = &self.routing_model else {
+            return if self.data_api_version.is_some() {
+                Err(EngineError::Invalid(
+                    "Flows powered by an endpoint require a routing_model.",
+                ))
+            } else {
+                Ok(())
+            };
+        };
+        let routes = self.routes().ok_or_else(invalid)?;
+        let total: usize = routes.values().map(Vec::len).sum();
+        let routing = |message| Err(EngineError::Invalid(message));
+        if model
+            .as_object()
+            .is_some_and(|m| m.keys().any(|id| !ids.contains(id.as_str())))
+            || routes.values().flatten().any(|to| !ids.contains(to))
+        {
+            return Err(invalid());
+        }
+        // Meta: "Following screens are missing in the routing model".
+        if ids.iter().any(|id| !routes.contains_key(id)) {
+            return routing("Every screen must appear in routing_model.");
+        }
+        if total > 10 {
+            return routing("routing_model allows at most 10 routes.");
+        }
+        if routes.iter().any(|(from, targets)| targets.contains(from)) {
+            return routing("A route cannot target its own screen.");
+        }
+        // A screen that routes nowhere ends its routes, so it must be terminal.
+        if routes
+            .iter()
+            .flat_map(|(from, targets)| std::iter::once(*from).chain(targets.iter().copied()))
+            .any(|id| {
+                routes.get(id).is_none_or(Vec::is_empty)
+                    && !self.screen(id).is_ok_and(|screen| screen.terminal)
+            })
+        {
+            return routing("Every route must end at a terminal screen.");
+        }
+        // Forward-only: any cycle would route back to an earlier screen.
+        if cyclic(&routes) {
+            return routing("routing_model lists forward routes only.");
+        }
+        if !self.screens.iter().any(|screen| self.is_entry(&screen.id)) {
+            return routing("routing_model needs an entry screen with no inbound route.");
         }
         Ok(())
+    }
+    /// Screen ID to the screens it routes to.
+    fn routes(&self) -> Option<std::collections::BTreeMap<&str, Vec<&str>>> {
+        self.routing_model
+            .as_ref()?
+            .as_object()?
+            .iter()
+            .map(|(id, targets)| {
+                Some((
+                    id.as_str(),
+                    targets
+                        .as_array()?
+                        .iter()
+                        .map(Value::as_str)
+                        .collect::<Option<Vec<_>>>()?,
+                ))
+            })
+            .collect()
+    }
+    /// Whether the endpoint may answer `from` with `to`: a declared route, or the same
+    /// screen "refreshed" for validation.
+    pub(crate) fn routes_to(&self, from: &str, to: &str) -> bool {
+        from == to
+            || self
+                .routes()
+                .is_some_and(|routes| routes.get(from).is_some_and(|t| t.contains(&to)))
+    }
+    /// Meta: an entry screen has no inbound route; without an endpoint, it is not the
+    /// `next` screen of any navigate action.
+    pub(crate) fn is_entry(&self, id: &str) -> bool {
+        if let Some(routes) = self.routes() {
+            return routes.values().flatten().all(|to| *to != id);
+        }
+        !self.screens.iter().any(|screen| {
+            flatten(&screen.layout.children).iter().any(|node| {
+                matches!(&node.on_click_action, Some(Action::Navigate { next, .. }) if next.name == id)
+            })
+        })
     }
     pub(crate) fn screen(&self, id: &str) -> Result<&Screen, EngineError> {
         self.screens

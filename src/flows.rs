@@ -34,6 +34,10 @@ pub(crate) struct Flow {
     pub asset: Option<Arc<str>>,
     pub validation_errors: Vec<json::ValidationError>,
     pub updated_at: u64,
+    /// Counts asset uploads, since `updated_at` has whole-second resolution and
+    /// clients refetch the asset when it changes. Restore starts it again at 0.
+    #[serde(skip_deserializing)]
+    pub asset_revision: u64,
 }
 
 pub(crate) struct Draft {
@@ -92,6 +96,22 @@ pub(crate) fn endpoint_url(value: &str) -> Result<reqwest::Url, EngineError> {
     }
     Ok(url)
 }
+impl AppState {
+    /// Meta requires HTTPS endpoints. Loopback HTTP, which `endpoint_url` admits for
+    /// stored records, is used only when the operator opted in.
+    pub(crate) fn endpoint_allowed(&self, endpoint: Option<&str>) -> Result<(), EngineError> {
+        let url = endpoint.map(endpoint_url).transpose()?;
+        if url.is_some_and(|url| url.scheme() == "http")
+            && !self.inner.config.allow_http_flow_endpoints
+        {
+            return Err(EngineError::Invalid(
+                "Flow endpoints require HTTPS, as on Meta; start Palomar with --allow-http-flow-endpoints to use a loopback HTTP endpoint.",
+            ));
+        }
+        Ok(())
+    }
+}
+
 pub(crate) fn validate_endpoint(endpoint: Option<&str>) -> Result<(), EngineError> {
     endpoint.map(endpoint_url).transpose().map(|_| ())
 }
@@ -144,6 +164,32 @@ impl Flow {
     }
 }
 
+/// Meta: "You need to upload and sign a public key to a phone number before you can
+/// send or publish a Flow." Checked when publishing, not on restore, so a published
+/// record stays valid.
+fn publish(db: &Db, flow: &Flow) -> Result<Status, EngineError> {
+    // Report why an endpoint draft's JSON is rejected (routing, size, ...)
+    // instead of only the generic 139002 detail.
+    if flow.metadata.status == Status::Draft
+        && flow.metadata.endpoint_uri.is_some()
+        && flow.validation_errors.is_empty()
+        && let Some(raw) = flow.asset.as_deref()
+        && let Err(EngineError::Invalid(reason)) = r#static::Definition::parse(raw)
+    {
+        return Err(EngineError::FlowPublish(reason));
+    }
+    let status = flow.metadata.status.publish(flow.publishable())?;
+    if flow.metadata.endpoint_uri.is_some()
+        && !db.flow_keys.keys().any(|phone| {
+            db.phone_waba(phone)
+                .is_ok_and(|waba| waba == flow.metadata.waba_id)
+        })
+    {
+        return Err(LifecycleError::PublishKey.into());
+    }
+    Ok(status)
+}
+
 fn existing<'a>(db: &'a Db, id: &str) -> Result<&'a Flow, EngineError> {
     db.flows
         .get(id)
@@ -153,7 +199,7 @@ fn existing<'a>(db: &'a Db, id: &str) -> Result<&'a Flow, EngineError> {
 impl AppState {
     pub(crate) fn create_flow(&self, waba: &str, draft: Draft) -> Result<Flow, EngineError> {
         flows::validate(&draft.name, &draft.categories)?;
-        validate_endpoint(draft.endpoint_uri.as_deref())?;
+        self.endpoint_allowed(draft.endpoint_uri.as_deref())?;
         let supplied_errors = draft.asset.as_deref().map(json::validate).transpose()?;
         self.mutate(|db, events| {
             self.ensure_running()?;
@@ -202,11 +248,14 @@ impl AppState {
                 validation_errors: supplied_errors.clone().unwrap_or_else(|| {
                     source.map_or_else(Vec::new, |s| s.validation_errors.clone())
                 }),
+                asset_revision: 0,
             };
+            // A clone inherits its source's endpoint, which must still be allowed now.
+            self.endpoint_allowed(flow.metadata.endpoint_uri.as_deref())?;
             // Meta publishes only inline JSON without validation errors; an invalid
             // definition is still saved as a draft with its errors.
             if draft.publish && supplied_errors.as_ref().is_some_and(Vec::is_empty) {
-                flow.metadata.status = flow.metadata.status.publish(flow.publishable())?;
+                flow.metadata.status = publish(db, &flow)?;
             }
             db.flows.insert(flow.metadata.id.clone(), flow.clone());
             events.publish(EventKind::FlowChanged(flow.clone()));
@@ -230,7 +279,10 @@ impl AppState {
             match patch.endpoint_uri {
                 EndpointChange::Keep => {}
                 EndpointChange::Clear => flow.metadata.endpoint_uri = None,
-                EndpointChange::Set(endpoint) => flow.metadata.endpoint_uri = Some(endpoint),
+                EndpointChange::Set(endpoint) => {
+                    self.endpoint_allowed(Some(&endpoint))?;
+                    flow.metadata.endpoint_uri = Some(endpoint);
+                }
             }
             flow.validate()?;
             db.flows.insert(id.into(), flow.clone());
@@ -259,6 +311,7 @@ impl AppState {
                 .ok_or(EngineError::Invalid("Unknown Flow."))?;
             flow.metadata.status.editable()?;
             flow.asset = Some(asset.into());
+            flow.asset_revision += 1;
             flow.updated_at = self.now().min(MAX_TIMESTAMP);
             flow.validation_errors.clone_from(&errors);
             events.publish(EventKind::FlowChanged(flow.clone()));
@@ -271,7 +324,7 @@ impl AppState {
             self.ensure_running()?;
             let flow = existing(db, id)?;
             let status = match action {
-                "publish" => flow.metadata.status.publish(flow.publishable())?,
+                "publish" => publish(db, flow)?,
                 "deprecate" => flow.metadata.status.deprecate()?,
                 "delete" => {
                     flow.metadata.status.deletable()?;

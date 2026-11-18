@@ -37,17 +37,18 @@ export function FlowKeys({
       .then(readJson)
       .then((value) => {
         if (controller.signal.aborted) return;
-        if (!object(value) || !Array.isArray(value.data))
-          throw new Error("Invalid public key response.");
-        const key = value.data[0];
+        // Meta's flat object; `{}` when no key is stored.
+        if (!object(value)) throw new Error("Invalid public key response.");
+        const key = value.business_public_key === undefined ? undefined : value;
         if (
           key !== undefined &&
-          (!object(key) ||
-            typeof key.business_public_key !== "string" ||
-            key.business_public_key_signature_status !== "VALID")
+          (typeof key.business_public_key !== "string" ||
+            !["VALID", "MISMATCH"].includes(
+              String(key.business_public_key_signature_status),
+            ))
         )
           throw new Error("Invalid public key response.");
-        setPem(key?.business_public_key ?? "");
+        setPem(key ? String(key.business_public_key) : "");
         setStatus(
           key
             ? "Public key registered (local validation)."

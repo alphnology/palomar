@@ -68,6 +68,9 @@ pub struct Config {
     /// Leave templates pending until a manual review action.
     #[arg(long, env = "PALOMAR_NO_AUTO_REVIEW_TEMPLATES")]
     pub no_auto_review_templates: bool,
+    /// Accept plain-HTTP loopback Flow endpoints for local development; Meta requires HTTPS.
+    #[arg(long, env = "PALOMAR_ALLOW_HTTP_FLOW_ENDPOINTS")]
+    pub allow_http_flow_endpoints: bool,
     /// Maximum retained media bytes (1 byte to 512 MiB).
     #[arg(long, env = "PALOMAR_MEDIA_STORE_BYTES", default_value_t = 134_217_728, value_parser = clap::value_parser!(u64).range(1..=536_870_912))]
     pub media_store_bytes: u64,

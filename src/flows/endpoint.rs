@@ -40,10 +40,13 @@ pub(crate) async fn key(
     params: &Params,
 ) -> Result<Value, GraphError> {
     if *method == Method::GET {
+        // Meta's guide shows a flat object. With no key stored Palomar returns `{}`;
+        // Meta documents no response for that case.
         let db = state.inner.db.read();
-        return Ok(
-            json!({"data":db.flow_keys.get(phone).map(|key|vec![json!({"business_public_key":key,"business_public_key_signature_status":"VALID"})]).unwrap_or_default()}),
-        );
+        return Ok(db.flow_keys.get(phone).map_or_else(
+            || json!({}),
+            |key| json!({"business_public_key":key,"business_public_key_signature_status":"VALID"}),
+        ));
     }
     if *method != Method::POST {
         return Err(GraphError::invalid(
@@ -81,10 +84,11 @@ pub(crate) async fn key(
         let _permit = permit;
         crypto::public_key(&raw).map(|(pem, _)| pem)
     });
-    let pem = tokio::select! {biased;()=epoch.cancelled()=>return Err(GraphError::engine(trace,EngineError::ShuttingDown)),result=task=>result.map_err(|_|GraphError::engine(trace,EngineError::Signing))?.map_err(|e|GraphError::engine(trace,e))?};
+    let pem = tokio::select! {biased;()=epoch.cancelled()=>return Err(GraphError::engine(trace,EngineError::ShuttingDown)),result=task=>result.map_err(|_|GraphError::engine(trace,EngineError::Internal("Flow encryption worker failed.")))?.map_err(|e|GraphError::engine(trace,e))?};
     state.authorize_graph(params.token(), phone, method, trace)?;
     state
         .mutate(|db, _| {
+            state.ensure_running()?;
             if epoch.is_cancelled() {
                 return Err(EngineError::ShuttingDown);
             }
@@ -108,7 +112,51 @@ struct Input {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     data: Option<Map<String, Value>>,
 }
-fn request(params: &Params) -> Result<Vec<u8>, EngineError> {
+/// The response contract Meta's endpoint guide documents for a request.
+enum Expect {
+    /// Health checks answer `{"data":{"status":"active"}}`.
+    Ping,
+    /// Error notifications answer `{"data":{"acknowledged":true}}`.
+    Acknowledgement,
+    /// Screen requests answer a `screen` and a `data` object; `SUCCESS` carries
+    /// `extension_message_response.params.flow_token`, the request's token.
+    Data { token: Option<String> },
+}
+
+impl Expect {
+    fn check(&self, response: &Value) -> Result<(), EngineError> {
+        let data = &response["data"];
+        let ok = match self {
+            Self::Ping => data["status"] == "active",
+            Self::Acknowledgement => data["acknowledged"] == true,
+            // The envelope rules simulator forms apply, so a diagnostic pass means
+            // a form accepts the response's shape too.
+            Self::Data { token } => super::forms::envelope(response).is_ok_and(|(screen, data)| {
+                if screen == "SUCCESS" {
+                    data.get("extension_message_response")
+                        .and_then(|v| v["params"]["flow_token"].as_str())
+                        .is_some_and(|t| Some(t) == token.as_deref())
+                } else {
+                    super::r#static::name(screen)
+                }
+            }),
+        };
+        if ok {
+            return Ok(());
+        }
+        Err(EngineError::Invalid(match self {
+            Self::Ping => r#"Flow endpoints must answer ping with {"data":{"status":"active"}}."#,
+            Self::Acknowledgement => {
+                r#"Flow endpoints must answer error notifications with {"data":{"acknowledged":true}}."#
+            }
+            Self::Data { .. } => {
+                "Flow endpoint responses must contain only version 3.0, a screen and a data object within 8 KiB; SUCCESS needs extension_message_response.params.flow_token matching the request."
+            }
+        }))
+    }
+}
+
+fn request(params: &Params) -> Result<(Vec<u8>, Expect), EngineError> {
     let value = params
         .object("request")?
         .ok_or(EngineError::Missing("request is required."))?;
@@ -117,6 +165,10 @@ fn request(params: &Params) -> Result<Vec<u8>, EngineError> {
             "Use a Flow request with version, action and optional flow_token, screen and data.",
         )
     })?;
+    let notification = input
+        .data
+        .as_ref()
+        .is_some_and(|data| data.contains_key("error"));
     if input.version != "3.0"
         || !matches!(
             input.action.as_str(),
@@ -135,7 +187,9 @@ fn request(params: &Params) -> Result<Vec<u8>, EngineError> {
             .screen
             .as_deref()
             .is_some_and(|s| !super::r#static::name(s))
-        || (matches!(input.action.as_str(), "BACK" | "data_exchange") && input.screen.is_none())
+        // Meta: for INIT and BACK, `screen` "may not be populated"; its error
+        // notification sample also has none.
+        || (input.action == "data_exchange" && input.screen.is_none() && !notification)
     {
         return Err(EngineError::Invalid(
             "Use Flow data API 3.0, ping/INIT/BACK/data_exchange, and a bounded token and screen for interactive requests.",
@@ -144,13 +198,24 @@ fn request(params: &Params) -> Result<Vec<u8>, EngineError> {
     if let Some(data) = &input.data {
         super::r#static::check_data(&Value::Object(data.clone()))?;
     }
-    let encoded = serde_json::to_vec(&input).map_err(|_| EngineError::Signing)?;
+    // Meta sends error notifications only for INIT and data_exchange.
+    let expect = if input.action == "ping" {
+        Expect::Ping
+    } else if input.action != "BACK" && notification {
+        Expect::Acknowledgement
+    } else {
+        Expect::Data {
+            token: input.flow_token.clone(),
+        }
+    };
+    let encoded = serde_json::to_vec(&input)
+        .map_err(|_| EngineError::Internal("Flow payload could not be serialized."))?;
     if encoded.len() > crypto::PLAIN_LIMIT {
         return Err(EngineError::Invalid(
             "Flow endpoint request exceeds 16 KiB.",
         ));
     }
-    Ok(encoded)
+    Ok((encoded, expect))
 }
 pub(crate) async fn exchange(
     State(state): State<AppState>,
@@ -174,10 +239,13 @@ pub(crate) async fn exchange(
             "Endpoint exchange accepts phone_number_id and request only.",
         ));
     }
-    let plain = request(&params).map_err(|e| GraphError::engine(&trace, e))?;
+    let (plain, expect) = request(&params).map_err(|e| GraphError::engine(&trace, e))?;
     let result = state
         .flow_exchange(&id, phone, plain)
         .await
+        .map_err(|e| GraphError::engine(&trace, e))?;
+    expect
+        .check(&result)
         .map_err(|e| GraphError::engine(&trace, e))?;
     state.authorize_graph(params.token(), &id, &Method::POST, &trace)?;
     state.authorize_graph(params.token(), phone, &Method::POST, &trace)?;
@@ -248,6 +316,7 @@ impl AppState {
             .clone()
             .try_acquire_owned()
             .map_err(|_| EngineError::Capacity("Too many Flow endpoint exchanges are pending."))?;
+        self.endpoint_allowed(Some(uri))?;
         let url = super::endpoint_url(uri)?;
         let key =
             self.inner
@@ -271,7 +340,7 @@ impl AppState {
             let _permit = crypto_permit;
             crypto::Session::seal(&key, &plain)
         });
-        let (body, session) = tokio::select! {biased;()=epoch.cancelled()=>return Err(EngineError::ShuttingDown),result=task=>result.map_err(|_|EngineError::Signing)??};
+        let (body, session) = tokio::select! {biased;()=epoch.cancelled()=>return Err(EngineError::ShuttingDown),result=task=>result.map_err(|_|EngineError::Internal("Flow encryption worker failed."))??};
         self.locked(|db, _| {
             if epoch.is_cancelled() {
                 return Err(EngineError::ShuttingDown);
@@ -293,21 +362,17 @@ impl AppState {
             ]),
             body,
         };
-        let response = tokio::select! {biased;()=epoch.cancelled()=>return Err(EngineError::ShuttingDown),result=tokio::time::timeout(Duration::from_secs(10),self.inner.transport.execute(outgoing))=>result.map_err(|_|EngineError::Invalid("Flow endpoint request timed out."))?.map_err(|_|EngineError::Invalid("Flow endpoint request failed or its response exceeded 32 KiB."))?};
+        let response = tokio::select! {biased;()=epoch.cancelled()=>return Err(EngineError::ShuttingDown),result=tokio::time::timeout(Duration::from_secs(10),self.inner.transport.execute(outgoing))=>result.map_err(|_|EngineError::Invalid("Flow endpoint request timed out after 10 seconds."))?.map_err(transport_failure)?};
         check_status(response.status)?;
         // AES work is small, but stays off the async worker and under the same global bound.
-        let permit = self
-            .inner
-            .flow_endpoint
-            .crypto
-            .clone()
-            .try_acquire_owned()
-            .map_err(|_| EngineError::Capacity("Flow encryption workers are busy."))?;
+        // The endpoint has already answered (and may have acted), so wait for a worker
+        // rather than failing; the exchange permit bounds how many can wait.
+        let permit = tokio::select! {biased;()=epoch.cancelled()=>return Err(EngineError::ShuttingDown),permit=self.inner.flow_endpoint.crypto.clone().acquire_owned()=>permit.map_err(|_|EngineError::ShuttingDown)?};
         let task = self.inner.engine.tasks.spawn_blocking(move || {
             let _permit = permit;
             session.open(&response.body)
         });
-        let value = tokio::select! {biased;()=epoch.cancelled()=>return Err(EngineError::ShuttingDown),result=task=>result.map_err(|_|EngineError::Signing)??};
+        let value = tokio::select! {biased;()=epoch.cancelled()=>return Err(EngineError::ShuttingDown),result=task=>result.map_err(|_|EngineError::Internal("Flow encryption worker failed."))??};
         self.locked(|db, _| {
             if epoch.is_cancelled() {
                 return Err(EngineError::ShuttingDown);
@@ -320,6 +385,19 @@ impl AppState {
             Ok(value)
         })
     }
+}
+
+/// Distinguishes an unreachable endpoint from an oversized reply.
+fn transport_failure(error: crate::transport::TransportError) -> EngineError {
+    use crate::transport::TransportError;
+    EngineError::Invalid(match error {
+        TransportError::Timeout => "Flow endpoint request timed out after 10 seconds.",
+        TransportError::ResponseTooLarge => "Flow endpoint response exceeded 32 KiB.",
+        TransportError::Network => {
+            "Flow endpoint could not be reached; check that it is running and the URL is correct."
+        }
+        TransportError::Client => "HTTP client could not be initialized.",
+    })
 }
 
 fn check_status(status: u16) -> Result<(), EngineError> {

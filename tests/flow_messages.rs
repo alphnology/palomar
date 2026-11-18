@@ -76,7 +76,7 @@ async fn create(app: &Router, definition: Value) -> String {
     value["id"].as_str().unwrap().into()
 }
 fn invitation(id: &str) -> Value {
-    json!({"messaging_product":"whatsapp","to":"15551230001","type":"interactive","interactive":{"type":"flow","body":{"text":"A survey"},"header":{"type":"text","text":"Welcome"},"footer":{"text":"Thanks"},"action":{"name":"flow","parameters":{"flow_message_version":"3","flow_id":id,"mode":"draft","flow_cta":"Start","flow_token":"opaque-token","flow_action":"navigate","flow_action_payload":{"screen":"DETAILS","data":{}}}}}})
+    json!({"messaging_product":"whatsapp","to":"15551230001","type":"interactive","interactive":{"type":"flow","body":{"text":"A survey"},"header":{"type":"text","text":"Welcome"},"footer":{"text":"Thanks"},"action":{"name":"flow","parameters":{"flow_message_version":"3","flow_id":id,"mode":"draft","flow_cta":"Start","flow_token":"opaque-token","flow_action":"navigate","flow_action_payload":{"screen":"DETAILS"}}}}})
 }
 fn completion(id: &str, steps: &Value) -> Value {
     json!({"type":"flow_completion","context":{"message_id":id},"flow_completion":{"steps":steps}})
@@ -139,53 +139,80 @@ async fn completion_replays_frozen_screens_after_source_deletion_and_emits_nfm_r
 }
 #[tokio::test(start_paused = true)]
 async fn completions_reject_skipped_screens_forged_fields_and_foreign_conversations() {
+    // Each rejection names its cause, so an unrelated 400 cannot pass for it.
+    fn rejected((status, value): (StatusCode, Value), cause: &str) {
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{value}");
+        let details = value["error"]["error_data"]["details"]
+            .as_str()
+            .unwrap_or_default();
+        assert!(details.contains(cause), "expected {cause:?}, got {value}");
+    }
     let (app, _) = application(&[]);
     let id = create(&app, definition()).await;
     let sent = call(&app, Method::POST, SEND, Some(invitation(&id)))
         .await
         .1;
     let pending = sent["messages"][0]["id"].as_str().unwrap();
-    assert_eq!(
+    let undelivered = "must reference a retained, delivered Flow message";
+    rejected(
         call(
             &app,
             Method::POST,
             INBOUND,
-            Some(completion(pending, &steps()))
+            Some(completion(pending, &steps())),
         )
-        .await
-        .0,
-        StatusCode::BAD_REQUEST
+        .await,
+        undelivered,
     );
     let parent = delivered(&app, &id).await;
-    for invalid in [
-        json!([]),
-        json!([{"screen":"CONFIRM","form":{"confirmed":true}}]),
-        json!([{"screen":"DETAILS","form":{"name":""}},{"screen":"CONFIRM","form":{"confirmed":true}}]),
-        json!([{"screen":"DETAILS","form":{"name":"Ana","injected":"yes"}},{"screen":"CONFIRM","form":{"confirmed":true}}]),
-        json!([{"screen":"DETAILS","form":{"name":"Ana"}},{"screen":"CONFIRM","form":{"confirmed":false}}]),
-        json!([{"screen":"DETAILS","form":{"name":"Ana"}}]),
+    for (invalid, cause) in [
+        (json!([]), "Use a supported static Flow"),
+        (
+            json!([{"screen":"CONFIRM","form":{"confirmed":true}}]),
+            "does not follow its offered screens",
+        ),
+        (
+            json!([{"screen":"DETAILS","form":{"name":""}},{"screen":"CONFIRM","form":{"confirmed":true}}]),
+            "Flow field value is missing",
+        ),
+        (
+            json!([{"screen":"DETAILS","form":{"name":"Ana","injected":"yes"}},{"screen":"CONFIRM","form":{"confirmed":true}}]),
+            "Use a supported static Flow",
+        ),
+        (
+            json!([{"screen":"DETAILS","form":{"name":"Ana"}},{"screen":"CONFIRM","form":{"confirmed":false}}]),
+            "Flow field value is missing",
+        ),
+        (
+            json!([{"screen":"DETAILS","form":{"name":"Ana"}}]),
+            "must reach a terminal complete action",
+        ),
     ] {
-        let (status, value) = call(
-            &app,
-            Method::POST,
-            INBOUND,
-            Some(completion(&parent, &invalid)),
-        )
-        .await;
-        assert_eq!(status, StatusCode::BAD_REQUEST, "{value}");
+        rejected(
+            call(
+                &app,
+                Method::POST,
+                INBOUND,
+                Some(completion(&parent, &invalid)),
+            )
+            .await,
+            cause,
+        );
     }
-    assert_eq!(
+    // Another user's conversation cannot complete this invitation: its reply
+    // context fails the conversation ownership check.
+    rejected(
         call(
             &app,
             Method::POST,
             "/_palomar/sessions/15551230002/messages",
-            Some(completion(&parent, &steps()))
+            Some(completion(&parent, &steps())),
         )
-        .await
-        .0,
-        StatusCode::BAD_REQUEST
+        .await,
+        "Reply context must reference a message in the same conversation.",
     );
-    assert_eq!(call(&app,Method::POST,INBOUND,Some(json!({"type":"interactive","context":{"message_id":parent},"interactive":{"type":"nfm_reply","nfm_reply":{"name":"flow","body":"Sent","response_json":"{}"}}}))).await.0,StatusCode::BAD_REQUEST);
+    let forged = call(&app,Method::POST,INBOUND,Some(json!({"type":"interactive","context":{"message_id":parent},"interactive":{"type":"nfm_reply","nfm_reply":{"name":"flow","body":"Sent","response_json":"{}"}}}))).await;
+    assert_eq!(forged.0, StatusCode::BAD_REQUEST, "{}", forged.1);
 }
 #[tokio::test]
 async fn sends_require_matching_mode_owner_and_supported_static_schema() {
@@ -392,6 +419,175 @@ async fn flows_obey_service_windows_and_offline_delivery() {
         StatusCode::OK
     );
 }
+#[tokio::test]
+async fn sends_follow_metas_start_payload_entry_screen_and_cta_rules() {
+    let (app, _) = application(&[]);
+    let id = create(&app, definition()).await;
+    let parameters = |change: &dyn Fn(&mut Value)| {
+        let mut body = invitation(&id);
+        change(&mut body["interactive"]["action"]["parameters"]);
+        body
+    };
+    for (body, ok) in [
+        // Meta: data is optional, but a non-empty object (or one as a string).
+        (
+            parameters(&|p| p["flow_action_payload"]["data"] = json!({})),
+            false,
+        ),
+        (
+            parameters(&|p| p["flow_action_payload"]["data"] = json!("{}")),
+            false,
+        ),
+        (
+            parameters(&|p| p["flow_action_payload"]["data"] = json!(r#"{"name":"Ana"}"#)),
+            true,
+        ),
+        // Meta: `screen` defaults to the first entry screen.
+        (
+            parameters(&|p| {
+                p["flow_action_payload"] = json!({"data":{"name":"Ana"}});
+            }),
+            true,
+        ),
+        // Meta: the first screen "needs to be an entry screen".
+        (
+            parameters(&|p| p["flow_action_payload"]["screen"] = json!("CONFIRM")),
+            false,
+        ),
+        // Meta advises CTAs of at most 30 characters.
+        (parameters(&|p| p["flow_cta"] = json!("x".repeat(30))), true),
+        (
+            parameters(&|p| p["flow_cta"] = json!("x".repeat(31))),
+            false,
+        ),
+    ] {
+        let (status, value) = call(&app, Method::POST, SEND, Some(body.clone())).await;
+        assert_eq!(status == StatusCode::OK, ok, "{body}: {value}");
+    }
+}
+#[tokio::test(start_paused = true)]
+async fn a_send_without_flow_token_completes_with_metas_unused_token() {
+    let (app, _) = application(&[]);
+    let id = create(&app, definition()).await;
+    let mut body = invitation(&id);
+    body["interactive"]["action"]["parameters"]
+        .as_object_mut()
+        .unwrap()
+        .remove("flow_token");
+    let (status, sent) = call(&app, Method::POST, SEND, Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{sent}");
+    for _ in 0..3 {
+        tokio::time::advance(std::time::Duration::from_millis(100)).await;
+        tokio::task::yield_now().await;
+    }
+    let parent = sent["messages"][0]["id"].as_str().unwrap();
+    let (status, value) = call(
+        &app,
+        Method::POST,
+        INBOUND,
+        Some(completion(parent, &steps())),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    let hooks = call(&app, Method::GET, "/_palomar/webhooks", None).await.1;
+    let hook: Value = serde_json::from_str(
+        hooks["data"].as_array().unwrap().last().unwrap()["body"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let reply = &hook["entry"][0]["changes"][0]["value"]["messages"][0]["interactive"]["nfm_reply"];
+    let response: Value = serde_json::from_str(reply["response_json"].as_str().unwrap()).unwrap();
+    assert_eq!(response["flow_token"], "unused");
+}
+#[tokio::test(start_paused = true)]
+async fn component_text_options_and_answers_follow_metas_limits() {
+    let (app, _) = application(&[]);
+    let with = |node: Value| {
+        let mut value = definition();
+        value["screens"][0]["layout"]["children"][0] = node;
+        value
+    };
+    let options = |count: usize| {
+        (0..count)
+            .map(|i| json!({"id":format!("o{i}"),"title":format!("Option {i}")}))
+            .collect::<Vec<_>>()
+    };
+    for (definition, ok) in [
+        // TextBody allows 4096 characters; a TextInput label allows 20.
+        (
+            with(json!({"type":"TextBody","text":"x".repeat(2000)})),
+            true,
+        ),
+        (
+            with(json!({"type":"TextInput","name":"name","label":"x".repeat(21)})),
+            false,
+        ),
+        (
+            with(json!({"type":"TextInput","name":"name","label":"x".repeat(20)})),
+            true,
+        ),
+        // Choice groups take 1 to 20 options with titles of up to 30 characters.
+        (
+            with(
+                json!({"type":"RadioButtonsGroup","name":"name","label":"Pick","data-source":options(20)}),
+            ),
+            true,
+        ),
+        (
+            with(
+                json!({"type":"RadioButtonsGroup","name":"name","label":"Pick","data-source":options(21)}),
+            ),
+            false,
+        ),
+        (
+            with(
+                json!({"type":"Dropdown","name":"name","label":"Pick","data-source":options(200)}),
+            ),
+            true,
+        ),
+        (
+            with(
+                json!({"type":"RadioButtonsGroup","name":"name","label":"Pick","data-source":[{"id":"a","title":"x".repeat(31)}]}),
+            ),
+            false,
+        ),
+        // TextArea uses max-length; max-chars belongs to TextInput.
+        (
+            with(json!({"type":"TextArea","name":"name","label":"Notes","max-length":1000})),
+            true,
+        ),
+        (
+            with(json!({"type":"TextArea","name":"name","label":"Notes","max-chars":1000})),
+            false,
+        ),
+        (
+            with(json!({"type":"TextArea","name":"name","label":"Notes","min-chars":2})),
+            false,
+        ),
+    ] {
+        let id = create(&app, definition.clone()).await;
+        let (status, value) = call(&app, Method::POST, SEND, Some(invitation(&id))).await;
+        assert_eq!(status == StatusCode::OK, ok, "{definition}: {value}");
+    }
+    // Without max-chars, a TextInput answer is limited to Meta's default of 80.
+    let mut value = definition();
+    value["screens"][0]["layout"]["children"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("max-chars");
+    let id = create(&app, value).await;
+    let parent = delivered(&app, &id).await;
+    let long = json!([{"screen":"DETAILS","form":{"name":"x".repeat(81)}},{"screen":"CONFIRM","form":{"confirmed":true}}]);
+    let (status, response) = call(
+        &app,
+        Method::POST,
+        INBOUND,
+        Some(completion(&parent, &long)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{response}");
+}
 
 #[tokio::test(start_paused = true)]
 async fn rich_choices_reject_disabled_selections_and_malformed_rows() {
@@ -465,4 +661,162 @@ async fn rich_choices_reject_disabled_selections_and_malformed_rows() {
         let (status, body) = call(&app, Method::POST, SEND, Some(malformed)).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{key}: {body}");
     }
+}
+#[tokio::test(start_paused = true)]
+async fn flow_names_resolve_among_flows_in_the_requested_mode() {
+    let (app, _) = application(&[]);
+    let original = create(&app, definition()).await;
+    call(
+        &app,
+        Method::POST,
+        &format!("/v26.0/{original}/publish"),
+        None,
+    )
+    .await;
+    let clone = |app: &Router| {
+        let app = app.clone();
+        let original = original.clone();
+        async move {
+            let (status, value) = call(
+                &app,
+                Method::POST,
+                COLLECTION,
+                Some(json!({"name":"Survey","categories":["SURVEY"],"clone_flow_id":original})),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{value}");
+            value["id"].as_str().unwrap().to_owned()
+        }
+    };
+    // Meta's update path: clone under the same name, publish, deprecate the original.
+    let updated = clone(&app).await;
+    call(
+        &app,
+        Method::POST,
+        &format!("/v26.0/{updated}/publish"),
+        None,
+    )
+    .await;
+    call(
+        &app,
+        Method::POST,
+        &format!("/v26.0/{original}/deprecate"),
+        None,
+    )
+    .await;
+    // A draft with the same name does not shadow the published send either.
+    let draft = clone(&app).await;
+    let by_name = |mode: &str| {
+        let mut body = invitation("unused");
+        let parameters = body["interactive"]["action"]["parameters"]
+            .as_object_mut()
+            .unwrap();
+        parameters.remove("flow_id");
+        parameters.insert("flow_name".into(), json!("Survey"));
+        parameters.insert("mode".into(), json!(mode));
+        body
+    };
+    let flow_of = |app: &Router, mode: &'static str| {
+        let app = app.clone();
+        let body = by_name(mode);
+        async move {
+            let (status, sent) = call(&app, Method::POST, SEND, Some(body)).await;
+            assert_eq!(status, StatusCode::OK, "{sent}");
+            let id = sent["messages"][0]["id"].as_str().unwrap().to_owned();
+            let messages = call(&app, Method::GET, "/_palomar/state", None).await.1;
+            messages["data"]["messages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|m| m["id"] == id)
+                .unwrap()["flow"]["id"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        }
+    };
+    assert_eq!(flow_of(&app, "published").await, updated);
+    assert_eq!(flow_of(&app, "draft").await, draft);
+    // Two Flows with the same name in the same mode are still ambiguous.
+    let second = clone(&app).await;
+    call(
+        &app,
+        Method::POST,
+        &format!("/v26.0/{second}/publish"),
+        None,
+    )
+    .await;
+    let (status, value) = call(&app, Method::POST, SEND, Some(by_name("published"))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{value}");
+    assert!(value.to_string().contains("ambiguous"), "{value}");
+}
+#[tokio::test(start_paused = true)]
+async fn a_static_flow_invitation_completes_once() {
+    let (app, _) = application(&[]);
+    let id = create(&app, definition()).await;
+    let parent = delivered(&app, &id).await;
+    let submit = || {
+        call(
+            &app,
+            Method::POST,
+            INBOUND,
+            Some(completion(&parent, &steps())),
+        )
+    };
+    let (status, value) = submit().await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    let hooks = call(&app, Method::GET, "/_palomar/webhooks", None).await.1["data"]
+        .as_array()
+        .unwrap()
+        .len();
+    let (status, value) = submit().await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{value}");
+    assert!(value.to_string().contains("already completed"), "{value}");
+    assert_eq!(
+        call(&app, Method::GET, "/_palomar/webhooks", None).await.1["data"]
+            .as_array()
+            .unwrap()
+            .len(),
+        hooks
+    );
+    let messages = call(&app, Method::GET, "/_palomar/state", None).await.1;
+    let invitation = messages["data"]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["id"] == parent.as_str())
+        .unwrap();
+    assert_eq!(invitation["flow"]["completed"], true, "{invitation}");
+}
+#[tokio::test(start_paused = true)]
+async fn a_blank_optional_text_answer_leaves_the_field_unanswered() {
+    let (app, _) = application(&[]);
+    let mut value = definition();
+    value["screens"][0]["layout"]["children"]
+        .as_array_mut()
+        .unwrap()
+        .insert(
+            1,
+            json!({"type":"TextInput","name":"note","label":"Note","min-chars":3,"max-chars":5}),
+        );
+    let id = create(&app, value).await;
+    let parent = delivered(&app, &id).await;
+    let with_note = |note: &str| json!([{"screen":"DETAILS","form":{"name":"Ana","note":note}},{"screen":"CONFIRM","form":{"confirmed":true}}]);
+    // Over max-chars is still rejected, even when blank.
+    let (status, value) = call(
+        &app,
+        Method::POST,
+        INBOUND,
+        Some(completion(&parent, &with_note("      "))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{value}");
+    let (status, value) = call(
+        &app,
+        Method::POST,
+        INBOUND,
+        Some(completion(&parent, &with_note(" "))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{value}");
 }

@@ -223,7 +223,10 @@ fn validate_upload_length(
     Ok(())
 }
 
-async fn authentication_preamble(
+/// Reads just enough of a multipart body to find an `access_token` field when
+/// the header and query carry none, authorizing `resource` before the rest of
+/// the body is accepted. Returns the bytes already consumed.
+pub(crate) async fn authentication_preamble(
     state: &AppState,
     phone: &str,
     trace: &RequestId,

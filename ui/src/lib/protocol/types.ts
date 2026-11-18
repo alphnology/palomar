@@ -277,6 +277,7 @@ export interface Flow {
   endpoint_uri?: string;
   // The definition itself is served by the asset download route.
   asset_bytes: number | null;
+  asset_revision: number;
   updated_at: number;
   validation_errors: {
     error: string;

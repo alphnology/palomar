@@ -22,6 +22,10 @@ use serde_json::{Map, Value, json};
 type Values = Map<String, Value>;
 const CAPACITY: usize = 32;
 const TTL: u64 = 1800;
+const STEPS: usize = 32;
+/// Failed steps are retried without counting as steps, so attempts, which also
+/// count endpoint failures and cancellations, bound the requests one form sends.
+const ATTEMPTS: usize = 2 * STEPS;
 #[derive(Clone, Debug, Serialize)]
 pub(crate) struct Frame {
     pub screen: String,
@@ -37,6 +41,7 @@ pub(crate) struct Session {
     pub ready: Option<Values>,
     busy: bool,
     steps: usize,
+    attempts: usize,
     updated: u64,
 }
 impl std::fmt::Debug for Session {
@@ -55,6 +60,21 @@ struct View {
     complete: bool,
     frame: Option<Frame>,
     back: bool,
+    /// The Flow finished but its completion was not delivered; `submit` sends it.
+    completion_pending: bool,
+}
+impl View {
+    fn complete() -> Self {
+        Self {
+            session: None,
+            revision: 0,
+            step: 0,
+            complete: true,
+            frame: None,
+            back: false,
+            completion_pending: false,
+        }
+    }
 }
 impl Session {
     fn view(&self) -> View {
@@ -65,6 +85,7 @@ impl Session {
             complete: false,
             frame: self.frame.clone(),
             back: !self.history.is_empty(),
+            completion_pending: self.ready.is_some(),
         }
     }
 }
@@ -122,9 +143,8 @@ fn offer(db: &Db, id: &str, phone: &str, user: &str) -> Result<Sent, EngineError
     if !db.sessions.get(user).is_some_and(|s| s.online) {
         return Err(EngineError::Invalid("The simulated user must be online."));
     }
-    if crate::contacts::is_blocked(db, phone, user) {
-        return Err(EngineError::Blocked);
-    }
+    // A blocked user can still finish the Flow, as with static Flows; the engine
+    // stores that completion without a webhook.
     db.messages
         .iter()
         .find(|m| {
@@ -158,13 +178,19 @@ struct Lease {
     revision: u64,
 }
 impl Drop for Lease {
+    /// A step that did not commit (endpoint failure, cancellation) restores the
+    /// previous revision, so the client can retry without reloading its form. Its
+    /// attempt still counts.
     fn drop(&mut self) {
         self.state.locked(|db, _| {
             if let Some(s) = db.flow_forms.get_mut(&self.id)
                 && s.revision == self.revision
                 && s.generation == self.generation
+                && s.busy
             {
                 s.busy = false;
+                s.revision -= 1;
+                s.steps = s.steps.saturating_sub(1);
             }
         });
     }
@@ -181,11 +207,9 @@ struct Run {
     allow_success: bool,
     back: bool,
 }
-fn response(
-    flow: &Sent,
-    value: &Value,
-    allow_success: bool,
-) -> Result<Result<Frame, Values>, EngineError> {
+/// A screen response's envelope: only `version` (3.0), `screen` and a `data` object
+/// within the data bound. Endpoint diagnostics apply the same rules.
+pub(crate) fn envelope(value: &Value) -> Result<(&str, &Values), EngineError> {
     let invalid = || {
         EngineError::Invalid("Flow endpoint returned invalid screen data or completion parameters.")
     };
@@ -198,8 +222,20 @@ fn response(
         return Err(invalid());
     }
     let screen = value["screen"].as_str().ok_or_else(invalid)?;
-    let data = value["data"].as_object().cloned().ok_or_else(invalid)?;
-    r#static::check_data(&Value::Object(data.clone()))?;
+    let data = value["data"].as_object().ok_or_else(invalid)?;
+    r#static::check_data(&value["data"])?;
+    Ok((screen, data))
+}
+fn response(
+    flow: &Sent,
+    value: &Value,
+    allow_success: bool,
+) -> Result<Result<Frame, Values>, EngineError> {
+    let invalid = || {
+        EngineError::Invalid("Flow endpoint returned invalid screen data or completion parameters.")
+    };
+    let (screen, data) = envelope(value)?;
+    let data = data.clone();
     if screen == "SUCCESS" {
         let result = data
             .get("extension_message_response")
@@ -220,14 +256,7 @@ fn response(
 fn reserve(db: &mut Db, id: &str, input: &Input, now: u64) -> Result<Work, EngineError> {
     let flow = offer(db, id, &input.phone, &input.user)?;
     if flow.completed {
-        return Ok(Work::View(View {
-            session: None,
-            complete: true,
-            revision: 0,
-            step: 0,
-            frame: None,
-            back: false,
-        }));
+        return Ok(Work::View(View::complete()));
     }
     db.flow_forms.retain(|key, s| {
         now.saturating_sub(s.updated) < TTL && db.messages.iter().any(|m| m.id == *key)
@@ -249,7 +278,9 @@ fn reserve(db: &mut Db, id: &str, input: &Input, now: u64) -> Result<Work, Engin
             Session {
                 generation: {
                     let mut nonce = [0u8; 16];
-                    getrandom::fill(&mut nonce).map_err(|_| EngineError::Signing)?;
+                    getrandom::fill(&mut nonce).map_err(|_| {
+                        EngineError::Internal("Secure random number generation failed.")
+                    })?;
                     URL_SAFE_NO_PAD.encode(nonce)
                 },
                 revision: 0,
@@ -258,6 +289,7 @@ fn reserve(db: &mut Db, id: &str, input: &Input, now: u64) -> Result<Work, Engin
                 ready: None,
                 busy: false,
                 steps: 0,
+                attempts: 0,
                 updated: now,
             },
         );
@@ -268,10 +300,19 @@ fn reserve(db: &mut Db, id: &str, input: &Input, now: u64) -> Result<Work, Engin
             "A step of this Flow is already pending.",
         ));
     }
+    // Opening never delivers a pending completion; only an explicit submit does.
     if saved.ready.is_some() {
-        return Ok(Work::Ready);
+        match input.command {
+            Command::Submit => return Ok(Work::Ready),
+            Command::Back => {
+                return Err(EngineError::Invalid(
+                    "This Flow is finished; submit to deliver its completion.",
+                ));
+            }
+            Command::Open => {}
+        }
     }
-    if matches!(input.command, Command::Open) && saved.frame.is_some() {
+    if matches!(input.command, Command::Open) && (saved.frame.is_some() || saved.ready.is_some()) {
         saved.updated = now;
         return Ok(Work::View(saved.view()));
     }
@@ -283,16 +324,24 @@ fn reserve(db: &mut Db, id: &str, input: &Input, now: u64) -> Result<Work, Engin
             "Flow form changed; reload before submitting.",
         ));
     }
-    if saved.steps >= 32 {
+    if saved.steps >= STEPS {
         return Err(EngineError::Invalid("Flow forms are limited to 32 steps."));
+    }
+    if saved.attempts >= ATTEMPTS {
+        return Err(EngineError::Invalid(
+            "Flow forms are limited to 64 step attempts.",
+        ));
     }
     let mut session = saved.clone();
     let (request, allow_success, back) = plan(&flow, &mut session, input)?;
     saved.busy = true;
     saved.updated = now;
     saved.revision += 1;
+    saved.steps += 1;
+    saved.attempts += 1;
     session.revision = saved.revision;
     session.steps += 1;
+    session.attempts += 1;
     session.updated = now;
     Ok(Work::Run(Box::new(Run {
         flow,
@@ -344,7 +393,8 @@ fn plan(
                     None
                 }
                 Action::DataExchange { payload } => {
-                    allow_success = screen.terminal;
+                    // Meta's endpoint guide lets any data_exchange answer SUCCESS.
+                    allow_success = true;
                     Some(
                         json!({"version":"3.0","action":"data_exchange","flow_token":flow.token,"screen":current.screen,"data":payload}),
                     )
@@ -365,6 +415,17 @@ fn apply_response(
 ) -> Result<(), EngineError> {
     match response(flow, result, allow_success)? {
         Ok(mut next) => {
+            // INIT must open an entry screen; data_exchange follows routing_model
+            // (or refreshes the current screen).
+            let routed = match session.frame.as_ref() {
+                None => flow.definition.is_entry(&next.screen),
+                Some(current) => back || flow.definition.routes_to(&current.screen, &next.screen),
+            };
+            if !routed {
+                return Err(EngineError::Invalid(
+                    "Flow endpoint returned a screen its routing_model does not allow here.",
+                ));
+            }
             if back
                 && session
                     .frame
@@ -415,7 +476,9 @@ impl AppState {
                     back,
                 } = *run;
                 if let Some(request) = request {
-                    let bytes = serde_json::to_vec(&request).map_err(|_| EngineError::Signing)?;
+                    let bytes = serde_json::to_vec(&request).map_err(|_| {
+                        EngineError::Internal("Flow payload could not be serialized.")
+                    })?;
                     let result = self
                         .encrypted_request(
                             &input.phone,
@@ -467,14 +530,7 @@ impl AppState {
                 },
             },
         )?;
-        Ok(View {
-            session: None,
-            complete: true,
-            revision: 0,
-            step: 0,
-            frame: None,
-            back: false,
-        })
+        Ok(View::complete())
     }
 }
 pub(crate) fn completion(
@@ -495,7 +551,8 @@ pub(crate) fn completion(
     Ok(crate::rich_messages::RichContent::NfmReply(Reply {
         name: "flow".into(),
         body: "Sent".into(),
-        response_json: serde_json::to_string(result).map_err(|_| EngineError::Signing)?,
+        response_json: serde_json::to_string(result)
+            .map_err(|_| EngineError::Internal("Flow payload could not be serialized."))?,
     })
     .into_message())
 }

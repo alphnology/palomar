@@ -85,11 +85,37 @@ export function examples(screen: FlowScreen): Values {
       .map(([k, v]) => [k, (v as Values).__example__]),
   );
 }
+// Meta's components reference; TextCaption's 409 is the value its table prints.
+const textLimits: Record<string, number> = {
+  TextHeading: 80,
+  TextSubheading: 80,
+  TextBody: 4096,
+  TextCaption: 409,
+  TextInput: 20,
+  TextArea: 20,
+  Dropdown: 20,
+  RadioButtonsGroup: 30,
+  CheckboxGroup: 30,
+  DatePicker: 40,
+  OptIn: 120,
+  Footer: 35,
+};
+// Meta's answer defaults: 80 for TextInput, 600 for TextArea.
+export const answerLimit = (node: FlowNode) =>
+  node.type === "TextArea"
+    ? (node["max-length"] ?? 600)
+    : (node["max-chars"] ?? 80);
+// Meta documents no maximum for max-chars/max-length; this bounds stored answers.
+const answerBound = 4096;
+// Dropdown allows 200 options (without images); choice groups allow 20.
+const optionLimit = (type: string) => (type === "Dropdown" ? 200 : 20);
+// Rust's f64 parsing, as the server applies it to number inputs.
+const decimal = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 function bounded(value: string, max: number) {
   return (
     !!value.trim() &&
     Array.from(value).length <= max &&
-    !/[\u0000-\u0009\u000b-\u001f\u007f]/u.test(value)
+    !/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u.test(value)
   );
 }
 function validDate(value: string) {
@@ -102,10 +128,7 @@ function validDate(value: string) {
 }
 export function label(node: FlowNode, data: Values, form: Values): string {
   const value = resolve(node.text ?? node.label, data, form);
-  if (
-    typeof value !== "string" ||
-    !bounded(value, node.type === "Footer" ? 35 : 1024)
-  )
+  if (typeof value !== "string" || !bounded(value, textLimits[node.type] ?? 0))
     return fail();
   return value;
 }
@@ -121,7 +144,7 @@ export function options(node: FlowNode, data: Values): Option[] {
   if (
     !Array.isArray(value) ||
     value.length < 1 ||
-    value.length > 50 ||
+    value.length > optionLimit(node.type) ||
     new Set(value.map((v) => (object(v) ? v.id : undefined))).size !==
       value.length ||
     !value.every(
@@ -130,7 +153,7 @@ export function options(node: FlowNode, data: Values): Option[] {
         typeof v.id === "string" &&
         bounded(v.id, 80) &&
         typeof v.title === "string" &&
-        bounded(v.title, 80) &&
+        bounded(v.title, 30) &&
         Object.keys(v).every((key) =>
           ["id", "title", "description", "metadata", "enabled"].includes(key),
         ) &&
@@ -158,7 +181,8 @@ const properties: Record<string, string[]> = {
   TextCaption: ["type", "text"],
   Form: ["type", "name", "children"],
   TextInput: [...common, "input-type", "min-chars", "max-chars"],
-  TextArea: [...common, "min-chars", "max-chars"],
+  // Meta lists no `min-chars` for TextArea.
+  TextArea: [...common, "max-length"],
   Dropdown: [...common, "data-source"],
   RadioButtonsGroup: [...common, "data-source"],
   CheckboxGroup: [
@@ -233,7 +257,11 @@ export function readDefinition(raw: string): FlowDefinition {
       names.some((n) => !n || !/^[A-Za-z0-9_]{1,80}$/.test(n))
     )
       return fail();
-    if (nodes.filter((n) => n.type === "Footer").length !== 1) return fail();
+    if (
+      nodes.filter((n) => n.type === "Footer").length !== 1 ||
+      nodes.filter((n) => n.type === "OptIn").length > 5
+    )
+      return fail();
     for (const n of nodes) {
       keys(n, properties[n.type] ?? []);
       for (const v of [n.text, n.label, n["init-value"], n["data-source"]])
@@ -245,10 +273,12 @@ export function readDefinition(raw: string): FlowDefinition {
       )
         return fail();
       if (
-        (n["max-chars"] ?? 1024) > 1024 ||
-        (n["min-chars"] ?? 0) > (n["max-chars"] ?? 1024) ||
-        (n["max-selected-items"] ?? 50) > 50 ||
-        (n["min-selected-items"] ?? 0) > (n["max-selected-items"] ?? 50)
+        [n["max-chars"], n["max-length"]].some(
+          (v) => v !== undefined && (v === 0 || v > answerBound),
+        ) ||
+        (n["min-chars"] ?? 0) > answerLimit(n) ||
+        (n["max-selected-items"] ?? 20) > 20 ||
+        (n["min-selected-items"] ?? 0) > (n["max-selected-items"] ?? 20)
       )
         return fail();
       if (
@@ -300,10 +330,51 @@ export function readDefinition(raw: string): FlowDefinition {
       }
     }
   }
-  if (value.routing_model)
-    for (const [id, targets] of Object.entries(value.routing_model))
-      if (!ids.has(id) || targets.some((t) => !ids.has(t))) return fail();
+  if (routingProblem(value, ids)) return fail();
   return value;
+}
+// Meta's routing rules, as the server applies them.
+function routingProblem(value: FlowDefinition, ids: Set<string>): boolean {
+  const model = value.routing_model;
+  if (!model) return !!value.data_api_version;
+  const routes = Object.entries(model);
+  const targets = routes.flatMap(([, to]) => to);
+  // A screen that routes nowhere ends its routes, so it must be terminal.
+  const deadEnd = (id: string) =>
+    !model[id]?.length &&
+    !value.screens.find((screen) => screen.id === id)?.terminal;
+  return (
+    routes.some(([id, to]) => !ids.has(id) || to.some((t) => !ids.has(t))) ||
+    [...ids].some((id) => !Object.hasOwn(model, id)) ||
+    targets.length > 10 ||
+    routes.some(([id, to]) => to.includes(id)) ||
+    [...routes.map(([id]) => id), ...targets].some(deadEnd) ||
+    cyclic(model) ||
+    !value.screens.some((screen) => !targets.includes(screen.id))
+  );
+}
+// Forward-only: any cycle would route back to an earlier screen.
+function cyclic(model: Record<string, string[]>): boolean {
+  const done = new Set<string>();
+  const visit = (id: string, path: string[]): boolean => {
+    if (path.includes(id)) return true;
+    if (done.has(id)) return false;
+    done.add(id);
+    return (model[id] ?? []).some((to) => visit(to, [...path, id]));
+  };
+  return Object.keys(model).some((id) => visit(id, []));
+}
+// Meta: an entry screen has no inbound route; without an endpoint it is not the
+// next screen of any navigate action.
+export function isEntry(value: FlowDefinition, id: string): boolean {
+  if (value.routing_model)
+    return !Object.values(value.routing_model).some((to) => to.includes(id));
+  return !value.screens.some((screen) =>
+    fields(screen).some((n) => {
+      const a = n["on-click-action"];
+      return a?.name === "navigate" && a.next.name === id;
+    }),
+  );
 }
 export function checkForm(
   screen: FlowScreen,
@@ -334,7 +405,7 @@ export function checkForm(
         !Array.isArray(v) ||
         new Set(v).size !== v.length ||
         v.length < Math.max(n["min-selected-items"] ?? 0, n.required ? 1 : 0) ||
-        v.length > (n["max-selected-items"] ?? 50) ||
+        v.length > (n["max-selected-items"] ?? 20) ||
         v.some((s) => !choices.some((o) => o.id === s && o.enabled !== false))
       )
         return `Check ${title}.`;
@@ -342,10 +413,16 @@ export function checkForm(
     }
     if (typeof v !== "string" || (n.required && !v.trim()))
       return `${title} is required.`;
+    // A blank answer leaves an optional text field unanswered, as on the server.
+    if (["TextInput", "TextArea"].includes(n.type) && !v.trim()) {
+      if (Array.from(v).length > answerLimit(n))
+        return `Check the length of ${title}.`;
+      continue;
+    }
     if (
       v &&
       (Array.from(v).length < (n["min-chars"] ?? 0) ||
-        Array.from(v).length > (n["max-chars"] ?? 1024))
+        Array.from(v).length > answerLimit(n))
     )
       return `Check the length of ${title}.`;
     if (
@@ -359,12 +436,17 @@ export function checkForm(
     if (
       v &&
       n["input-type"] === "number" &&
-      (!v.trim() || !Number.isFinite(Number(v)))
+      (!decimal.test(v) || !Number.isFinite(Number(v)))
     )
       return `Check ${title}.`;
     if (v && n["input-type"] === "email" && !/^[^@\s]+@[^\s]+$/.test(v))
       return `Check ${title}.`;
-    if (v && !bounded(v, 1024)) return `Check ${title}.`;
+    if (
+      v &&
+      ["TextInput", "TextArea"].includes(n.type) &&
+      !bounded(v, answerLimit(n))
+    )
+      return `Check ${title}.`;
     if (
       v &&
       ["Dropdown", "RadioButtonsGroup"].includes(n.type) &&

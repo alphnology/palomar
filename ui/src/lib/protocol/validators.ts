@@ -42,6 +42,7 @@ function flow(value: unknown): value is Flow {
     (value.endpoint_uri === undefined ||
       typeof value.endpoint_uri === "string") &&
     (value.asset_bytes === null || integer(value.asset_bytes)) &&
+    integer(value.asset_revision) &&
     Array.isArray(value.validation_errors) &&
     value.validation_errors.every(
       (error) =>

@@ -11,6 +11,8 @@ export interface FlowNode {
   "input-type"?: string;
   "min-chars"?: number;
   "max-chars"?: number;
+  // TextArea's answer limit; TextInput uses max-chars.
+  "max-length"?: number;
   "min-selected-items"?: number;
   "max-selected-items"?: number;
   "min-date"?: string;
@@ -81,6 +83,7 @@ function node(value: unknown, depth = 0): value is FlowNode {
     [
       "min-chars",
       "max-chars",
+      "max-length",
       "min-selected-items",
       "max-selected-items",
     ].every(

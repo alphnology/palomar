@@ -80,6 +80,8 @@ export const endpointSample = JSON.stringify(
   {
     version: "7.3",
     data_api_version: "3.0",
+    // Meta requires a routing model for Flows powered by an endpoint.
+    routing_model: { DETAILS: ["CONFIRM"], CONFIRM: [] },
     screens: [
       {
         id: "DETAILS",

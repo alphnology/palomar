@@ -71,6 +71,8 @@ struct Receiver {
     calls: AtomicUsize,
     started: tokio::sync::Notify,
     release: Arc<tokio::sync::Notify>,
+    /// An expected request and the response to send instead of the fixture pair.
+    script: Mutex<Option<(Value, Value)>>,
 }
 impl Default for Receiver {
     fn default() -> Self {
@@ -79,6 +81,7 @@ impl Default for Receiver {
             calls: AtomicUsize::new(0),
             started: tokio::sync::Notify::new(),
             release: Arc::new(tokio::sync::Notify::new()),
+            script: Mutex::new(None),
         }
     }
 }
@@ -127,10 +130,13 @@ impl WebhookTransport for Receiver {
                 decode(&envelope["encrypted_flow_data"]).as_ref(),
             )
             .unwrap();
-        assert_eq!(
-            serde_json::from_slice::<Value>(&plain).unwrap(),
-            f["request"]
-        );
+        let (expected, answer) = self
+            .script
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or_else(|| (f["request"].clone(), f["response"].clone()));
+        assert_eq!(serde_json::from_slice::<Value>(&plain).unwrap(), expected);
         let mode = *self.mode.lock().unwrap();
         let release = self.release.clone();
         self.calls.fetch_add(1, Ordering::Relaxed);
@@ -146,13 +152,13 @@ impl WebhookTransport for Receiver {
                 });
             }
             let mut encrypted = cipher
-                .encrypt(&iv.map(|b| !b).into(), f["response"].to_string().as_bytes())
+                .encrypt(&iv.map(|b| !b).into(), answer.to_string().as_bytes())
                 .unwrap();
             if matches!(mode, Mode::Corrupt) {
                 encrypted[0] ^= 1;
             }
             let body = match mode {
-                Mode::Plaintext => f["response"].to_string().into_bytes(),
+                Mode::Plaintext => answer.to_string().into_bytes(),
                 Mode::Oversized => vec![b'x'; 32769],
                 _ => STANDARD.encode(encrypted).into_bytes(),
             };
@@ -209,14 +215,11 @@ async fn encrypted_exchange_is_signed_authenticated_and_never_journaled() {
     assert!(state["data"].get("flow_keys").is_none());
     assert_eq!(state["data"]["webhooks"], json!([]));
     assert_eq!(state["data"]["messages"], json!([]));
+    // Meta's encryption guide shows a flat object.
     let read = call(&app, Method::GET, KEY, None).await.1;
     assert_eq!(
-        read["data"][0]["business_public_key"],
-        fixture()["public_key"]
-    );
-    assert_eq!(
-        read["data"][0]["business_public_key_signature_status"],
-        "VALID"
+        read,
+        json!({"business_public_key":fixture()["public_key"],"business_public_key_signature_status":"VALID"})
     );
 }
 #[tokio::test]
@@ -238,6 +241,81 @@ async fn endpoint_errors_bad_tags_plaintext_and_oversized_results_are_rejected_w
         assert_eq!(status, StatusCode::BAD_REQUEST, "{value}");
         assert!(!value.to_string().contains("sensitive-endpoint-error"));
         assert!(!value.to_string().contains("hidden"));
+    }
+}
+#[tokio::test]
+async fn diagnostics_follow_metas_request_shapes_and_check_documented_answers() {
+    let (app, _, receiver) = application();
+    let id = setup(&app).await;
+    let ping = json!({"version":"3.0","action":"ping"});
+    let back = json!({"version":"3.0","action":"BACK","flow_token":"t"});
+    let error = json!({"version":"3.0","action":"data_exchange","flow_token":"t","data":{"error":"invalid-screen","error_message":"Screen missing"}});
+    for (request, answer, ok) in [
+        // Meta's health check answer, and one it would fail.
+        (ping.clone(), json!({"data":{"status":"active"}}), true),
+        (ping, json!({"data":{}}), false),
+        // BACK may omit `screen`, but screen answers must name one.
+        (back.clone(), json!({"screen":"WELCOME","data":{}}), true),
+        (back.clone(), json!({"data":{}}), false),
+        // Meta sends error notifications only for INIT and data_exchange.
+        (
+            json!({"version":"3.0","action":"BACK","flow_token":"t","data":{"error":"x"}}),
+            json!({"data":{"acknowledged":true}}),
+            false,
+        ),
+        // SUCCESS carries the Flow token in extension_message_response.params.
+        (
+            json!({"version":"3.0","action":"data_exchange","flow_token":"t","screen":"WELCOME","data":{}}),
+            json!({"screen":"SUCCESS","data":{"extension_message_response":{"params":{"flow_token":"t"}}}}),
+            true,
+        ),
+        (
+            json!({"version":"3.0","action":"data_exchange","flow_token":"t","screen":"WELCOME","data":{}}),
+            json!({"screen":"SUCCESS","data":{}}),
+            false,
+        ),
+        // As in simulator forms: the SUCCESS token is the request's, and screen
+        // answers hold only version 3.0, screen and data.
+        (
+            json!({"version":"3.0","action":"data_exchange","flow_token":"t","screen":"WELCOME","data":{}}),
+            json!({"screen":"SUCCESS","data":{"extension_message_response":{"params":{"flow_token":"forged"}}}}),
+            false,
+        ),
+        (
+            back.clone(),
+            json!({"version":"3.0","screen":"WELCOME","data":{}}),
+            true,
+        ),
+        (
+            back.clone(),
+            json!({"version":"2.0","screen":"WELCOME","data":{}}),
+            false,
+        ),
+        (
+            back.clone(),
+            json!({"screen":"WELCOME","data":{},"extra":1}),
+            false,
+        ),
+        // Error notifications are acknowledged, and need no `screen`.
+        (error.clone(), json!({"data":{"acknowledged":true}}), true),
+        (error, json!({"data":{}}), false),
+    ] {
+        *receiver.script.lock().unwrap() = Some((request.clone(), answer.clone()));
+        let (status, value) = call(
+            &app,
+            Method::POST,
+            &format!("/_palomar/flows/{id}/exchange"),
+            Some(json!({"phone_number_id":PHONE,"request":request})),
+        )
+        .await;
+        assert_eq!(
+            status == StatusCode::OK,
+            ok,
+            "{request} -> {answer}: {value}"
+        );
+        if ok {
+            assert_eq!(value, json!({"data":answer}));
+        }
     }
 }
 #[tokio::test]
@@ -340,10 +418,7 @@ async fn reset_cancels_exchange_and_deadline_bounds_slow_endpoints() {
     receiver.started.notified().await;
     call(&app, Method::POST, "/_palomar/reset", None).await;
     assert_eq!(pending.await.unwrap().0, StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(
-        call(&app, Method::GET, KEY, None).await.1,
-        json!({"data":[]})
-    );
+    assert_eq!(call(&app, Method::GET, KEY, None).await.1, json!({}));
 }
 #[tokio::test]
 async fn checkpoint_public_keys_round_trip_and_invalid_restores_leave_state_unchanged() {

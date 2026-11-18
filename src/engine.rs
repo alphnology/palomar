@@ -36,6 +36,9 @@ pub(crate) enum EngineError {
     Template(#[from] crate::template_send::SendError),
     #[error("{0}")]
     Flow(#[from] palomar_domain::flows::LifecycleError),
+    /// A draft Flow that cannot be published, with the specific reason.
+    #[error("{0}")]
+    FlowPublish(&'static str),
     #[error("Business phone number is not registered.")]
     NotRegistered,
     #[error("The user is blocked by this business number.")]
@@ -49,6 +52,9 @@ pub(crate) enum EngineError {
     ShuttingDown,
     #[error("Webhook signing failed.")]
     Signing,
+    /// An internal failure unrelated to client input, with a specific reason.
+    #[error("{0}")]
+    Internal(&'static str),
 }
 
 impl From<palomar_domain::validation::ValidationError> for EngineError {
@@ -367,9 +373,10 @@ impl AppState {
                 && !reaction.valid_target(db, phone, recipient, self.now()) {
                     return Err(EngineError::Invalid("Reaction target must be a retained, delivered message in this conversation within 30 days, and cannot be another reaction."));
                 }
-            let endpoint_parent=matches!(&input.content,Submission::EndpointCompletion).then(||input.context.reply_to.clone()).flatten();
+            // Either completion consumes its invitation, so a Flow is submitted at most once.
+            let flow_parent=matches!(&input.content,Submission::EndpointCompletion|Submission::FlowCompletion(_)).then(||input.context.reply_to.clone()).flatten();
             let content = match input.content {
-                Submission::EndpointCompletion=>crate::flows::forms::completion(db,endpoint_parent.as_deref().ok_or(EngineError::Invalid("Flow invitation is required."))?,phone,recipient)?,
+                Submission::EndpointCompletion=>crate::flows::forms::completion(db,flow_parent.as_deref().ok_or(EngineError::Invalid("Flow invitation is required."))?,phone,recipient)?,
                 Submission::FlowCompletion(completion) => completion.render(db,phone,recipient,input.context.reply_to.as_deref())?,
                 content => content.resolve(db,phone)?,
             };
@@ -377,7 +384,7 @@ impl AppState {
             let message =
                 self.new_message(db.phone_waba(phone)?, phone, recipient, input.context, Direction::Inbound, content);
             if crate::contacts::is_blocked(db, phone, recipient) {
-                if let Some(id)=&endpoint_parent {crate::flows::forms::consume(db,events,id);}
+                if let Some(id)=&flow_parent {crate::flows::forms::consume(db,events,id);}
                 make_room(db, eviction);
                 db.messages.push_back(message.clone());
                 events.publish(EventKind::MessageChanged(message.clone()));
@@ -390,7 +397,7 @@ impl AppState {
             )?;
             db.windows
                 .insert((phone.into(), recipient.into()), self.now());
-            if let Some(id)=&endpoint_parent {crate::flows::forms::consume(db,events,id);}
+            if let Some(id)=&flow_parent {crate::flows::forms::consume(db,events,id);}
             make_room(db, eviction);
             db.messages.push_back(message.clone());
             events.publish(EventKind::MessageChanged(message.clone()));

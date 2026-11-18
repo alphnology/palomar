@@ -23,11 +23,10 @@ pub(crate) async fn asset(
     request: Request,
 ) -> Result<Value, GraphError> {
     let epoch = state.inner.engine.epoch.lock().clone();
-    let (parts, body) = request.into_parts();
-    let params = Params::from_headers_query(&parts.headers, parts.uri.query(), trace)?;
-    state.authorize_graph(params.token(), id, &Method::POST, trace)?;
-    if !state.inner.db.read().flows.contains_key(id) {
-        return Err(GraphError::invalid(trace, "Unknown Flow."));
+    let (parts, mut body) = request.into_parts();
+    let mut params = Params::from_headers_query(&parts.headers, parts.uri.query(), trace)?;
+    if params.token().is_some() {
+        state.authorize_graph(params.token(), id, &Method::POST, trace)?;
     }
     let content_type = parts
         .headers
@@ -35,6 +34,28 @@ pub(crate) async fn asset(
         .and_then(|h| h.to_str().ok())
         .unwrap_or_default()
         .to_owned();
+    // As on the media edge, a multipart `access_token` field authenticates
+    // when no header or query token is present.
+    let mut initial = crate::media::authentication_preamble(
+        state,
+        id,
+        trace,
+        &mut params,
+        &mut body,
+        &content_type,
+        &epoch,
+    )
+    .await?;
+    if !state.inner.db.read().flows.contains_key(id) {
+        return Err(GraphError::invalid(trace, "Unknown Flow."));
+    }
+    let limit = super::ASSET_LIMIT + 64 * 1024;
+    if initial.len() > limit {
+        return Err(GraphError::invalid(
+            trace,
+            "Flow upload exceeds its size limit or could not be read.",
+        ));
+    }
     let permit = state
         .inner
         .media
@@ -50,7 +71,13 @@ pub(crate) async fn asset(
     let bytes = tokio::select! {
         biased;
         () = epoch.cancelled() => return Err(GraphError::invalid(trace, "State changed during the Flow upload; retry.")),
-        bytes = to_bytes(body, super::ASSET_LIMIT + 64 * 1024) => bytes.map_err(|_| GraphError::invalid(trace, "Flow upload exceeds its size limit or could not be read."))?,
+        bytes = to_bytes(body, limit - initial.len()) => bytes.map_err(|_| GraphError::invalid(trace, "Flow upload exceeds its size limit or could not be read."))?,
+    };
+    let bytes = if initial.is_empty() {
+        bytes
+    } else {
+        initial.extend_from_slice(&bytes);
+        axum::body::Bytes::from(initial)
     };
     let (upload, _permit) = state
         .inner
@@ -67,7 +94,7 @@ pub(crate) async fn asset(
         .await
         .map_err(|_| GraphError::invalid(trace, "Flow upload processing failed."))?
         .map_err(|error| GraphError::media(trace, error))?;
-    // The authorization header/query is checked again after both awaits.
+    // Authorization (header, query or multipart field) is checked again after the awaits.
     state.authorize_graph(params.token(), id, &Method::POST, trace)?;
     if upload.fields.get("name").and_then(Value::as_str) != Some("flow.json")
         || upload.fields.get("asset_type").and_then(Value::as_str) != Some("FLOW_JSON")

@@ -89,6 +89,35 @@ pub(crate) fn resolve(
         _ => value.clone(),
     })
 }
+/// Meta's character limit for a component's `text` or `label` (components reference).
+/// `TextCaption`'s 409 is the value Meta's table prints.
+fn text_limit(kind: &str) -> usize {
+    match kind {
+        "TextHeading" | "TextSubheading" => 80,
+        "TextBody" => 4096,
+        "TextCaption" => 409,
+        "TextInput" | "TextArea" | "Dropdown" => 20,
+        "RadioButtonsGroup" | "CheckboxGroup" => 30,
+        "DatePicker" => 40,
+        "OptIn" => 120,
+        "Footer" => 35,
+        _ => 0,
+    }
+}
+/// The answer length: Meta's defaults are 80 for `TextInput` and 600 for `TextArea`.
+fn answer_limit(node: &Node) -> usize {
+    if node.r#type == "TextArea" {
+        node.max_length.unwrap_or(600)
+    } else {
+        node.max_chars.unwrap_or(80)
+    }
+}
+/// Meta documents no maximum for `max-chars`/`max-length`; this bounds stored answers.
+const ANSWER_BOUND: usize = 4096;
+/// Meta's option counts: `Dropdown` up to 200 (without images), choice groups up to 20.
+fn option_limit(kind: &str) -> usize {
+    if kind == "Dropdown" { 200 } else { 20 }
+}
 fn allowed_properties(kind: &str) -> Result<&'static [&'static str], EngineError> {
     Ok(match kind {
         "TextHeading" | "TextSubheading" | "TextBody" | "TextCaption" => &["type", "text"],
@@ -103,14 +132,14 @@ fn allowed_properties(kind: &str) -> Result<&'static [&'static str], EngineError
             "min-chars",
             "max-chars",
         ],
+        // Meta lists no `min-chars` for TextArea.
         "TextArea" => &[
             "type",
             "name",
             "label",
             "required",
             "init-value",
-            "min-chars",
-            "max-chars",
+            "max-length",
         ],
         "Dropdown" | "RadioButtonsGroup" => &[
             "type",
@@ -182,10 +211,12 @@ pub(super) fn validate_node(node: &Node) -> Result<(), EngineError> {
     {
         return Err(invalid());
     }
-    if node.max_chars.is_some_and(|n| n > 1024)
-        || node.min_chars.unwrap_or(0) > node.max_chars.unwrap_or(1024)
-        || node.max_selected_items.is_some_and(|n| n > 50)
-        || node.min_selected_items.unwrap_or(0) > node.max_selected_items.unwrap_or(50)
+    if [node.max_chars, node.max_length]
+        .iter()
+        .any(|n| n.is_some_and(|n| n == 0 || n > ANSWER_BOUND))
+        || node.min_chars.unwrap_or(0) > answer_limit(node)
+        || node.max_selected_items.is_some_and(|n| n > 20)
+        || node.min_selected_items.unwrap_or(0) > node.max_selected_items.unwrap_or(20)
         || node
             .input_type
             .as_deref()
@@ -210,7 +241,7 @@ pub(crate) fn prepare(screen: &Screen, data: &Map<String, Value>) -> Result<(), 
         if let Some(text) = node.text.as_ref().or(node.label.as_ref())
             && !resolve(text, data, &form)?
                 .as_str()
-                .is_some_and(|s| bounded(s, if node.r#type == "Footer" { 35 } else { 1024 }))
+                .is_some_and(|s| bounded(s, text_limit(&node.r#type)))
         {
             return Err(invalid());
         }
@@ -258,7 +289,7 @@ pub(crate) fn options(node: &Node, data: &Map<String, Value>) -> Result<Vec<Stri
     )?;
     let rows = value
         .as_array()
-        .filter(|a| !a.is_empty() && a.len() <= 50)
+        .filter(|a| !a.is_empty() && a.len() <= option_limit(&node.r#type))
         .ok_or_else(invalid)?;
     let mut ids = Vec::new();
     let mut selectable = Vec::new();
@@ -284,7 +315,7 @@ pub(crate) fn options(node: &Node, data: &Map<String, Value>) -> Result<Vec<Stri
             .as_str()
             .filter(|s| bounded(s, 80))
             .ok_or_else(invalid)?;
-        if !row["title"].as_str().is_some_and(|s| bounded(s, 80)) || ids.iter().any(|s| s == id) {
+        if !row["title"].as_str().is_some_and(|s| bounded(s, 30)) || ids.iter().any(|s| s == id) {
             return Err(invalid());
         }
         ids.push(id.to_owned());
@@ -313,7 +344,7 @@ fn validate_form(
         if let Some(text) = node.text.as_ref().or(node.label.as_ref())
             && !resolve(text, data, form)?
                 .as_str()
-                .is_some_and(|s| bounded(s, if node.r#type == "Footer" { 35 } else { 1024 }))
+                .is_some_and(|s| bounded(s, text_limit(&node.r#type)))
         {
             return Err(invalid());
         }
@@ -347,7 +378,7 @@ fn validate_value(
                             .min_selected_items
                             .unwrap_or(0)
                             .max(usize::from(required))
-                    && values.len() <= node.max_selected_items.unwrap_or(50)
+                    && values.len() <= node.max_selected_items.unwrap_or(20)
                     && unique.iter().all(|s| choices.iter().any(|id| id == s))
             })
         }
@@ -365,10 +396,13 @@ fn validate_value(
         }),
         _ => value.as_str().is_some_and(|s| {
             let length = s.chars().count();
-            if !required && s.is_empty() {
-                return true;
+            // A blank answer leaves an optional field unanswered; `bounded` would
+            // reject whitespace-only text, so it is checked only for its limits.
+            if !required && s.trim().is_empty() {
+                return length <= answer_limit(node)
+                    && !s.chars().any(|c| c.is_control() && c != '\n');
             }
-            bounded(s, node.max_chars.unwrap_or(1024))
+            bounded(s, answer_limit(node))
                 && length >= node.min_chars.unwrap_or(0)
                 && match node.input_type.as_deref() {
                     Some("number") => s.parse::<f64>().is_ok_and(f64::is_finite),

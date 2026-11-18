@@ -141,6 +141,7 @@ fn samples() -> Vec<EventKind> {
             },
             asset: None,
             validation_errors: vec![],
+            asset_revision: 0,
         }),
         EventKind::FlowDeleted("2000000000000010".into()),
         EventKind::WebhookRecorded(webhook.clone()),

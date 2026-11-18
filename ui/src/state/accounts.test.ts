@@ -190,6 +190,7 @@ it("scopes Flow live updates and deletions to their owning account", () => {
     categories: ["SURVEY"],
     status: "DRAFT",
     asset_bytes: null,
+    asset_revision: 0,
     validation_errors: [],
     updated_at: 1700000000,
   };
