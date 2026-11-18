@@ -154,7 +154,10 @@ impl Config {
         Ok(self)
     }
 
-    pub(crate) fn base_url(&self) -> String {
+    /// The origin clients should use: the public URL, or the listener with an
+    /// unspecified bind address shown as loopback.
+    #[must_use]
+    pub fn base_url(&self) -> String {
         if let Some(url) = &self.public_url {
             return url.as_str().trim_end_matches('/').into();
         }

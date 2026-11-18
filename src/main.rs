@@ -34,11 +34,30 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     })?;
     let bound_address = listener.local_addr()?;
     config.port = bound_address.port();
+    let base_url = config.base_url();
+    let auth_mode = match config.auth_mode {
+        palomar::config::AuthMode::Lenient => "lenient (any nonempty token is accepted)",
+        palomar::config::AuthMode::Strict => "strict",
+    };
+    let persist = config.persist.clone();
     let state = AppState::new(config);
     if let Some(file) = &persistence {
         file.restore(&state)?;
     }
     tracing::info!(address = %bound_address, "Palomar listening");
+    // A readable summary for people; the structured line above is for tooling.
+    let ui = if cfg!(feature = "embed-ui") {
+        format!("  Portal:     {base_url}/portal\n  Simulator:  {base_url}/simulator\n")
+    } else {
+        "  Portal/simulator: not embedded (build with --features embed-ui)\n".into()
+    };
+    let persistence_line = persist.map_or_else(
+        || "in memory (reset on restart)".to_owned(),
+        |path| path.display().to_string(),
+    );
+    eprintln!(
+        "\n  Graph API:  {base_url}/v26.0\n{ui}  Auth mode:  {auth_mode}\n  State:      {persistence_line}\n"
+    );
     let checkpoint_stop = tokio_util::sync::CancellationToken::new();
     let checkpoint_task =
         persistence.map(|file| tokio::spawn(file.run(state.clone(), checkpoint_stop.clone())));
