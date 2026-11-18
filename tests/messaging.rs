@@ -112,12 +112,17 @@ async fn text_is_accepted_then_sent_delivered_and_read_with_exact_status_payload
     assert_eq!(messages(&app).await[0]["status"], "read");
     let recorded = webhooks(&app).await;
     for (index, status) in ["sent", "delivered", "read"].into_iter().enumerate() {
+        let mut expected = json!({"id":id,"recipient_id":USER,"recipient_user_id":USER_ID,"status":status,"timestamp":"1700000000","biz_opaque_callback_data":"request-123"});
+        // Meta prices on sent and one of delivered/read; free-form text is service.
+        if status != "read" {
+            expected["pricing"] = json!({"billable":false,"pricing_model":"PMP","type":"free_customer_service","category":"service"});
+        }
         assert_eq!(
             webhook_value(&recorded[index]),
             json!({
                 "messaging_product":"whatsapp", "metadata":{"display_phone_number":"15550100001","phone_number_id":PHONE},
                 "contacts":[{"profile":{"name":"Ana"},"wa_id":USER,"user_id":USER_ID}],
-                "statuses":[{"id":id,"recipient_id":USER,"recipient_user_id":USER_ID,"status":status,"timestamp":"1700000000","biz_opaque_callback_data":"request-123"}]
+                "statuses":[expected]
             })
         );
         assert_eq!(recorded[index]["status"], "no_endpoint");

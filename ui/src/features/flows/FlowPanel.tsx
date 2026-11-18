@@ -8,6 +8,8 @@ import type { FlowDraft } from "./drafts";
 import { FlowEditor } from "./FlowEditor";
 import { FlowKeys } from "./FlowKeys";
 import { FlowSender } from "./FlowSender";
+type Origin = "panel" | "keys" | "editor" | "lifecycle" | "send";
+
 export function FlowPanel({
   state,
   connected,
@@ -26,7 +28,9 @@ export function FlowPanel({
     [confirm, setConfirm] = useState<"publish" | "deprecate" | "delete" | null>(
       null,
     ),
-    [cloneName, setCloneName] = useState("");
+    [cloneName, setCloneName] = useState(""),
+    // Results render beside the section whose control produced them.
+    [origin, setOrigin] = useState<Origin>("panel");
   const scope = useMemo(
     () => ({ controller: new AbortController() }),
     [waba, token],
@@ -59,12 +63,14 @@ export function FlowPanel({
           setAsset(text);
       })
       .catch((error) => {
-        if (!controller.signal.aborted && !scope.controller.signal.aborted)
+        if (!controller.signal.aborted && !scope.controller.signal.aborted) {
+          setOrigin("panel");
           setError(
             error instanceof Error
               ? error.message
               : "Could not load Flow definition.",
           );
+        }
       })
       .finally(() => {
         if (!controller.signal.aborted && !scope.controller.signal.aborted)
@@ -97,7 +103,12 @@ export function FlowPanel({
       }),
     );
   }
-  async function run(work: () => Promise<unknown>, message: string) {
+  async function run(
+    work: () => Promise<unknown>,
+    message: string,
+    from: Origin,
+  ) {
+    setOrigin(from);
     setPending(true);
     setError(null);
     setNotice(null);
@@ -141,20 +152,42 @@ export function FlowPanel({
             "flow.json",
           );
           await api(`/v26.0/${flow.id}/assets`, "POST", body);
-        } else
-          await api(`/v26.0/${waba}/flows`, "POST", {
-            name: draft.name,
-            categories: draft.categories,
-            flow_json: draft.json,
-            ...(draft.endpoint ? { endpoint_uri: draft.endpoint } : {}),
-          });
+        } else {
+          const id = resultId(
+            await api(`/v26.0/${waba}/flows`, "POST", {
+              name: draft.name,
+              categories: draft.categories,
+              flow_json: draft.json,
+              ...(draft.endpoint ? { endpoint_uri: draft.endpoint } : {}),
+            }),
+          );
+          // Select the new Flow so publishing and sending are the next step.
+          if (id && !scope.controller.signal.aborted) setSelected(id);
+        }
       },
       flow
         ? "Flow draft saved. Check validation errors before publishing."
-        : "Flow created. Select it to send or publish.",
+        : "Flow created and selected. Publish it to send it.",
+      "editor",
     );
   }
   const disabled = !connected || pending;
+  const feedback = (from: Origin) =>
+    origin === from && (
+      <>
+        {/* While the dialog is open its own copy of the error is the visible one. */}
+        {error && !confirm && (
+          <p className="notice error" role="alert">
+            {error}
+          </p>
+        )}
+        {notice && (
+          <p className="notice success" role="status">
+            {notice}
+          </p>
+        )}
+      </>
+    );
   return (
     <>
       <section className="panel">
@@ -181,6 +214,7 @@ export function FlowPanel({
               setSelected(e.target.value);
               setError(null);
               setNotice(null);
+              setOrigin("panel");
             }}
           >
             <option value="new">Create a new Flow</option>
@@ -197,16 +231,7 @@ export function FlowPanel({
             if it was deleted.
           </p>
         )}
-        {error && !confirm && (
-          <p className="notice error" role="alert">
-            {error}
-          </p>
-        )}
-        {notice && (
-          <p className="notice success" role="status">
-            {notice}
-          </p>
-        )}
+        {feedback("panel")}
       </section>
       <FlowKeys
         state={state}
@@ -219,9 +244,11 @@ export function FlowPanel({
                 business_public_key: key,
               }),
             "Public key registered.",
+            "keys",
           )
         }
       />
+      {feedback("keys")}
       {(selected === "new" || flow) && (
         <FlowEditor
           key={selected}
@@ -235,6 +262,7 @@ export function FlowPanel({
           save={save}
         />
       )}
+      {feedback("editor")}
       {flow && (
         <>
           <section className="panel">
@@ -273,18 +301,22 @@ export function FlowPanel({
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                void run(async () => {
-                  const result = await api(`/v26.0/${waba}/flows`, "POST", {
-                    name: cloneName,
-                    categories: flow.categories,
-                    clone_flow_id: flow.id,
-                  });
-                  if (!scope.controller.signal.aborted) {
-                    const id = resultId(result);
-                    if (id) setSelected(id);
-                    setCloneName("");
-                  }
-                }, "Flow cloned as an editable draft.");
+                void run(
+                  async () => {
+                    const result = await api(`/v26.0/${waba}/flows`, "POST", {
+                      name: cloneName,
+                      categories: flow.categories,
+                      clone_flow_id: flow.id,
+                    });
+                    if (!scope.controller.signal.aborted) {
+                      const id = resultId(result);
+                      if (id) setSelected(id);
+                      setCloneName("");
+                    }
+                  },
+                  "Flow cloned as an editable draft.",
+                  "lifecycle",
+                );
               }}
             >
               <label>
@@ -299,6 +331,7 @@ export function FlowPanel({
               </label>
               <Button disabled={disabled}>Clone saved Flow</Button>
             </form>
+            {feedback("lifecycle")}
           </section>
           <FlowSender
             key={flow.id}
@@ -310,9 +343,11 @@ export function FlowPanel({
               run(
                 () => api(`/v26.0/${phone}/messages`, "POST", payload),
                 "Flow message accepted. Open it in the simulator after delivery.",
+                "send",
               )
             }
           />
+          {feedback("send")}
         </>
       )}
       {confirm && flow && (
@@ -358,6 +393,8 @@ export function FlowPanel({
                       confirm === "delete" ? "DELETE" : "POST",
                     ),
                   `Flow ${confirm === "delete" ? "deleted" : confirm === "publish" ? "published" : "deprecated"}.`,
+                  // A deleted Flow takes its lifecycle section with it.
+                  confirm === "delete" ? "panel" : "lifecycle",
                 ).then((ok) => {
                   if (ok && !scope.controller.signal.aborted) {
                     setConfirm(null);

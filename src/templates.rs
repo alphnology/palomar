@@ -46,9 +46,7 @@ impl AppState {
             if db.templates.values().any(|item| {
                 item.waba_id == waba && item.name == draft.name && item.language == draft.language
             }) {
-                return Err(EngineError::Invalid(
-                    "A template with this name and language already exists.",
-                ));
+                return Err(EngineError::TemplateExists);
             }
             let template = Template {
                 waba_id: waba.into(),

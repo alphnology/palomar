@@ -76,13 +76,13 @@ pub(super) fn dispatch(
                     "Unknown QR code for this phone number.",
                 ));
             }
-            let mut data = db
+            let mut codes = db
                 .qr_codes
                 .values()
-                .rev()
                 .filter(|qr| qr.phone_number_id == phone && code.is_none_or(|code| code == qr.code))
-                .map(view)
                 .collect::<Vec<_>>();
+            codes.sort_by_key(|qr| std::cmp::Reverse(qr.sequence()));
+            let mut data = codes.into_iter().map(view).collect::<Vec<_>>();
             if let Some(fields) = params.fields()
                 && fields.split(',').any(|field| {
                     !matches!(field.trim(), "code" | "prefilled_message" | "deep_link_url")

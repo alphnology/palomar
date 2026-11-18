@@ -492,13 +492,14 @@ impl Checkpoint {
             .map(|message| &message.id)
             .chain(db.webhooks.iter().map(|hook| &hook.id))
             .chain(db.media.keys().filter(|id| id.contains('.')))
-            .chain(db.qr_codes.keys())
             .chain(db.faults.iter().map(|fault| &fault.id))
             .filter_map(|id| {
                 id.rsplit('.')
                     .next()
                     .and_then(|sequence| u64::from_str_radix(sequence, 16).ok())
-            });
+            })
+            // QR codes look like Meta's, so their allocation is stored separately.
+            .chain(db.qr_codes.values().map(crate::qr::QrCode::sequence));
         if numeric.chain(generated).any(|id| id >= self.next_id) {
             return Err(invalid(
                 "Checkpoint allocation counter would reuse resource IDs.",
@@ -506,7 +507,7 @@ impl Checkpoint {
         }
         Ok(())
     }
-    fn prepare(&mut self, state: &AppState) -> io::Result<()> {
+    fn prepare(&mut self) -> io::Result<()> {
         let db = &mut self.data;
         for (id, pin) in std::mem::take(&mut self.pins) {
             db.phone_settings
@@ -536,11 +537,7 @@ impl Checkpoint {
             db.windows.insert((phone.clone(), user.clone()), *time);
         }
         for qr in db.qr_codes.values_mut() {
-            let mut link =
-                reqwest::Url::parse(&format!("{}/simulator", state.inner.config.base_url()))
-                    .map_err(|_| invalid("Cannot rebuild simulator link."))?;
-            link.query_pairs_mut().append_pair("qr", &qr.code);
-            qr.deep_link_url = link.into();
+            qr.deep_link_url = crate::qr::deep_link(&qr.code);
         }
         for message in &mut db.messages {
             if message.direction == Direction::Outbound
@@ -731,7 +728,7 @@ impl AppState {
             flow.endpoint_uri = Some(uri);
         }
         checkpoint.validate(self)?;
-        checkpoint.prepare(self)?;
+        checkpoint.prepare()?;
         let mut blobs = BTreeMap::new();
         let root = media_dir(path);
         if !checkpoint.data.media.is_empty() && !fs::symlink_metadata(&root)?.is_dir() {

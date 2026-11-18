@@ -441,7 +441,7 @@ async fn private_callbacks_subscriptions_and_redelivery_survive_restart_without_
 }
 
 #[tokio::test]
-async fn restoring_rebuilds_qr_origins_and_never_rewinds_a_live_allocation_counter() {
+async fn restoring_keeps_meta_qr_links_and_never_rewinds_a_live_allocation_counter() {
     let workspace = Workspace::new();
     let (app, state) = application(&[]);
     let qr = call(
@@ -487,8 +487,8 @@ async fn restoring_rebuilds_qr_origins_and_never_rewinds_a_live_allocation_count
     let link = snapshot["data"]["qr_codes"][code]["deep_link_url"]
         .as_str()
         .unwrap();
-    assert!(link.starts_with("https://new-origin.test/simulator?qr="));
-    assert!(link.ends_with(code));
+    // Meta's click-to-chat link does not depend on the emulator's public origin.
+    assert_eq!(link, format!("https://wa.me/message/{code}"));
 }
 
 #[tokio::test(start_paused = true)]

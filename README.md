@@ -350,8 +350,15 @@ original body and signature, never creates another capture, and refuses concurre
 runs for the same capture. Receivers should deduplicate repeated message IDs.
 Reset and shutdown cancel pending verification, delivery, and retry work. Eviction
 from the 256-entry journal stops further retries; an already-sent request cannot be
-recalled. Inbound media is supported; billing metadata remains planned. Typing
-activity is delivered through the local live stream rather than a message webhook.
+recalled. Inbound media is supported. Typing activity is delivered through the local
+live stream rather than a message webhook.
+
+`sent` and `delivered` statuses carry Meta's per-message `pricing` object (`read` and
+`failed` do not), without the `conversation` object that v24.0+ omits. Free-form
+messages are `{"billable":false,"pricing_model":"PMP","type":"free_customer_service","category":"service"}`.
+Templates are `billable: true` with `type: "regular"` and category `utility`, `marketing`,
+or `marketing_lite` for Marketing Messages API sends. The emulator charges nothing,
+so there are no free-tier counts or rate cards.
 
 ## Resumable uploads
 
@@ -647,6 +654,12 @@ for variables. Variable headers require `example.header_text`; bodies require
 `example.body_text` with 1–10 rows. Each row must match the variable count, with
 nonempty examples of at most 256 characters. Unsupported component fields are rejected.
 
+As Meta documents, an invalid name, locale, or category fails with `#100`, and a
+repeated name/language pair with `#100`, `error_subcode` 2388024, and the message
+"Content in This Language Already Exists". `AUTHENTICATION` is a valid Meta category
+that the emulator does not implement yet, so it fails with `#131009`. Component
+errors still use `#131009`, since Meta documents only some of their codes.
+
 Set `parameter_format` to `NAMED` (or `named`) for Meta's named variables; omitted
 or `POSITIONAL` keeps numbered ones, and one template uses one format. Named
 variables are lowercase letters and underscores, such as `{{first_name}}`, and
@@ -908,10 +921,10 @@ optionally filters by `code`, and DELETE requires `code`; individual GET/DELETE
 routes are also supported. At most 64 records exist per emulator. Deleting or resetting
 invalidates preview links, and IDs are never reused within the process.
 
-`deep_link_url` deliberately points at the **local** simulator with `?qr=CODE`,
-rather than a live WhatsApp number. Opening it loads the saved message into simulated
-users' composers; the user must click send. Portal links always use the same-origin
-simulator. This is QR metadata management and a local preview flow: **PNG/SVG QR image
+Codes use Meta's 14-character uppercase alphanumeric format, and `deep_link_url` is
+Meta's `https://wa.me/message/CODE` link. To preview a code locally, open
+`/simulator?qr=CODE` (the portal's QR links do this): the saved message loads into
+simulated users' composers, and the user must click send. This is QR metadata management and a local preview flow: **PNG/SVG QR image
 rendering is not implemented**. Image generation/field requests return an explicit
 Graph error. Conversational automation and list pagination remain pending; block-list/QR paging parameters are rejected rather than ignored.
 
@@ -1363,8 +1376,7 @@ before serving requests. Restored accepted/sent outbound messages become failed 
 local error `131000` (interrupted delivery); no recovery status webhook is fabricated.
 Active webhook runs become failed and require explicit redelivery. Delivered/read
 history, signed capture bytes, verified callback configuration, service windows,
-templates, checkpointed resource IDs, and phone state survive. QR links are rebuilt
-against the current configured origin. Pending template reviews remain
+templates, checkpointed resource IDs, phone state, and QR codes survive. Pending template reviews remain
 pending for manual review or resubmission. No network work resumes automatically.
 
 Version-1 checkpoints migrate before live state changes. A valid migration creates

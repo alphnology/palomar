@@ -204,7 +204,7 @@ async fn block_storage_budget_recovers_after_removal_and_reset() {
 }
 
 #[tokio::test]
-async fn qr_create_update_individual_read_delete_and_reset_use_local_links() {
+async fn qr_create_update_individual_read_delete_and_reset_use_meta_codes_and_links() {
     let app = app(&[]);
     let (status, qr) = post(
         &app,
@@ -214,10 +214,12 @@ async fn qr_create_update_individual_read_delete_and_reset_use_local_links() {
     .await;
     assert_eq!(status, StatusCode::OK);
     let code = qr["code"].as_str().unwrap();
-    let link = reqwest::Url::parse(qr["deep_link_url"].as_str().unwrap()).unwrap();
-    assert_eq!(link.host_str(), Some("127.0.0.1"));
-    assert_eq!(link.path(), "/simulator");
-    assert_eq!(link.query_pairs().next().unwrap().1, code);
+    assert_eq!(code.len(), 14, "Meta's 14-character code: {code}");
+    assert!(
+        code.bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+    );
+    assert_eq!(qr["deep_link_url"], format!("https://wa.me/message/{code}"));
     let individual = format!("{PHONE}/message_qrdls/{code}");
     assert_eq!(
         call(&app, Method::GET, &individual, None).await.1,

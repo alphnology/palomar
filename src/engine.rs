@@ -39,6 +39,9 @@ pub(crate) enum EngineError {
     /// A draft Flow that cannot be published, with the specific reason.
     #[error("{0}")]
     FlowPublish(&'static str),
+    /// A template with this name and language exists (code 100, subcode 2388024).
+    #[error("A template with this name and language already exists.")]
+    TemplateExists,
     /// Graph's generic invalid-parameter error (code 100), as opposed to the send-side 131009.
     #[error("{0}")]
     Parameter(&'static str),
@@ -107,6 +110,8 @@ pub(crate) struct MessageContext {
     pub callback_data: Option<String>,
     /// The business addressed the user by BSUID (`recipient`) rather than phone (`to`).
     pub to_user_id: bool,
+    /// Sent through the Marketing Messages API (`/marketing_messages`).
+    pub marketing_lite: bool,
 }
 #[derive(Debug)]
 pub(crate) struct Outbound {
@@ -469,6 +474,7 @@ impl AppState {
             callback_data: metadata.callback_data,
             reply_to: metadata.reply_to,
             to_user_id: metadata.to_user_id,
+            marketing_lite: metadata.marketing_lite,
             delivery_due: None,
             read_due: None,
         }

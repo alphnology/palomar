@@ -798,3 +798,37 @@ async fn disabling_auto_review_only_affects_future_scheduling() {
     assert_eq!(get(&app, &scheduled).await["status"], "APPROVED");
     assert_eq!(get(&app, &future).await["status"], "PENDING");
 }
+
+#[tokio::test]
+async fn template_management_errors_use_metas_codes() {
+    let app = manual();
+    create(&app, "order_ready", "en_US").await;
+    let (status, duplicate) = call(
+        &app,
+        Method::POST,
+        WABA,
+        Some(draft("order_ready", "en_US")),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(duplicate["error"]["code"], 100);
+    assert_eq!(duplicate["error"]["error_subcode"], 2_388_024);
+    assert_eq!(
+        duplicate["error"]["message"],
+        "(#100) Content in This Language Already Exists"
+    );
+    for (key, value) in [
+        ("name", json!("Bad Name")),
+        ("language", json!("en-us")),
+        ("category", json!("PROMOTIONAL")),
+    ] {
+        let mut bad = draft("new_template", "en_US");
+        bad[key] = value;
+        let (status, body) = call(&app, Method::POST, WABA, Some(bad)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body["error"]["code"], 100, "{key}: {body}");
+        assert!(body["error"].get("error_subcode").is_none());
+    }
+    // Other languages of the same name are separate templates.
+    create(&app, "order_ready", "es").await;
+}

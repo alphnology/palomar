@@ -130,7 +130,7 @@ fn name(value: &str) -> Result<&str, EngineError> {
             .bytes()
             .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == b'_')
     {
-        return Err(EngineError::Invalid(
+        return Err(EngineError::Parameter(
             "Template names must contain 1 to 512 lowercase ASCII letters, digits, or underscores.",
         ));
     }
@@ -146,7 +146,7 @@ fn language(value: &str) -> Result<&str, EngineError> {
             region.len() != 2 || !region.bytes().all(|ch| ch.is_ascii_uppercase())
         })
     {
-        return Err(EngineError::Invalid(
+        return Err(EngineError::Parameter(
             "language must be a locale such as en or en_US.",
         ));
     }
@@ -157,8 +157,12 @@ fn category(value: &str) -> Result<Category, EngineError> {
         // Meta's fundamentals examples use lowercase categories.
         "MARKETING" | "marketing" => Ok(Category::Marketing),
         "UTILITY" | "utility" => Ok(Category::Utility),
-        _ => Err(EngineError::Invalid(
+        // A valid Meta category the emulator cannot build yet.
+        "AUTHENTICATION" | "authentication" => Err(EngineError::Invalid(
             "Only MARKETING and UTILITY text templates are implemented.",
+        )),
+        _ => Err(EngineError::Parameter(
+            "category must be MARKETING, UTILITY, or AUTHENTICATION.",
         )),
     }
 }

@@ -527,6 +527,7 @@ impl AppState {
                     reply_to: Some(id.into()),
                     callback_data: None,
                     to_user_id: false,
+                    marketing_lite: false,
                 },
             },
         )?;

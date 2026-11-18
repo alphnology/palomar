@@ -25,6 +25,9 @@ struct ErrorBody {
     message: String,
     r#type: &'static str,
     code: u32,
+    /// Meta returns subcodes only for specific management errors.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error_subcode: Option<u32>,
     error_data: ErrorData,
     fbtrace_id: String,
 }
@@ -60,6 +63,7 @@ impl GraphError {
     }
     pub fn engine(id: &RequestId, error: crate::engine::EngineError) -> Self {
         use crate::engine::EngineError;
+        let subcode = matches!(error, EngineError::TemplateExists).then_some(2_388_024);
         let (status, code, title, details) = match error {
             EngineError::Injected(code) => (
                 if code == 190 {
@@ -80,15 +84,9 @@ impl GraphError {
                 let (code, title, details) = flow_contract(error);
                 (StatusCode::BAD_REQUEST, code, title, details)
             }
-            EngineError::Parameter(details) => {
-                (StatusCode::BAD_REQUEST, 100, "Invalid parameter", details)
-            }
-            EngineError::MarketingOnly => (
-                StatusCode::BAD_REQUEST,
-                134_100,
-                "Only marketing messages supported",
-                "You're only able to send marketing messages on this API.",
-            ),
+            error @ (EngineError::TemplateExists
+            | EngineError::Parameter(_)
+            | EngineError::MarketingOnly) => request_contract(&error),
             EngineError::FlowPublish(details) => (
                 StatusCode::BAD_REQUEST,
                 139_002,
@@ -157,7 +155,9 @@ impl GraphError {
                 details,
             ),
         };
-        Self::new(id, status, code, title, details)
+        let mut error = Self::new(id, status, code, title, details);
+        error.body.error.error_subcode = subcode;
+        error
     }
     pub fn invalid(id: &RequestId, details: &'static str) -> Self {
         Self::new(
@@ -203,6 +203,7 @@ impl GraphError {
                     message: format!("(#{code}) {title}"),
                     r#type: "OAuthException",
                     code,
+                    error_subcode: None,
                     error_data: ErrorData {
                         messaging_product: "whatsapp",
                         details,
@@ -224,6 +225,36 @@ impl IntoResponse for GraphError {
         let mut response = (self.status, Json(self.body)).into_response();
         response.extensions_mut().insert(logged);
         response
+    }
+}
+
+/// Graph contracts for request validation outside message sends.
+fn request_contract(
+    error: &crate::engine::EngineError,
+) -> (StatusCode, u32, &'static str, &'static str) {
+    use crate::engine::EngineError;
+    match error {
+        EngineError::TemplateExists => (
+            StatusCode::BAD_REQUEST,
+            100,
+            "Content in This Language Already Exists",
+            "A template with this name and language already exists.",
+        ),
+        EngineError::MarketingOnly => (
+            StatusCode::BAD_REQUEST,
+            134_100,
+            "Only marketing messages supported",
+            "You're only able to send marketing messages on this API.",
+        ),
+        EngineError::Parameter(details) => {
+            (StatusCode::BAD_REQUEST, 100, "Invalid parameter", details)
+        }
+        _ => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            135_000,
+            "Generic user error",
+            "Unexpected request error.",
+        ),
     }
 }
 

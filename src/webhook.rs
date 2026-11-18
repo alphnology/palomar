@@ -180,11 +180,34 @@ pub(crate) fn status_value(db: &Db, message: &Message, timestamp: &str) -> Value
     if let Some(error) = &message.error {
         status["errors"] = json!([error]);
     }
+    // Meta prices a message once: on `sent`, and on one of `delivered` or `read`.
+    if matches!(
+        message.status,
+        MessageStatus::Sent | MessageStatus::Delivered
+    ) {
+        status["pricing"] = pricing(message);
+    }
     let mut value = json!({"messaging_product": "whatsapp", "metadata": metadata(db, &message.phone_number_id), "statuses": [status]});
     if !failed {
         value["contacts"] = json!([contact(db, message, user_id)]);
     }
     value
+}
+
+/// Meta's per-message pricing (PMP). Templates are billed by category; anything else can
+/// only be sent inside the customer service window, which the emulator treats as free.
+/// v24.0+ omits the `conversation` object outside free entry point windows.
+fn pricing(message: &Message) -> Value {
+    use crate::templates::Category;
+    let MessageContent::Template { template, .. } = &message.content else {
+        return json!({"billable": false, "pricing_model": "PMP", "type": "free_customer_service", "category": "service"});
+    };
+    let category = match template.category {
+        Category::Marketing if message.marketing_lite => "marketing_lite",
+        Category::Marketing => "marketing",
+        Category::Utility => "utility",
+    };
+    json!({"billable": true, "pricing_model": "PMP", "type": "regular", "category": category})
 }
 
 fn contact(db: &Db, message: &Message, user_id: Option<String>) -> Value {

@@ -12,6 +12,14 @@ export { templateComponents } from "./form";
 import { TemplateEditor } from "./TemplateEditor";
 import { TemplateCard } from "./TemplateCard";
 
+/** Where a template request's result is shown: beside the control that sent it. */
+export type TemplateOrigin = "create" | "send" | "manage";
+export function templateOrigin(path: string, method: string): TemplateOrigin {
+  if (path.endsWith("/messages")) return "send";
+  if (method === "POST" && path.endsWith("/message_templates")) return "create";
+  return "manage";
+}
+
 /** Names what a template request did, so the notice is specific. */
 export function templateOutcome(path: string, method: string): string {
   if (method === "DELETE") return "Template deleted.";
@@ -39,7 +47,9 @@ export function TemplatePanel({
   const [notice, setNotice] = useState<{ text: string; id?: string } | null>(
     null,
   );
+  const [origin, setOrigin] = useState<TemplateOrigin>("manage");
   async function run(path: string, method: string, body?: unknown) {
+    setOrigin(templateOrigin(path, method));
     setPending(true);
     setError(null);
     setNotice(null);
@@ -102,6 +112,16 @@ export function TemplatePanel({
     throw new Error("The upload did not complete.");
   }
   const disabled = !connected || pending || !state;
+  const feedback = (
+    <>
+      {error && (
+        <p className="notice error" role="alert">
+          {error}
+        </p>
+      )}
+      {notice && <ResultNotice className="notice success" {...notice} />}
+    </>
+  );
   const templates = Object.values(state?.data.templates ?? {}).filter(
     (template) =>
       template.name.includes(filter) && (!status || template.status === status),
@@ -150,14 +170,10 @@ export function TemplatePanel({
             )
           }
         />
+        {origin === "create" && feedback}
       </StartsOpen>
       <TemplateSender state={state} disabled={disabled} run={run} />
-      {error && (
-        <p className="notice error" role="alert">
-          {error}
-        </p>
-      )}
-      {notice && <ResultNotice className="notice success" {...notice} />}
+      {origin === "send" && feedback}
       <div className="send-fields">
         <label>
           Filter template names
@@ -224,6 +240,7 @@ export function TemplatePanel({
               <p className="empty">Choose a template from this view.</p>
             ) : null;
           })()}
+          {origin === "manage" && feedback}
         </div>
       </div>
       {templates.length === 0 && (

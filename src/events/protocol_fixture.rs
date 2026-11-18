@@ -46,7 +46,8 @@ fn samples() -> Vec<EventKind> {
         code: "fixture".into(),
         phone_number_id: PHONE_ID.into(),
         prefilled_message: "hello".into(),
-        deep_link_url: "http://localhost:4590/simulator?qr=fixture".into(),
+        deep_link_url: "https://wa.me/message/fixture".into(),
+        sequence: 1,
     };
     let template = crate::templates::Template {
         id: "2000000000000002".into(),

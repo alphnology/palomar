@@ -310,6 +310,7 @@ impl Params {
             reply_to,
             callback_data,
             to_user_id: false,
+            marketing_lite: false,
         })
     }
 }

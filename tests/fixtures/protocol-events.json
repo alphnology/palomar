@@ -396,9 +396,10 @@
   {
     "data": {
       "code": "fixture",
-      "deep_link_url": "http://localhost:4590/simulator?qr=fixture",
+      "deep_link_url": "https://wa.me/message/fixture",
       "phone_number_id": "1000000000000201",
-      "prefilled_message": "hello"
+      "prefilled_message": "hello",
+      "sequence": 1
     },
     "id": 17,
     "type": "qr_changed"

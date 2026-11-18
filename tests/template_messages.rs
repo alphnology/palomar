@@ -162,6 +162,15 @@ async fn approved_templates_render_header_body_footer_and_emit_normal_delivery_s
         assert_eq!(value["statuses"][0]["status"], expected);
         assert_eq!(value["statuses"][0]["id"], message_id);
         assert!(value.get("template").is_none());
+        let pricing = &value["statuses"][0]["pricing"];
+        if expected == "read" {
+            assert!(pricing.is_null(), "priced once, on sent and delivered");
+        } else {
+            assert_eq!(
+                *pricing,
+                json!({"billable":true,"pricing_model":"PMP","type":"regular","category":"utility"})
+            );
+        }
     }
 }
 
@@ -946,7 +955,7 @@ async fn unknown_recipients_fail_asynchronously_and_auth_is_required() {
     assert_eq!(stored[0]["template"]["name"], "unknown_recipient");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn marketing_messages_accept_only_marketing_templates() {
     const MARKETING: &str = "/v26.0/1000000000000201/marketing_messages";
     let (app, _) = application(&[]);
@@ -1010,4 +1019,23 @@ async fn marketing_messages_accept_only_marketing_templates() {
         StatusCode::BAD_REQUEST
     );
     assert_eq!(messages(&app).await.as_array().unwrap().len(), 1);
+
+    // Marketing Messages API sends are priced as marketing_lite.
+    tick(100).await;
+    let hooks = call(&app, Method::GET, "/_palomar/webhooks", None).await.1["data"].clone();
+    let sent = hooks
+        .as_array()
+        .unwrap()
+        .iter()
+        .find_map(|capture| {
+            let body: Value = serde_json::from_str(capture["body"].as_str()?).ok()?;
+            let status = body["entry"][0]["changes"][0]["value"]["statuses"][0].clone();
+            (status["id"] == accepted["messages"][0]["id"] && status["status"] == "sent")
+                .then_some(status)
+        })
+        .expect("a sent status for the marketing message");
+    assert_eq!(
+        sent["pricing"],
+        json!({"billable":true,"pricing_model":"PMP","type":"regular","category":"marketing_lite"})
+    );
 }

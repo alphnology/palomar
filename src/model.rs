@@ -215,6 +215,9 @@ pub(crate) struct Message {
     /// Status webhooks differ when a message was sent to a BSUID; absent in older checkpoints.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub to_user_id: bool,
+    /// Sent through the Marketing Messages API, which Meta prices as `marketing_lite`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub marketing_lite: bool,
     #[serde(skip)]
     pub delivery_due: Option<tokio::time::Instant>,
     #[serde(skip)]

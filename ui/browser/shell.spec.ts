@@ -2989,3 +2989,60 @@ test("Flow public key setup uses the account credential and refreshes saved stat
   ).toBeVisible();
   expect(stored).toBe(true);
 });
+
+test("template and Flow results appear beside the control that sent them", async ({
+  page,
+}) => {
+  await useSnapshot(page, snapshot);
+  await page.route("**/v26.0/1000000000000101/message_templates", (route) =>
+    route.fulfill({
+      status: 400,
+      json: {
+        error: {
+          message: "(#131009) Parameter value is not valid",
+          type: "OAuthException",
+          code: 131009,
+          error_data: {
+            messaging_product: "whatsapp",
+            details: "A variable body requires an example.",
+          },
+          fbtrace_id: "trace",
+        },
+      },
+    }),
+  );
+  await page.goto("/portal/wabas/1000000000000101/templates");
+  const create = page.locator("details.disclosure", {
+    has: page.getByText("Create a template", { exact: true }),
+  });
+  await create
+    .getByRole("textbox", { name: "Template name", exact: true })
+    .fill("needs_example");
+  await create
+    .getByRole("textbox", { name: "Body", exact: true })
+    .fill("Hello there");
+  await create
+    .getByRole("button", { name: "Create template", exact: true })
+    .click();
+  const alert = create.getByRole("alert");
+  await expect(alert).toContainText("A variable body requires an example.");
+  await expect(alert).toBeInViewport();
+
+  await page.route("**/v26.0/1000000000000101/flows", (route) =>
+    route.fulfill({ status: 200, json: { id: "3000000000000077" } }),
+  );
+  await page.goto("/portal/wabas/1000000000000101/flows");
+  await page.getByLabel("Flow name", { exact: true }).fill("Quick survey");
+  await page.getByRole("button", { name: "Create Flow", exact: true }).click();
+  const created = page.getByText(
+    "Flow created and selected. Publish it to send it.",
+    {
+      exact: true,
+    },
+  );
+  await expect(created).toBeInViewport();
+  // The new Flow is selected; it shows once the live snapshot includes it.
+  await expect(
+    page.getByText(/Waiting for this Flow in the live account view/),
+  ).toBeVisible();
+});

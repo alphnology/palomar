@@ -58,10 +58,19 @@ pub(super) fn marketing(
             return Err(EngineError::MarketingOnly);
         }
     }
-    post(state, phone, params)
+    send(state, phone, params, true)
 }
 
 pub(super) fn post(state: &AppState, phone: &str, params: &Params) -> Result<Value, EngineError> {
+    send(state, phone, params, false)
+}
+
+fn send(
+    state: &AppState,
+    phone: &str,
+    params: &Params,
+    marketing_lite: bool,
+) -> Result<Value, EngineError> {
     if params.required("messaging_product")? != "whatsapp" {
         return Err(EngineError::Invalid("messaging_product must be whatsapp."));
     }
@@ -103,6 +112,7 @@ pub(super) fn post(state: &AppState, phone: &str, params: &Params) -> Result<Val
     };
     let mut outbound = params.outbound()?;
     outbound.context.to_user_id = to_user_id;
+    outbound.context.marketing_lite = marketing_lite;
     let message = state.outbound(phone, &recipient, outbound)?;
     // The response echoes the identifier used: wa_id for phone sends, user_id for BSUID sends.
     let contact = if message.to_user_id {
