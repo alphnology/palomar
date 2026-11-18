@@ -168,7 +168,8 @@ export function Simulator({
                 <ChatPhone
                   key={`${session.wa_id}:${qr?.code ?? "default"}`}
                   session={session}
-                  announce={activeSelected === session.wa_id}
+                  // Every visible phone announces arrivals, including side by side.
+                  announce
                   historyVersion={`${model.snapshotVersion}`}
                   prefill={qr?.prefilled_message}
                   mediaToken={mediaToken}

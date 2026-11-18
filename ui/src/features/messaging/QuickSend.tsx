@@ -36,7 +36,8 @@ export function QuickSend({
         { messaging_product: "whatsapp", to, type: "text", text: { body } },
         token,
       );
-      setBody("");
+      // Keep anything typed while the request was in flight.
+      setBody((current) => (current === body ? "" : current));
       setNotice({
         text: "Message accepted. Watch the simulator and webhook journal for delivery.",
         id: resultId(result),

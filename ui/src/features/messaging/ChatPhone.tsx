@@ -112,6 +112,9 @@ export function ChatPhone({
     (message) => message.rich?.type !== "reaction",
   );
   const [announcement, setAnnouncement] = useState("");
+  // Alternates a trailing space so identical consecutive texts still change
+  // the live region and are announced again.
+  const announcementParity = useRef(false);
   const previous = useRef<{ key: string; ids: Set<string> } | null>(null);
   useEffect(() => {
     const key = `${session.wa_id}:${phone?.id}:${historyVersion}:${announce && connected && !showChats}`;
@@ -122,10 +125,12 @@ export function ChatPhone({
         (message) =>
           !prior.ids.has(message.id) && message.direction === "outbound",
       );
-      if (received.length)
+      if (received.length) {
+        announcementParity.current = !announcementParity.current;
         setAnnouncement(
-          `${received.length} new ${received.length === 1 ? "message" : "messages"} from ${phone?.verified_name ?? "the business"} for ${session.name}. ${messagePreview(received.at(-1)!).slice(0, 120)}`,
+          `${received.length} new ${received.length === 1 ? "message" : "messages"} from ${phone?.verified_name ?? "the business"} for ${session.name}. ${messagePreview(received.at(-1)!).slice(0, 120)}${announcementParity.current ? "\u00a0" : ""}`,
         );
+      }
     } else setAnnouncement("");
     previous.current = { key, ids };
   }, [
@@ -145,9 +150,35 @@ export function ChatPhone({
     setError(null);
     onPreview(null);
   }
+  // Follow new messages only while the reader is at the bottom, so scrolling
+  // up to read history is not interrupted; the user's own sends always follow.
+  const pinned = useRef(true);
   useEffect(() => {
-    if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
-  }, [last?.id, last?.status, showChats, phone?.id, typing]);
+    pinned.current = true;
+  }, [showChats, phone?.id]);
+  useEffect(() => {
+    const body = scroll.current;
+    if (body && (pinned.current || last?.direction === "inbound"))
+      body.scrollTop = body.scrollHeight;
+  }, [last?.id, last?.status, last?.direction, showChats, phone?.id, typing]);
+  // Switching between the chat list and a chat unmounts the focused control,
+  // so move focus into the view that replaced it.
+  const frame = useRef<HTMLElement>(null);
+  const viewChanged = useRef(false);
+  useEffect(() => {
+    if (!viewChanged.current) return;
+    viewChanged.current = false;
+    const root = frame.current;
+    if (!root) return;
+    const target = showChats
+      ? (root.querySelector<HTMLButtonElement>(
+          ".whatsapp-chat-row[aria-current='true']",
+        ) ?? root.querySelector<HTMLButtonElement>(".whatsapp-chat-row"))
+      : composer.current && !composer.current.disabled
+        ? composer.current
+        : root.querySelector<HTMLButtonElement>(".chat-back");
+    target?.focus();
+  }, [showChats]);
   useEffect(() => {
     const input = composer.current;
     if (input) {
@@ -155,24 +186,36 @@ export function ChatPhone({
       input.style.height = `${Math.min(input.scrollHeight, 120)}px`;
     }
   }, [body, showChats]);
-  const enabled = connected && !pending && !!phone;
+  // Controls stay enabled while a request is pending: disabling the focused
+  // element would drop keyboard focus to the page body on every send.
+  const ready = connected && !!phone;
+  const enabled = ready && !pending;
   const canRead =
-    enabled &&
+    ready &&
     session.online &&
     messages.some(
       (message) =>
         message.direction === "outbound" && message.status === "delivered",
     );
+  // A late failure from a previous business number must not appear on the
+  // chat the user has since switched to.
+  const currentPhone = useRef(phone?.id);
+  currentPhone.current = phone?.id;
+  const inFlight = useRef(false);
   async function action(path: string, method: string, payload: unknown) {
+    if (inFlight.current) return false;
+    inFlight.current = true;
+    const owner = phone?.id;
     setPending(true);
     setError(null);
     try {
       await sendJson(path, method, payload);
       return true;
     } catch (error) {
-      setError(failure(error));
+      if (currentPhone.current === owner) setError(failure(error));
       return false;
     } finally {
+      inFlight.current = false;
       setPending(false);
     }
   }
@@ -188,10 +231,13 @@ export function ChatPhone({
       })
     ) {
       clearSubmittedDraft();
+      // Clicking Send disables it once the box is empty; keep typing flow.
+      composer.current?.focus();
     }
   }
   return (
     <article
+      ref={frame}
       className="simulator-phone-frame"
       aria-label={`${session.name}'s simulated phone`}
     >
@@ -221,7 +267,8 @@ export function ChatPhone({
         aria-label={`Simulation controls for ${session.name}`}
       >
         <Button
-          disabled={!enabled}
+          disabled={!ready}
+          aria-busy={pending || undefined}
           aria-label={`${session.online ? "Go offline" : "Go online"} as ${session.name}`}
           onClick={() =>
             void action(`/_palomar/sessions/${session.wa_id}`, "PATCH", {
@@ -237,6 +284,9 @@ export function ChatPhone({
           onClick={() =>
             void action(`/_palomar/sessions/${session.wa_id}/read`, "POST", {
               phone_number_id: phone?.id,
+            }).then((ok) => {
+              // The button disables itself once nothing is left to read.
+              if (ok) composer.current?.focus();
             })
           }
         >
@@ -273,7 +323,10 @@ export function ChatPhone({
               session={session}
               selected={phone?.id}
               disabled={pending || !connected}
-              choose={choosePhone}
+              choose={(id) => {
+                viewChanged.current = true;
+                choosePhone(id);
+              }}
             />
           </>
         ) : (
@@ -282,6 +335,7 @@ export function ChatPhone({
               phone={phone}
               user={session.name}
               openChats={() => {
+                viewChanged.current = true;
                 setShowChats(true);
                 onPreview(null);
               }}
@@ -291,6 +345,11 @@ export function ChatPhone({
               role="log"
               aria-live="off"
               ref={scroll}
+              onScroll={(event) => {
+                const body = event.currentTarget;
+                pinned.current =
+                  body.scrollHeight - body.scrollTop - body.clientHeight < 48;
+              }}
               aria-label={`${session.name}'s conversation`}
             >
               {messages.length === 0 && (
@@ -364,14 +423,21 @@ export function ChatPhone({
                     <StructuredDetails message={message} />
                     <FlowMessage
                       message={message}
-                      disabled={!enabled || !session.online}
-                      reply={(payload) =>
-                        action(
-                          `/_palomar/sessions/${session.wa_id}/messages`,
-                          "POST",
-                          { ...payload, phone_number_id: phone?.id },
-                        )
-                      }
+                      disabled={!ready || !session.online}
+                      // Throw instead of setting the phone error: the Flow
+                      // dialog is modal, so it must show the failure itself.
+                      reply={async (payload) => {
+                        try {
+                          await sendJson(
+                            `/_palomar/sessions/${session.wa_id}/messages`,
+                            "POST",
+                            { ...payload, phone_number_id: phone?.id },
+                          );
+                          return true;
+                        } catch (error) {
+                          throw new Error(failure(error));
+                        }
+                      }}
                     />
                     <InteractiveMessage
                       message={message}
@@ -407,7 +473,7 @@ export function ChatPhone({
                     <MessageActions
                       message={message}
                       reactions={reactions.get(message.id) ?? new Map()}
-                      disabled={!enabled || !session.online}
+                      disabled={!ready || !session.online}
                       onReply={() => {
                         if (phone)
                           setReplySelection({
@@ -508,7 +574,8 @@ export function ChatPhone({
                   }}
                   maxLength={4096}
                   rows={1}
-                  disabled={!enabled || !session.online}
+                  aria-busy={pending || undefined}
+                  disabled={!ready || !session.online}
                 />
                 <button
                   type="button"
@@ -540,7 +607,7 @@ export function ChatPhone({
               </div>
               <button
                 disabled={
-                  !enabled || !session.online || !body.trim() || staleReply
+                  !ready || !session.online || !body.trim() || staleReply
                 }
                 aria-label={`Send as ${session.name}`}
               >

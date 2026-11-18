@@ -41,15 +41,30 @@ export function ResetInstance({ connected }: { connected: boolean }) {
         <Dialog
           title="Reset all WABAs?"
           close={() => {
-            if (!busy) setConfirm(false);
+            if (!busy) {
+              setConfirm(false);
+              setIssue(null);
+            }
           }}
         >
           <p>
             This removes the current data for every account, not just the
             selected WABA. Pending work is cancelled.
           </p>
+          {/* A modal makes the page inert, so a failure must show in here. */}
+          {issue && (
+            <p role="alert" className="notice error">
+              {issue}
+            </p>
+          )}
           <div className="dialog-actions">
-            <Button disabled={busy} onClick={() => setConfirm(false)}>
+            <Button
+              disabled={busy}
+              onClick={() => {
+                setConfirm(false);
+                setIssue(null);
+              }}
+            >
               Keep current data
             </Button>
             <Button
@@ -62,7 +77,7 @@ export function ResetInstance({ connected }: { connected: boolean }) {
           </div>
         </Dialog>
       )}
-      {issue && (
+      {issue && !confirm && (
         <p role="alert" className="notice error">
           {issue}
         </p>

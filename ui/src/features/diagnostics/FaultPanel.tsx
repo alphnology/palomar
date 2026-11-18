@@ -1,4 +1,4 @@
-import { Button } from "../../components/ui/Primitives";
+import { Button, ConfirmButton } from "../../components/ui/Primitives";
 import { useState } from "react";
 import type { Snapshot } from "../../protocol";
 import { controlRequest } from "../../lib/api/client";
@@ -137,12 +137,21 @@ export function FaultPanel({
       </form>
       <div className="table-heading">
         <h3>{owner ? "Rules for this WABA" : "Instance-wide rules"}</h3>
-        <Button
+        <ConfirmButton
+          variant="secondary"
           disabled={disabled || !state?.data.faults.length}
-          onClick={() => void action(`/_palomar/faults${query}`, "DELETE")}
+          title="Clear fault rules?"
+          description={
+            owner
+              ? "Remove every fault rule for this WABA."
+              : "Remove every instance-wide fault rule."
+          }
+          confirmLabel="Clear rules"
+          cancelLabel="Keep rules"
+          onConfirm={() => action(`/_palomar/faults${query}`, "DELETE")}
         >
           Clear fault rules
-        </Button>
+        </ConfirmButton>
       </div>
       {!state?.data.faults.length && (
         <p className="empty">No fault rules configured for this scope.</p>

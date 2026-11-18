@@ -1,4 +1,4 @@
-import { Button } from "../../components/ui/Primitives";
+import { Button, ConfirmButton } from "../../components/ui/Primitives";
 import type { Template, TemplateStatus } from "../../lib/protocol";
 import { TemplateEditor } from "./TemplateEditor";
 import { exampleValues, templatePreview } from "./preview";
@@ -125,15 +125,19 @@ export function TemplateCard({
         >
           Disable
         </Button>
-        <Button
+        <ConfirmButton
           disabled={disabled}
           aria-label={`Delete ${template.name} ${template.language}`}
-          onClick={() =>
-            void run(`/v26.0/${waba}/message_templates?${deletion}`, "DELETE")
+          title="Delete template language?"
+          description={`Delete the ${template.language} version of ${template.name}? Sends that use it will fail.`}
+          confirmLabel="Delete language"
+          cancelLabel="Keep template"
+          onConfirm={() =>
+            run(`/v26.0/${waba}/message_templates?${deletion}`, "DELETE")
           }
         >
           Delete this language
-        </Button>
+        </ConfirmButton>
       </div>
     </article>
   );

@@ -5,6 +5,7 @@ import { useState } from "react";
 import type { Message, Snapshot } from "../../protocol";
 import { controlRequest } from "../../lib/api/client";
 
+const REACTION_TARGET_LIMIT = 50;
 export const reactionChoices = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 export function messagePreview(message: Message): string {
   return message.body || message.media?.filename || "Message";
@@ -114,21 +115,39 @@ export function MessageActions({
         >
           Reply
         </button>
-        <label>
-          React
-          <select
-            disabled={disabled}
-            value={own}
-            aria-label={`Reaction for ${messagePreview(message).slice(0, 60)}`}
-            onChange={(event) => onReaction(event.target.value)}
-          >
-            <option value="">{own ? "Remove reaction" : "No reaction"}</option>
-            {own && !reactionChoices.includes(own) && <option>{own}</option>}
-            {reactionChoices.map((emoji) => (
-              <option key={emoji}>{emoji}</option>
-            ))}
-          </select>
-        </label>
+        {/* Buttons, not a select: a select's change event fires on each arrow
+            key in some browsers, which would send one reaction per keypress. */}
+        <div
+          className="reaction-choices"
+          role="group"
+          aria-label={`Reaction for ${messagePreview(message).slice(0, 60)}`}
+        >
+          {reactionChoices.map((emoji) => (
+            <button
+              type="button"
+              key={emoji}
+              disabled={disabled}
+              aria-pressed={own === emoji}
+              aria-label={
+                own === emoji ? `Remove reaction ${emoji}` : `React ${emoji}`
+              }
+              onClick={() => onReaction(own === emoji ? "" : emoji)}
+            >
+              {emoji}
+            </button>
+          ))}
+          {own && !reactionChoices.includes(own) && (
+            <button
+              type="button"
+              disabled={disabled}
+              aria-pressed="true"
+              aria-label={`Remove reaction ${own}`}
+              onClick={() => onReaction("")}
+            >
+              {own}
+            </button>
+          )}
+        </div>
       </details>
     </>
   );
@@ -149,12 +168,18 @@ export function ReactionPanel({
   const [notice, setNotice] = useState<{ text: string; id?: string } | null>(
     null,
   );
-  const eligible =
-    state?.data.messages.filter(
+  // Match the server's rule (delivered, within 30 days) and list only the
+  // newest targets so up to 1024 retained messages do not render as cards.
+  const cutoff = Date.now() / 1000 - 30 * 24 * 60 * 60;
+  const eligible = (state?.data.messages ?? [])
+    .filter(
       (message) =>
         ["delivered", "read"].includes(message.status) &&
-        message.rich?.type !== "reaction",
-    ) ?? [];
+        message.rich?.type !== "reaction" &&
+        Number(message.timestamp) >= cutoff,
+    )
+    .slice(-REACTION_TARGET_LIMIT)
+    .reverse();
   const target = eligible.find((message) => message.id === selected);
   return (
     <section className="panel quick-send">

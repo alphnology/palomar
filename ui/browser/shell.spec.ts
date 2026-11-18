@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
 import { resolve, sep } from "node:path";
 import {
   sample as flowSample,
@@ -168,6 +169,28 @@ test("portal shows resources and completed requests", async ({ page }) => {
     path: "../local/portal-preview.png",
     fullPage: true,
   });
+});
+
+test("overview curl example expands the configured token in strict mode", async ({
+  page,
+}) => {
+  await useSnapshot(page, {
+    ...snapshot,
+    settings: { ...snapshot.settings, auth_mode: "strict" },
+  });
+  await page.goto("/portal");
+  await expect(page.locator(".connect-note code")).toHaveText(
+    "export TOKEN=<token>",
+  );
+  const snippet = await page.locator(".resource--snippet code").textContent();
+  expect(snippet).not.toBeNull();
+  // Capture shell arguments without making a network request.
+  const args = execFileSync(
+    "/bin/sh",
+    ["-c", `curl() { printf '%s\\n' "$@"; }\n${snippet}`],
+    { encoding: "utf8", env: { TOKEN: "review-example-token" } },
+  ).split("\n");
+  expect(args).toContain("Authorization: Bearer review-example-token");
 });
 
 test("simulator shows both seeded phones and filters by user", async ({
@@ -1165,8 +1188,12 @@ test("removes a user reaction without adding a standalone chat bubble", async ({
   await expect(phone.locator(".message-bubble")).toHaveCount(1);
   await phone.locator('summary[aria-label^="Message actions:"]').click();
   await phone
-    .getByLabel(`Reaction for ${message.body.slice(0, 60)}`, { exact: true })
-    .selectOption("");
+    .getByRole("group", {
+      name: `Reaction for ${message.body.slice(0, 60)}`,
+      exact: true,
+    })
+    .getByRole("button", { name: "Remove reaction 👍", exact: true })
+    .click();
 });
 
 test("switches WABAs without leaking template lists and retains account drafts", async ({
@@ -1285,7 +1312,7 @@ test("creates a WABA from a live event and renders an empty scoped account", asy
   ).toBeVisible();
   await expect(
     page.getByText(
-      "No messages yet. Send a test message or reply in the simulator.",
+      "No messages yet. Send a message or reply in the simulator.",
       { exact: true },
     ),
   ).toBeVisible();
@@ -1542,6 +1569,27 @@ test("issues a scoped credential once and revokes it from instance settings", as
   await page
     .getByRole("button", { name: `Revoke ${data.name}`, exact: true })
     .click();
+  await page
+    .getByRole("button", { name: "Keep credential", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: `Revoke ${data.name}`, exact: true }),
+  ).toBeFocused();
+  expect(active).toBe(true);
+  await page
+    .getByRole("button", { name: `Revoke ${data.name}`, exact: true })
+    .click();
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("button", { name: `Revoke ${data.name}`, exact: true }),
+  ).toBeFocused();
+  expect(active).toBe(true);
+  await page
+    .getByRole("button", { name: `Revoke ${data.name}`, exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Revoke credential", exact: true })
+    .click();
   await expect(
     page.getByText("Credential revoked.", { exact: true }),
   ).toBeVisible();
@@ -1780,7 +1828,7 @@ test("user deletion names the target and cancellation makes no request", async (
   expect(deletes).toBe(0);
 });
 
-test("focused chat announces new business messages without announcing snapshot history", async ({
+test("visible chats announce new business messages without announcing snapshot history", async ({
   page,
 }) => {
   await useSnapshot(page, snapshot);
@@ -1835,8 +1883,22 @@ test("focused chat announces new business messages without announcing snapshot h
     historical,
   );
   await expect(live).toContainText("New business reply");
+  // Side-by-side phones keep announcing their own user's arrivals.
   await page.getByRole("button", { name: /All users/ }).click();
-  await expect(live).toHaveText("");
+  await page.evaluate(
+    (message) =>
+      window.dispatchEvent(
+        new CustomEvent("palomar:fixture-event", {
+          detail: JSON.stringify({
+            id: 4,
+            type: "message_changed",
+            data: { ...message, id: "wamid.side", body: "Side by side reply" },
+          }),
+        }),
+      ),
+    historical,
+  );
+  await expect(live).toContainText("Side by side reply");
 });
 
 test("settings have associated compact checkboxes and usable narrow form controls", async ({

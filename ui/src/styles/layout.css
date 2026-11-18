@@ -148,7 +148,7 @@ footer {
   justify-content: space-between;
   gap: 20px;
   font-size: 10px;
-  color: #88909e;
+  color: #5f6672;
   background: #fff;
 }
 
@@ -166,4 +166,42 @@ footer {
 
 .delivery-details .send-footer {
   margin-bottom: 16px;
+}
+
+.resource--snippet {
+  align-items: flex-start;
+}
+
+.resource--snippet > div {
+  flex: 1 1 260px;
+}
+
+.resource--snippet pre {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-muted, #f6f6f4);
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.connect-note {
+  margin-top: 18px;
+}
+
+.card-link {
+  display: inline-block;
+  margin-top: 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #027eb5;
+  text-decoration: none;
+}
+
+.card-link:hover,
+.card-link:focus-visible {
+  text-decoration: underline;
 }

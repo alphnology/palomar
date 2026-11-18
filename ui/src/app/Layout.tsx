@@ -164,6 +164,10 @@ export function Layout({
               <p role="status" className="notice">
                 Connection lost. Displayed data may be out of date; reconnecting
                 automatically.
+                {/* Backoff can reach 30 s; after restarting the server, skip the wait. */}
+                <button className="secondary" onClick={retry}>
+                  Retry now
+                </button>
               </p>
             )}
             {issue && (

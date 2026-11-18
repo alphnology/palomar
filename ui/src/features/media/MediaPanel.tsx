@@ -1,6 +1,7 @@
 import { PhonePicker, resolvePhone } from "../phones/PhonePicker";
 import {
   Button,
+  ConfirmButton,
   Field,
   FileDropzone,
   FormActions,
@@ -215,11 +216,15 @@ export function MediaPanel({
                   >
                     Download
                   </Button>{" "}
-                  <Button
+                  <ConfirmButton
                     disabled={disabled}
                     aria-label={`Delete ${media.filename}`}
-                    onClick={() =>
-                      void action(async () => {
+                    title="Delete media?"
+                    description={`Delete ${media.filename} (${media.id})? Messages that reference it will show the attachment as unavailable.`}
+                    confirmLabel="Delete media"
+                    cancelLabel="Keep media"
+                    onConfirm={() =>
+                      action(async () => {
                         await request(`/v26.0/${media.id}`, {
                           method: "DELETE",
                         });
@@ -228,7 +233,7 @@ export function MediaPanel({
                     }
                   >
                     Delete
-                  </Button>
+                  </ConfirmButton>
                 </td>
               </tr>
             ))}

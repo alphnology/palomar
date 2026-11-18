@@ -197,7 +197,7 @@ export function FlowPanel({
             if it was deleted.
           </p>
         )}
-        {error && (
+        {error && !confirm && (
           <p className="notice error" role="alert">
             {error}
           </p>
@@ -330,26 +330,45 @@ export function FlowPanel({
                 : "Deprecated Flows cannot be sent again."}{" "}
             Accepted messages keep their frozen definitions.
           </p>
-          <Button
-            disabled={disabled}
-            onClick={() => {
-              void run(
-                () =>
-                  api(
-                    `/v26.0/${flow.id}${confirm === "delete" ? "" : `/${confirm}`}`,
-                    confirm === "delete" ? "DELETE" : "POST",
-                  ),
-                `Flow ${confirm === "delete" ? "deleted" : confirm === "publish" ? "published" : "deprecated"}.`,
-              ).then((ok) => {
-                if (ok && !scope.controller.signal.aborted) {
-                  setConfirm(null);
-                  if (confirm === "delete") setSelected("new");
-                }
-              });
-            }}
-          >
-            Confirm {confirm}
-          </Button>
+          {/* A modal makes the page inert, so a failure must show in here. */}
+          {error && (
+            <p className="notice error" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="dialog-actions">
+            <Button
+              autoFocus
+              disabled={pending}
+              onClick={() => {
+                setConfirm(null);
+                setError(null);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant={confirm === "publish" ? "primary" : "danger"}
+              disabled={disabled}
+              onClick={() => {
+                void run(
+                  () =>
+                    api(
+                      `/v26.0/${flow.id}${confirm === "delete" ? "" : `/${confirm}`}`,
+                      confirm === "delete" ? "DELETE" : "POST",
+                    ),
+                  `Flow ${confirm === "delete" ? "deleted" : confirm === "publish" ? "published" : "deprecated"}.`,
+                ).then((ok) => {
+                  if (ok && !scope.controller.signal.aborted) {
+                    setConfirm(null);
+                    if (confirm === "delete") setSelected("new");
+                  }
+                });
+              }}
+            >
+              Confirm {confirm}
+            </Button>
+          </div>
         </Dialog>
       )}
     </>

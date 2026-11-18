@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Snapshot } from "../../lib/protocol";
 import type { Webhook } from "../../lib/protocol/types";
 import { CopyButton } from "../../components/ui/Primitives";
@@ -10,7 +10,21 @@ const object = (value: unknown): Json =>
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 
 /** The field and a one-line description of a capture, read from its signed body. */
+// Captures are immutable records, so each one is parsed once rather than on
+// every render triggered by unrelated live events.
+const summaries = new WeakMap<Webhook, { field: string; summary: string }>();
 export function captureSummary(webhook: Webhook): {
+  field: string;
+  summary: string;
+} {
+  let cached = summaries.get(webhook);
+  if (!cached) {
+    cached = summarize(webhook);
+    summaries.set(webhook, cached);
+  }
+  return cached;
+}
+function summarize(webhook: Webhook): {
   field: string;
   summary: string;
 } {
@@ -83,6 +97,12 @@ export function WebhookJournal({
   const current = selected
     ? webhooks.find((hook) => hook.id === selected)
     : visible[0];
+  // Pin the capture being read so a new delivery does not replace it; the
+  // newest capture is still shown first in the list.
+  const newest = visible[0]?.id;
+  useEffect(() => {
+    if (selected === null && newest) setSelected(newest);
+  }, [selected, newest]);
   return (
     <section className="panel webhook-panel">
       <div className="panel-heading">

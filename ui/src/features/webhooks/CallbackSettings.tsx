@@ -1,5 +1,5 @@
 import { PhonePicker, resolvePhone } from "../phones/PhonePicker";
-import { Button } from "../../components/ui/Primitives";
+import { Button, ConfirmButton } from "../../components/ui/Primitives";
 import { request as fetch } from "../../lib/api/client";
 import { useState } from "react";
 import type { FormEvent } from "react";
@@ -200,14 +200,16 @@ export function CallbackSettings({
             </Button>
           )}
           {configured && (
-            <Button
-              type="button"
-              variant="danger"
+            <ConfirmButton
               disabled={!connected || pending}
-              onClick={() => void apply("")}
+              title={`Clear ${scopeName} callback?`}
+              description={`Webhooks for this scope will fall back to the next configured callback, or stop being delivered.`}
+              confirmLabel="Clear callback"
+              cancelLabel="Keep callback"
+              onConfirm={() => apply("")}
             >
               Clear {scopeName} callback
-            </Button>
+            </ConfirmButton>
           )}
         </div>
       </form>

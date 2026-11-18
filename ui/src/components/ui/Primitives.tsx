@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import type { ButtonHTMLAttributes, DragEvent, ReactNode } from "react";
+import type { ComponentProps, DragEvent, ReactNode } from "react";
 export function Card({
   title,
   children,
@@ -91,7 +91,7 @@ export function Button({
   variant = "secondary",
   className = "",
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & {
+}: ComponentProps<"button"> & {
   variant?: "primary" | "secondary" | "danger";
 }) {
   return (
@@ -106,10 +106,12 @@ export function CopyButton({
   value,
   label = "Copy",
   className = "",
+  "aria-label": ariaLabel,
 }: {
   value: string;
   label?: string;
   className?: string;
+  "aria-label"?: string;
 }) {
   // The outcome belongs to the value it copied, so a reused button resets when the value changes.
   const [outcome, setOutcome] = useState<{
@@ -134,7 +136,12 @@ export function CopyButton({
   }
   return (
     <>
-      <Button type="button" className={className} onClick={copy}>
+      <Button
+        type="button"
+        className={className}
+        aria-label={result ? undefined : ariaLabel}
+        onClick={copy}
+      >
         {result ? "Copied" : label}
       </Button>
       <span className="sr-only" role="status">
@@ -218,6 +225,79 @@ export function DeleteButton({
               }}
             >
               Confirm deletion
+            </Button>
+          </div>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+/**
+ * A destructive control that asks first. The dialog closes before the action
+ * runs, so the caller's panel-level error or notice is visible rather than
+ * hidden behind the modal.
+ */
+export function ConfirmButton({
+  children,
+  title,
+  description,
+  confirmLabel,
+  cancelLabel = "Cancel",
+  disabled,
+  onConfirm,
+  variant = "danger",
+  "aria-label": ariaLabel,
+}: {
+  children: ReactNode;
+  title: string;
+  description: ReactNode;
+  confirmLabel: string;
+  cancelLabel?: string;
+  disabled?: boolean;
+  onConfirm: () => unknown;
+  variant?: "secondary" | "danger";
+  "aria-label"?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const button = opener.current;
+    // Restore focus after React removes the modal and the opener is no longer inert.
+    return () => button?.focus();
+  }, [open]);
+  const dismiss = () => setOpen(false);
+  return (
+    <>
+      <Button
+        ref={opener}
+        type="button"
+        variant={variant}
+        disabled={disabled}
+        aria-label={ariaLabel}
+        aria-haspopup="dialog"
+        onClick={() => setOpen(true)}
+      >
+        {children}
+      </Button>
+      {open && (
+        <Dialog title={title} close={dismiss}>
+          <p>{description}</p>
+          <div className="dialog-actions">
+            <Button type="button" autoFocus onClick={dismiss}>
+              {cancelLabel}
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              disabled={disabled}
+              onClick={() => {
+                dismiss();
+                void onConfirm();
+              }}
+            >
+              {confirmLabel}
             </Button>
           </div>
         </Dialog>

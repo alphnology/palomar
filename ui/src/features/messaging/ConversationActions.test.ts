@@ -118,7 +118,7 @@ it("renders separate badges and disables actions while offline", () => {
   );
   expect(html).toContain("User reaction 👍🏽");
   expect(html).toContain("Business reaction ❤️");
-  expect(html).toContain("Remove reaction");
+  expect(html).toContain("Remove reaction 👍🏽");
   expect(html).toContain("disabled");
 });
 it("validates reaction events and preserves target IDs and Unicode strings", () => {

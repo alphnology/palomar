@@ -163,6 +163,12 @@ export function SessionManager({
             Delete {state?.data.sessions[confirm]?.name ?? confirm}?
             Conversation history is retained.
           </p>
+          {/* A modal makes the page inert, so a failure must show in here. */}
+          {issue && (
+            <p role="alert" className="notice error">
+              {issue}
+            </p>
+          )}
           <div className="dialog-actions">
             <Button disabled={busy} onClick={() => setConfirm(null)}>
               Keep user
@@ -185,7 +191,7 @@ export function SessionManager({
           </div>
         </Dialog>
       )}
-      {issue && (
+      {issue && !confirm && (
         <p role="alert" className="notice error">
           {issue}
         </p>

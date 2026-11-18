@@ -364,3 +364,21 @@
   margin-left: 5px;
   color: #526153;
 }
+
+.reaction-choices {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.message-actions .reaction-choices button {
+  margin: 0;
+  padding: 3px 6px;
+  line-height: 1.2;
+}
+
+.message-actions .reaction-choices button[aria-pressed="true"] {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}

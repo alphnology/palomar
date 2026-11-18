@@ -1,27 +1,15 @@
-import { useState } from "react";
 import type { LiveModel } from "../../state/model";
-import { Card, PageTitle, Button } from "../../components/ui/Primitives";
+import { Card, PageTitle, CopyButton } from "../../components/ui/Primitives";
 import { Link, portalHref } from "../../app/router";
+// CopyButton handles plain-http origins, where the clipboard API is missing.
 function Resource({ label, value }: { label: string; value: string }) {
-  const [notice, setNotice] = useState("");
   return (
     <div className="resource">
       <div>
         <span className="label">{label}</span>
         <code>{value}</code>
       </div>
-      <Button
-        onClick={() =>
-          void navigator.clipboard.writeText(value).then(
-            () => setNotice("Copied"),
-            () => setNotice("Select the value to copy manually."),
-          )
-        }
-        aria-label={`Copy ${label}`}
-      >
-        Copy
-      </Button>
-      {notice && <small role="status">{notice}</small>}
+      <CopyButton value={value} aria-label={`Copy ${label}`} />
     </div>
   );
 }
@@ -50,6 +38,21 @@ export function OverviewPage({ model }: { model: LiveModel }) {
       : window.location.origin.includes(":5173")
         ? "http://127.0.0.1:4590"
         : window.location.origin;
+  const firstPhone = Object.values(state.data.phone_numbers).find(
+    (phone) => phone.waba_id === waba.id,
+  );
+  const recipient =
+    Object.values(state.data.sessions)[0]?.wa_id ?? "15551230001";
+  const token =
+    state.settings.auth_mode === "lenient" ? "EMULATOR_TOKEN" : "$TOKEN";
+  const curl = firstPhone
+    ? [
+        `curl -X POST '${origin}/v26.0/${firstPhone.id}/messages' \\`,
+        `  -H "Authorization: Bearer ${token}" \\`,
+        `  -H 'Content-Type: application/json' \\`,
+        `  -d '{"messaging_product":"whatsapp","to":"${recipient}","type":"text","text":{"body":"Hello from Palomar"}}'`,
+      ].join("\n")
+    : "";
   return (
     <>
       <PageTitle
@@ -57,7 +60,7 @@ export function OverviewPage({ model }: { model: LiveModel }) {
         description="WhatsApp Business Account · local development workspace"
       >
         <Link className="primary" href={portalHref(waba.id, "messages")}>
-          Send test message
+          Send a message
         </Link>
       </PageTitle>
       <div className="metrics">
@@ -84,9 +87,29 @@ export function OverviewPage({ model }: { model: LiveModel }) {
               value={phone.id}
             />
           ))}
-          <p className="muted">
-            Graph authentication: {state.settings.auth_mode}. Credentials are
-            entered in send forms and are not returned by the state API.
+          {firstPhone && (
+            <div className="resource resource--snippet">
+              <div>
+                <span className="label">Try it: send a text message</span>
+                <pre>
+                  <code>{curl}</code>
+                </pre>
+              </div>
+              <CopyButton value={curl} aria-label="Copy curl example" />
+            </div>
+          )}
+          <p className="muted connect-note">
+            Graph authentication: {state.settings.auth_mode}.{" "}
+            {state.settings.auth_mode === "lenient" ? (
+              "Any nonempty token is accepted."
+            ) : (
+              <>
+                Use the configured admin token or an issued scoped credential.
+                Run <code>export TOKEN=&lt;token&gt;</code> before the example.
+              </>
+            )}{" "}
+            Credentials are entered in send forms and are not returned by the
+            state API.
           </p>
         </Card>
         <Card
@@ -95,7 +118,7 @@ export function OverviewPage({ model }: { model: LiveModel }) {
         >
           {state.data.messages.length === 0 ? (
             <p className="empty">
-              No messages yet. Send a test message or reply in the simulator.
+              No messages yet. Send a message or reply in the simulator.
             </p>
           ) : (
             <ul className="activity-list">
@@ -146,7 +169,9 @@ export function OverviewPage({ model }: { model: LiveModel }) {
             </tbody>
           </table>
         </div>
-        <Link href={portalHref(waba.id, "phones")}>Manage phone numbers</Link>
+        <Link className="card-link" href={portalHref(waba.id, "phones")}>
+          Manage phone numbers →
+        </Link>
       </Card>
     </>
   );

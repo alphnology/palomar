@@ -1,4 +1,8 @@
-import { Button } from "../../components/ui/Primitives";
+import {
+  Button,
+  ConfirmButton,
+  CopyButton,
+} from "../../components/ui/Primitives";
 import { useEffect, useRef, useState } from "react";
 import type { Snapshot } from "../../lib/protocol";
 import {
@@ -22,6 +26,7 @@ export function CredentialsPanel({
   const [secret, setSecret] = useState<{ id: string; token: string } | null>(
     null,
   );
+  const [revealToken, setRevealToken] = useState(false);
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
@@ -54,8 +59,12 @@ export function CredentialsPanel({
     setNotice("");
     try {
       await work();
-    } catch {
-      setIssue("Credential request failed. Refresh metadata and retry.");
+    } catch (error) {
+      setIssue(
+        error instanceof Error && error.message
+          ? `Credential request failed: ${error.message}`
+          : "Credential request failed. Refresh metadata and retry.",
+      );
     } finally {
       setBusy(false);
     }
@@ -90,6 +99,7 @@ export function CredentialsPanel({
             // Retain the secret immediately; a failed metadata refresh must not lose the only copy.
             revision.current += 1;
             setSecret({ id: issued.data.id, token: issued.access_token });
+            setRevealToken(false);
             setEntries((entries) => [...entries, issued.data]);
             setName("");
             setNotice(
@@ -163,32 +173,39 @@ export function CredentialsPanel({
       )}
       {secret && (
         <div className="panel">
+          {/* Shown once: a password field cannot be copied from, and plain-http
+              origins have no clipboard API, so offer a revealable text field
+              plus CopyButton's select-to-copy fallback. */}
           <label>
             New scoped token
             <input
-              type="password"
+              type={revealToken ? "text" : "password"}
               readOnly
               value={secret.token}
               autoComplete="off"
+              spellCheck={false}
+              onFocus={(event) => {
+                setRevealToken(true);
+                event.currentTarget.select();
+              }}
             />
           </label>
+          <p className="muted">
+            Copy it now: the token is not shown again after you dismiss it.
+          </p>
           <div className="form-actions">
+            <CopyButton value={secret.token} label="Copy scoped token" />
             <Button
-              onClick={() =>
-                void navigator.clipboard.writeText(secret.token).then(
-                  () => setNotice("Token copied."),
-                  () =>
-                    setNotice(
-                      "Clipboard unavailable. Select and copy the token field.",
-                    ),
-                )
-              }
+              type="button"
+              aria-pressed={revealToken}
+              onClick={() => setRevealToken((shown) => !shown)}
             >
-              Copy scoped token
+              {revealToken ? "Hide token" : "Show token"}
             </Button>
             <Button
               onClick={() => {
                 setSecret(null);
+                setRevealToken(false);
                 setNotice("");
               }}
             >
@@ -228,11 +245,15 @@ export function CredentialsPanel({
                 </td>
                 <td>{entry.access}</td>
                 <td>
-                  <Button
+                  <ConfirmButton
                     disabled={busy || !connected}
                     aria-label={`Revoke ${entry.name}`}
-                    onClick={() =>
-                      void action(async () => {
+                    title="Revoke credential?"
+                    description={`Revoke ${entry.name}? Clients using this token get authentication errors immediately. This cannot be undone.`}
+                    confirmLabel="Revoke credential"
+                    cancelLabel="Keep credential"
+                    onConfirm={() =>
+                      action(async () => {
                         await requestCredentials("DELETE", undefined, entry.id);
                         await refresh();
                         setNotice("Credential revoked.");
@@ -240,7 +261,7 @@ export function CredentialsPanel({
                     }
                   >
                     Revoke
-                  </Button>
+                  </ConfirmButton>
                 </td>
               </tr>
             ))}
