@@ -235,7 +235,20 @@ pub(super) fn details(state: &AppState, id: &str) -> Result<Value, EngineError> 
         .phone_settings
         .get(id)
         .ok_or(EngineError::Invalid("Unknown business phone number."))?;
-    Ok(
-        json!({"id":id,"display_phone_number":phone.display_number,"verified_name":phone.verified_name,"status":if settings.registration()==Registration::Registered {"CONNECTED"} else {"DISCONNECTED"},"code_verification_status":if settings.verification()==Verification::Verified {"VERIFIED"} else {"NOT_VERIFIED"},"quality_rating":"GREEN","name_status":"APPROVED","messaging_limit_tier":"TIER_1K","throughput":{"level":"STANDARD"},"platform_type":"CLOUD_API"}),
-    )
+    Ok(json!({
+        "id": id,
+        "display_phone_number": phone.display_number,
+        "verified_name": phone.verified_name,
+        "status": if settings.registration() == Registration::Registered { "CONNECTED" } else { "DISCONNECTED" },
+        "code_verification_status": if settings.verification() == Verification::Verified { "VERIFIED" } else { "NOT_VERIFIED" },
+        "quality_rating": "GREEN",
+        "name_status": "APPROVED",
+        // Deprecated by Meta; kept for older clients alongside its replacement.
+        "messaging_limit_tier": "TIER_1K",
+        "whatsapp_business_manager_messaging_limit": super::nodes::MESSAGING_LIMIT,
+        "health_status": super::nodes::health_status(&db, &phone.waba_id, Some(id)),
+        "webhook_configuration": super::nodes::webhook_configuration(&db, &phone.waba_id, id),
+        "throughput": {"level": "STANDARD"},
+        "platform_type": "CLOUD_API",
+    }))
 }

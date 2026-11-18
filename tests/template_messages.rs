@@ -945,3 +945,69 @@ async fn unknown_recipients_fail_asynchronously_and_auth_is_required() {
     assert_eq!(stored[0]["error"]["code"], 131_026);
     assert_eq!(stored[0]["template"]["name"], "unknown_recipient");
 }
+
+#[tokio::test]
+async fn marketing_messages_accept_only_marketing_templates() {
+    const MARKETING: &str = "/v26.0/1000000000000201/marketing_messages";
+    let (app, _) = application(&[]);
+    let utility = create(&app, "order_note", "en_US", plain()).await;
+    review(&app, &utility, "APPROVED").await;
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        WABA,
+        Some(json!({"name":"spring_sale","language":"en_US","category":"MARKETING","components":plain()})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    review(&app, body["id"].as_str().unwrap(), "APPROVED").await;
+
+    let mut payload = send("spring_sale", "en_US", json!([]));
+    payload["product_policy"] = json!("STRICT");
+    payload["message_activity_sharing"] = json!(false);
+    let (status, accepted) = call(&app, Method::POST, MARKETING, Some(payload)).await;
+    assert_eq!(status, StatusCode::OK, "{accepted}");
+    assert_eq!(accepted["contacts"][0]["wa_id"], "15551230001");
+    assert!(
+        accepted["messages"][0]["id"]
+            .as_str()
+            .unwrap()
+            .starts_with("wamid.")
+    );
+
+    let (status, refused) = call(
+        &app,
+        Method::POST,
+        MARKETING,
+        Some(send("order_note", "en_US", json!([]))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(refused["error"]["code"], 134_100);
+    assert_eq!(
+        refused["error"]["error_data"]["details"],
+        "You're only able to send marketing messages on this API."
+    );
+
+    let (status, refused) = call(
+        &app,
+        Method::POST,
+        MARKETING,
+        Some(json!({"messaging_product":"whatsapp","to":"15551230001","type":"text","text":{"body":"hi"}})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(refused["error"]["code"], 100);
+    assert_eq!(
+        refused["error"]["error_data"]["details"],
+        "Message must be a template message."
+    );
+
+    let mut payload = send("spring_sale", "en_US", json!([]));
+    payload["product_policy"] = json!("SOMETIMES");
+    assert_eq!(
+        call(&app, Method::POST, MARKETING, Some(payload)).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(messages(&app).await.as_array().unwrap().len(), 1);
+}

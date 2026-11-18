@@ -9,6 +9,58 @@ use crate::{
     state::AppState,
 };
 
+/// `POST /{phone}/marketing_messages`: Meta's Marketing Messages API takes the Cloud API
+/// payload but only MARKETING templates, plus two optional top-level options. The emulator
+/// treats every number as onboarded, so `product_policy` never changes the route.
+pub(super) fn marketing(
+    state: &AppState,
+    phone: &str,
+    params: &Params,
+) -> Result<Value, EngineError> {
+    if params.required("messaging_product")? != "whatsapp" {
+        return Err(EngineError::Invalid("messaging_product must be whatsapp."));
+    }
+    if params.string("type")? != Some("template") {
+        return Err(EngineError::Parameter(
+            "Message must be a template message.",
+        ));
+    }
+    if let Some(policy) = params.string("product_policy")?
+        && !matches!(policy, "CLOUD_API_FALLBACK" | "STRICT")
+    {
+        return Err(EngineError::Parameter(
+            "product_policy must be CLOUD_API_FALLBACK or STRICT.",
+        ));
+    }
+    if params.contains("message_activity_sharing") {
+        params.boolean("message_activity_sharing")?;
+    }
+    let template = params.object("template")?.unwrap_or_default();
+    let name = template.get("name").and_then(Value::as_str);
+    let language = template
+        .get("language")
+        .and_then(|language| language.get("code"))
+        .and_then(Value::as_str);
+    {
+        let db = state.inner.db.read();
+        let waba = db.phone_waba(phone)?;
+        // Unknown templates fall through so the shared send path reports them.
+        let category = db
+            .templates
+            .values()
+            .find(|t| {
+                t.waba_id == waba
+                    && Some(t.name.as_str()) == name
+                    && Some(t.language.as_str()) == language
+            })
+            .map(|t| t.category);
+        if category.is_some_and(|category| category != crate::templates::Category::Marketing) {
+            return Err(EngineError::MarketingOnly);
+        }
+    }
+    post(state, phone, params)
+}
+
 pub(super) fn post(state: &AppState, phone: &str, params: &Params) -> Result<Value, EngineError> {
     if params.required("messaging_product")? != "whatsapp" {
         return Err(EngineError::Invalid("messaging_product must be whatsapp."));

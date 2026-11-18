@@ -39,6 +39,12 @@ pub(crate) enum EngineError {
     /// A draft Flow that cannot be published, with the specific reason.
     #[error("{0}")]
     FlowPublish(&'static str),
+    /// Graph's generic invalid-parameter error (code 100), as opposed to the send-side 131009.
+    #[error("{0}")]
+    Parameter(&'static str),
+    /// `/marketing_messages` accepts only approved MARKETING templates (code 134100).
+    #[error("You're only able to send marketing messages on this API.")]
+    MarketingOnly,
     #[error("Business phone number is not registered.")]
     NotRegistered,
     #[error("The user is blocked by this business number.")]

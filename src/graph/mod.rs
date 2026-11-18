@@ -4,6 +4,7 @@ mod blocks;
 mod flows;
 mod media;
 mod messages;
+mod nodes;
 mod phone;
 pub(crate) mod qr;
 mod subscriptions;
@@ -123,6 +124,13 @@ async fn dispatch(
             .map(Json)
             .map_err(|error| GraphError::engine(trace, error));
     }
+    if matches!((kind, edge), (NodeKind::Phone, Some("marketing_messages")))
+        && method == Method::POST
+    {
+        return messages::marketing(state, id, &params)
+            .map(Json)
+            .map_err(|error| GraphError::engine(trace, error));
+    }
     if matches!((kind, edge), (NodeKind::Phone, Some("messages"))) && method == Method::POST {
         return messages::post(state, id, &params)
             .map(Json)
@@ -219,7 +227,12 @@ fn read_node(
             json!({"id":phone.id,"display_phone_number":phone.display_number,"verified_name":phone.verified_name})
         }
         (NodeKind::Waba, None) => {
-            json!({"id":id,"name":db.wabas.get(id).ok_or_else(missing)?.name})
+            let name = &db.wabas.get(id).ok_or_else(missing)?.name;
+            if params.fields().is_some() {
+                nodes::waba_details(&db, id, name)
+            } else {
+                json!({"id":id,"name":name})
+            }
         }
         (NodeKind::Business, None) => json!(db.businesses.get(id).ok_or_else(missing)?),
         (NodeKind::Business, Some("owned_whatsapp_business_accounts")) => {
@@ -228,7 +241,26 @@ fn read_node(
         (NodeKind::App, None) => json!({"id": db.app_id, "name": "Palomar"}),
         (NodeKind::Catalog, None) => json!({"id": db.catalog_id, "name": "Emulator Catalog"}),
         (NodeKind::Waba, Some("phone_numbers")) => {
-            json!({"data": db.phone_numbers.values().filter(|phone| phone.waba_id == id).map(|phone| json!({"id":phone.id,"display_phone_number":phone.display_number,"verified_name":phone.verified_name})).collect::<Vec<_>>()})
+            let ids: Vec<_> = db
+                .phone_numbers
+                .values()
+                .filter(|phone| phone.waba_id == id)
+                .map(|phone| phone.id.clone())
+                .collect();
+            let Some(fields) = params.fields() else {
+                return Ok(Json(
+                    json!({"data": db.phone_numbers.values().filter(|phone| phone.waba_id == id).map(|phone| json!({"id":phone.id,"display_phone_number":phone.display_number,"verified_name":phone.verified_name})).collect::<Vec<_>>()}),
+                ));
+            };
+            drop(db);
+            // Requested fields apply to each listed number exactly as on the phone node.
+            let mut data = Vec::with_capacity(ids.len());
+            for phone in ids {
+                let value = phone::details(state, &phone)
+                    .map_err(|error| GraphError::engine(trace, error))?;
+                data.push(pick(value, fields, trace)?);
+            }
+            return Ok(Json(json!({"data": data})));
         }
         _ => {
             return Err(GraphError::invalid(
@@ -249,19 +281,24 @@ fn select_fields(
     trace: &RequestId,
 ) -> Result<Json<Value>, GraphError> {
     if let Some(fields) = params.fields() {
-        let object = value
-            .as_object_mut()
-            .ok_or_else(|| GraphError::invalid(trace, "Object fields are unavailable."))?;
-        let selected: Vec<_> = fields.split(',').map(str::trim).collect();
-        if selected.iter().any(|key| !object.contains_key(*key)) {
-            return Err(GraphError::invalid(
-                trace,
-                "An unknown field was requested.",
-            ));
-        }
-        object.retain(|key, _| key == "id" || selected.contains(&key.as_str()));
+        value = pick(value, fields, trace)?;
     }
     Ok(Json(value))
+}
+
+fn pick(mut value: Value, fields: &str, trace: &RequestId) -> Result<Value, GraphError> {
+    let object = value
+        .as_object_mut()
+        .ok_or_else(|| GraphError::invalid(trace, "Object fields are unavailable."))?;
+    let selected: Vec<_> = fields.split(',').map(str::trim).collect();
+    if selected.iter().any(|key| !object.contains_key(*key)) {
+        return Err(GraphError::invalid(
+            trace,
+            "An unknown field was requested.",
+        ));
+    }
+    object.retain(|key, _| key == "id" || selected.contains(&key.as_str()));
+    Ok(value)
 }
 
 fn valid_version(version: &str) -> bool {

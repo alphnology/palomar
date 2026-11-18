@@ -80,6 +80,15 @@ impl GraphError {
                 let (code, title, details) = flow_contract(error);
                 (StatusCode::BAD_REQUEST, code, title, details)
             }
+            EngineError::Parameter(details) => {
+                (StatusCode::BAD_REQUEST, 100, "Invalid parameter", details)
+            }
+            EngineError::MarketingOnly => (
+                StatusCode::BAD_REQUEST,
+                134_100,
+                "Only marketing messages supported",
+                "You're only able to send marketing messages on this API.",
+            ),
             EngineError::FlowPublish(details) => (
                 StatusCode::BAD_REQUEST,
                 139_002,

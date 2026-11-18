@@ -49,7 +49,17 @@ pub(super) async fn dispatch(
         (NodeKind::Waba, Some("subscribed_apps"), &Method::GET) => {
             let db = state.inner.db.read();
             let data = if db.subscriptions.subscribed(id) {
-                vec![json!({"whatsapp_business_api_data":{"id":db.app_id,"name":"Palomar"}})]
+                let mut app =
+                    json!({"whatsapp_business_api_data":{"id":db.app_id,"name":"Palomar"}});
+                // Meta returns a WABA override beside the app data, not inside it.
+                if let Some(endpoint) = db
+                    .subscriptions
+                    .binding(id)
+                    .and_then(|binding| binding.callback.as_ref())
+                {
+                    app["override_callback_uri"] = json!(endpoint.display());
+                }
+                vec![app]
             } else {
                 Vec::new()
             };

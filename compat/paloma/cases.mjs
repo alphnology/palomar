@@ -53,6 +53,9 @@ export const CASES = [
       "en_US",
       "--body-var",
       "Ana",
+      // Skip Paloma's category lookup so the dry run is one concrete request.
+      "--via",
+      "cloud",
     ],
   },
   { name: "media-get", args: ["media", "get", "media-placeholder"] },

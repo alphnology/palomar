@@ -520,3 +520,93 @@ async fn phone_events_precede_request_completion_and_omit_pin_values() {
         "deregistered"
     );
 }
+
+#[tokio::test]
+async fn phone_and_account_nodes_serve_health_limit_and_account_fields() {
+    let app = router(state());
+    let (status, phone) = call(
+        &app,
+        Method::GET,
+        &format!("{PHONE}?fields=status,health_status,whatsapp_business_manager_messaging_limit,webhook_configuration"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        phone["whatsapp_business_manager_messaging_limit"],
+        "TIER_250"
+    );
+    assert_eq!(phone["webhook_configuration"], json!({}));
+    assert_eq!(phone["health_status"]["can_send_message"], "AVAILABLE");
+    let kinds: Vec<_> = phone["health_status"]["entities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entity| {
+            (
+                entity["entity_type"].as_str().unwrap(),
+                entity["id"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            ("PHONE_NUMBER", ID),
+            ("WABA", "1000000000000101"),
+            ("BUSINESS", "1000000000000000"),
+            ("APP", "1000000000000001"),
+        ]
+    );
+
+    let (status, list) = call(
+        &app,
+        Method::GET,
+        "/v26.0/1000000000000101/phone_numbers?fields=display_phone_number,whatsapp_business_manager_messaging_limit",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        list["data"][0],
+        json!({"id":ID,"display_phone_number":"+1 555-010-0001","whatsapp_business_manager_messaging_limit":"TIER_250"})
+    );
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        "/v26.0/1000000000000101/phone_numbers?fields=not_a_field",
+        None,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "list fields match node fields"
+    );
+
+    let (status, waba) = call(
+        &app,
+        Method::GET,
+        "/v26.0/1000000000000101?fields=id,name,timezone_id,message_template_namespace,account_review_status,business_verification_status,health_status",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(waba["timezone_id"], "1");
+    assert_eq!(waba["account_review_status"], "APPROVED");
+    assert_eq!(waba["business_verification_status"], "verified");
+    assert_eq!(
+        waba["message_template_namespace"].as_str().unwrap().len(),
+        36
+    );
+    let entities: Vec<_> = waba["health_status"]["entities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entity| entity["entity_type"].as_str().unwrap())
+        .collect();
+    assert_eq!(entities, ["WABA", "BUSINESS", "APP"]);
+    let (_, plain) = call(&app, Method::GET, "/v26.0/1000000000000101", None).await;
+    let keys: Vec<_> = plain.as_object().unwrap().keys().collect();
+    assert_eq!(keys, ["id", "name"], "default fields are unchanged");
+}

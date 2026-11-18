@@ -1,8 +1,8 @@
 {
   "producer": {
     "version": "paloma 0.1.0",
-    "sha256": "960739794814e0ae80f76b2e2d5ee592f33ae048f31d42f9fe1dde7e39e7d737",
-    "source_checkout_ref": "77019d162df97d1b14edb6b6d37597448346bbe3"
+    "sha256": "914b2f3f179ab1a9ff90e9f80da7bf64f6c32c6d0f02afa6f35739aa941e51eb",
+    "source_checkout_ref": null
   },
   "cases": [
     {
@@ -66,7 +66,7 @@
       ],
       "request": {
         "method": "GET",
-        "url": "http://127.0.0.1:4590/v26.0/1000000000000201?fields=id%2Cdisplay_phone_number%2Cverified_name%2Cquality_rating%2Ccode_verification_status%2Cname_status%2Cmessaging_limit_tier%2Cthroughput%2Cplatform_type"
+        "url": "http://127.0.0.1:4590/v26.0/1000000000000201?fields=id%2Cdisplay_phone_number%2Cverified_name%2Cquality_rating%2Ccode_verification_status%2Cname_status%2Cstatus%2Chealth_status%2Cwhatsapp_business_manager_messaging_limit%2Cthroughput%2Cplatform_type"
       }
     },
     {
@@ -140,7 +140,9 @@
         "--lang",
         "en_US",
         "--body-var",
-        "Ana"
+        "Ana",
+        "--via",
+        "cloud"
       ],
       "request": {
         "method": "POST",

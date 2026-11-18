@@ -349,6 +349,26 @@ async fn graph_registration_requires_waba_subscription_and_honors_phone_waba_app
             .collect();
         assert_eq!(destinations, ["app.test", "waba.test", "phone.test"]);
     }
+    let (_, phone) = call(
+        &app,
+        Method::GET,
+        "/v26.0/1000000000000201?fields=webhook_configuration",
+        None,
+    )
+    .await;
+    assert_eq!(
+        phone,
+        json!({"id":"1000000000000201","webhook_configuration":{
+            "phone_number":"http://phone.test/cb",
+            "whatsapp_business_account":"http://waba.test/cb",
+            "application":"http://app.test/cb"
+        }})
+    );
+    let (_, apps) = call(&app, Method::GET, WABA, None).await;
+    assert_eq!(
+        apps["data"][0]["override_callback_uri"],
+        "http://waba.test/cb"
+    );
     call(&app, Method::DELETE, WABA, None).await;
     send(&app).await;
     assert_eq!(

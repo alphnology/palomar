@@ -116,15 +116,9 @@ try {
     },
     "PUT",
   );
-  // This also tests Paloma's callback handshake (without blocking the receiver event loop).
-  await cli([
-    "webhook",
-    "subscribe",
-    "--callback-url",
-    callback,
-    "--verify-token",
-    "compat-verify",
-  ]);
+  // Paloma only accepts HTTPS callback URLs, so the control API above verifies this
+  // loopback receiver and Paloma subscribes the app to the WABA.
+  await cli(["webhook", "subscribe"]);
   assert.equal((await cli(args("number-get"))).id, PHONE);
   assert.equal((await cli(args("number-list"))).data[0].id, PHONE);
   assert.equal(

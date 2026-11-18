@@ -124,6 +124,7 @@ Local administration and SSE use `/_palomar/*`. Scripts written for the former
 - `GET /_palomar/media`: media metadata, without file bytes.
 - `GET /{version}/{waba}/phone_numbers`: list business numbers.
 - `POST /{version}/{phone}/messages`: send text, media, location, contacts, reply buttons/lists, CTA URL buttons, location requests, reactions, or approved templates; mark inbound messages read.
+- `POST /{version}/{phone}/marketing_messages`: send an approved MARKETING template through the Marketing Messages API. Other types fail with #100 and other template categories with #134100. `product_policy` (`CLOUD_API_FALLBACK` or `STRICT`) and boolean `message_activity_sharing` are validated; every number counts as onboarded, so the policy never reroutes.
 - `GET/POST /_palomar/sessions`: list/create simulated users.
 - `PATCH/DELETE /_palomar/sessions/{wa_id}`: rename, change online status, or delete safely.
 - `POST /_palomar/sessions/{wa_id}/messages`: send supported inbound messages/replies.
@@ -867,8 +868,19 @@ The limits use [Meta's v23 OpenAPI profile schema](https://github.com/facebook/o
 
 Phone node reads retain their original default fields. Explicit `fields` additionally
 expose `status`, `code_verification_status`, `quality_rating`, `name_status`,
-`messaging_limit_tier`, `throughput`, and `platform_type`. Registration and verification
-are stateful; quality, approval, tier, and throughput are fixed emulator values.
+`whatsapp_business_manager_messaging_limit` (and the deprecated `messaging_limit_tier`),
+`health_status`, `webhook_configuration`, `throughput`, and `platform_type`. The same
+fields work on `GET /{waba}/phone_numbers`, and an unknown field fails either read.
+`webhook_configuration` lists only the configured `phone_number`,
+`whatsapp_business_account`, and `application` callbacks. Registration and verification
+are stateful; quality, approval, limit, health (always `AVAILABLE`, with phone, WABA,
+business, and app entities), and throughput are fixed emulator values.
+
+WABA reads keep `id` and `name` by default. Explicit `fields` also expose `timezone_id`
+(`"1"`), a stable `message_template_namespace`, `account_review_status` (`APPROVED`),
+`business_verification_status` (`verified`), `whatsapp_business_manager_messaging_limit`,
+and `health_status`. `GET /{waba}/subscribed_apps` returns a WABA override as
+`override_callback_uri` beside `whatsapp_business_api_data`.
 Local snapshots expose `phone_settings` without PIN values; `phone_changed` events
 update lifecycle and profile controls. The profile editor saves only edited fields
 and retains unsaved edits when unrelated live updates arrive.
