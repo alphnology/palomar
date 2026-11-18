@@ -69,7 +69,7 @@ async fn dispatch(
             .map(Json);
     }
     if edge == Some("media") && method == Method::POST {
-        return crate::media::upload(state, id, trace, request)
+        return crate::media::upload(state, id, trace, request, crate::media::Uploader::Graph)
             .await
             .map(Json);
     }

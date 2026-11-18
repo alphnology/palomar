@@ -29,8 +29,9 @@ export function InboundMedia({
     <details className="quick-send inbound-media">
       <summary>Send an attachment as this user</summary>
       <p className="muted">
-        Upload a file in the portal first, then choose it here. The bot receives
-        a signed media webhook.
+        Send a file from your computer with the paperclip, or choose one already
+        uploaded in the portal to add a caption. The bot receives a signed media
+        webhook.
       </p>
       <form
         onSubmit={(event) => {

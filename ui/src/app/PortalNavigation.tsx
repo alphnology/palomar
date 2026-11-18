@@ -10,7 +10,7 @@ const groups: { label: string; items: { page: Page; label: string }[] }[] = [
       { page: "templates", label: "Templates" },
       { page: "flows", label: "Flows" },
       { page: "media", label: "Media" },
-      { page: "messages", label: "Send messages" },
+      { page: "messages", label: "Messages" },
       { page: "webhooks", label: "Webhooks" },
     ],
   },

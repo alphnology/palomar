@@ -662,3 +662,77 @@ async fn unauthenticated_file_parts_are_rejected_without_polling_file_bytes() {
         StatusCode::OK
     );
 }
+
+fn simulator_upload(query: &str, data: &[u8], mime: &str) -> Request<Body> {
+    Request::builder()
+        .header("host", "localhost:4590")
+        .method(Method::POST)
+        .uri(format!("/_palomar/media{query}"))
+        .header("content-type", TYPE)
+        .body(Body::from(form(data, mime, &[])))
+        .unwrap()
+}
+
+#[tokio::test]
+async fn simulator_uploads_inbound_media_without_a_graph_token() {
+    let app = app(&["--auth-mode", "strict"]);
+    let response = send(
+        &app,
+        simulator_upload("?phone_number_id=1000000000000201", b"hello", "text/plain"),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let id = json(response).await["id"].as_str().unwrap().to_owned();
+    assert!(id.bytes().all(|byte| byte.is_ascii_digit()));
+    // The business downloads it with its own token, like any inbound media.
+    let download = send(&app, resource(Method::GET, &path(&app, &id).await, true)).await;
+    assert_eq!(download.status(), StatusCode::OK);
+    assert_eq!(
+        &download.into_body().collect().await.unwrap().to_bytes()[..],
+        b"hello"
+    );
+
+    // The simulated user then sends it; the business receives the same media ID.
+    let inbound = send(
+        &app,
+        Request::builder()
+            .header("host", "localhost:4590")
+            .method(Method::POST)
+            .uri("/_palomar/sessions/15551230001/messages")
+            .header("content-type", "application/json")
+            .body(Body::from(
+                serde_json::json!({
+                    "phone_number_id": "1000000000000201",
+                    "type": "document",
+                    "document": {"id": id}
+                })
+                .to_string(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(inbound.status(), StatusCode::OK);
+    let message = json(inbound).await;
+    assert_eq!(message["data"]["direction"], "inbound");
+    assert_eq!(message["data"]["media"]["id"], id.as_str());
+    assert_eq!(message["data"]["media"]["filename"], "sample.txt");
+
+    let missing = send(&app, simulator_upload("", b"hello", "text/plain")).await;
+    assert_eq!(missing.status(), StatusCode::BAD_REQUEST);
+    let unknown = send(
+        &app,
+        simulator_upload("?phone_number_id=999", b"hello", "text/plain"),
+    )
+    .await;
+    assert_eq!(unknown.status(), StatusCode::BAD_REQUEST);
+    let invalid = send(
+        &app,
+        simulator_upload(
+            "?phone_number_id=1000000000000201",
+            b"not a png",
+            "image/png",
+        ),
+    )
+    .await;
+    assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
+}

@@ -107,11 +107,20 @@ struct Prepared {
     sha256: String,
 }
 
+/// Who is uploading: a Graph client authorized for the phone, or the local simulator
+/// standing in for a messaging user, whose control routes carry no Graph token.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Uploader {
+    Graph,
+    Simulator,
+}
+
 pub(crate) async fn upload(
     state: &AppState,
     phone: &str,
     trace: &RequestId,
     request: Request,
+    uploader: Uploader,
 ) -> Result<Value, GraphError> {
     let epoch = state.inner.engine.epoch.lock().clone();
     if epoch.is_cancelled() {
@@ -119,7 +128,7 @@ pub(crate) async fn upload(
     }
     let (parts, mut body) = request.into_parts();
     let mut params = Params::from_headers_query(&parts.headers, parts.uri.query(), trace)?;
-    if params.token().is_some() {
+    if uploader == Uploader::Graph && params.token().is_some() {
         state.authorize_graph(params.token(), phone, &axum::http::Method::POST, trace)?;
     }
     validate_upload_length(&parts.headers, trace)?;
@@ -129,16 +138,20 @@ pub(crate) async fn upload(
         .and_then(|value| value.to_str().ok())
         .unwrap_or_default()
         .to_owned();
-    let mut initial = authentication_preamble(
-        state,
-        phone,
-        trace,
-        &mut params,
-        &mut body,
-        &content_type,
-        &epoch,
-    )
-    .await?;
+    let mut initial = if uploader == Uploader::Graph {
+        authentication_preamble(
+            state,
+            phone,
+            trace,
+            &mut params,
+            &mut body,
+            &content_type,
+            &epoch,
+        )
+        .await?
+    } else {
+        Vec::new()
+    };
     if !state.inner.db.read().phone_numbers.contains_key(phone) {
         return Err(GraphError::invalid(
             trace,
@@ -191,7 +204,17 @@ pub(crate) async fn upload(
         })?
         .map_err(|error| GraphError::media(trace, error))?;
     params.extend(prepared.upload.fields.clone());
-    state.authorize_graph(params.token(), phone, &axum::http::Method::POST, trace)?;
+    if uploader == Uploader::Graph {
+        state.authorize_graph(params.token(), phone, &axum::http::Method::POST, trace)?;
+        require_whatsapp(&params, trace)?;
+    }
+    let record = state
+        .store_media(phone, prepared, &epoch)
+        .map_err(|error| GraphError::media(trace, error))?;
+    Ok(json!({"id":record.id}))
+}
+
+fn require_whatsapp(params: &Params, trace: &RequestId) -> Result<(), GraphError> {
     if params
         .string("messaging_product")
         .map_err(|error| GraphError::engine(trace, error))?
@@ -202,10 +225,7 @@ pub(crate) async fn upload(
             MediaError::Invalid("messaging_product must be whatsapp."),
         ));
     }
-    let record = state
-        .store_media(phone, prepared, &epoch)
-        .map_err(|error| GraphError::media(trace, error))?;
-    Ok(json!({"id":record.id}))
+    Ok(())
 }
 
 fn validate_upload_length(

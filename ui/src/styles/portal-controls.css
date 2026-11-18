@@ -166,6 +166,13 @@
 .portal-app .request-panel tr:has(+ tr.request-detail) td {
   border-bottom: 0;
 }
+/* Message history: long bodies wrap instead of widening the table. */
+.portal-app .message-log td.message-log-content {
+  min-width: 180px;
+  max-width: 320px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .portal-app .request-details {
   padding: 4px 0 8px;
   white-space: normal;

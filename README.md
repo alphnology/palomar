@@ -122,6 +122,8 @@ Local administration and SSE use `/_palomar/*`. Scripts written for the former
 - `DELETE /{version}/{media-id}`: delete uploaded media.
 - `GET/HEAD /_media/{id}`: authenticated download using a signed, expiring URL.
 - `GET /_palomar/media`: media metadata, without file bytes.
+- `POST /_palomar/media?phone_number_id=…`: store a file a simulated user will send
+  (multipart `file`, optional `type`), owned by that business number; no Graph token.
 - `GET /{version}/{waba}/phone_numbers`: list business numbers.
 - `POST /{version}/{phone}/messages`: send text, media, location, contacts, reply buttons/lists, CTA URL buttons, location requests, reactions, or approved templates; mark inbound messages read.
 - `POST /{version}/{phone}/marketing_messages`: send an approved MARKETING template through the Marketing Messages API. Other types fail with #100 and other template categories with #134100. `product_policy` (`CLOUD_API_FALLBACK` or `STRICT`) and boolean `message_activity_sharing` are validated; every number counts as onboarded, so the policy never reroutes.
@@ -165,6 +167,11 @@ In `/portal`, send a business text to Ana (`15551230001`) or Ben (`15551230002`)
 In `/simulator`, reply from that user's phone, click **Mark read** for delivered
 business messages, or go offline to hold delivery. Inspect captured payloads and
 signatures in the portal's webhook journal.
+
+The account's **Messages** page lists every message sent or received by its numbers,
+newest first, with its type, business number, user, live status, and message ID; a
+failed message shows its error code and details. Filter by text or status; messages
+sent through the Graph API appear there as they change.
 
 The same loop works through HTTP:
 
@@ -1159,8 +1166,9 @@ The simulator phone screens follow a WhatsApp-style conversation layout: user id
 and emulator controls outside the screen, a green business header, incoming white and
 outgoing green bubbles, timestamps/date separators from real message records, delivery
 ticks, and a rounded text composer. The back arrow opens the business chat list;
-selecting a business preserves each phone/user draft. The attachment icon opens the
-existing uploaded-media tools below the screen. Locations, contacts, online/offline,
+selecting a business preserves each phone/user draft. The attachment icon opens a file
+picker and sends the chosen file as the user; the tools below the screen still send an
+already uploaded file with a caption. Locations, contacts, online/offline,
 and explicit read controls remain available as simulator tools. Preview resources are
 released when switching conversations. Business typing appears as a conversation-scoped
 bubble; calling controls remain planned.
@@ -1223,8 +1231,10 @@ SDK references; emulator bounds are intentionally explicit.
 {"messaging_product":"whatsapp","to":"15551230001","type":"location","location":{"latitude":19.4326,"longitude":-99.1332,"name":"Centro"}}
 ```
 
-Inbound media uses an existing uploaded ID owned by the receiving business number.
-Choose an uploaded file in the simulator; no file is fetched from an external URL.
+Inbound media uses an uploaded ID owned by the receiving business number. The
+simulator's paperclip stores a local file through `POST /_palomar/media` and sends it;
+the same size and format checks as Graph uploads apply, and the file counts toward the
+media budget. No file is fetched from an external URL.
 Signed webhook attachments contain `id`, `mime_type`, and `sha256`, captions where
 supported, document filenames, and `animated:false` for the supported static sticker
 simulation. Bots retrieve fresh metadata and signed download URLs through Graph.

@@ -109,7 +109,10 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/_palomar/webhook-tests", post(webhook_console::send))
         .route("/_palomar/webhooks", get(control::webhooks))
-        .route("/_palomar/media", get(control::media))
+        .route(
+            "/_palomar/media",
+            get(control::media).post(control::upload_media),
+        )
         .route("/_palomar/flows/{id}/asset", get(flows::upload::download))
         .route("/_palomar/flow-messages/{id}", post(flows::forms::action))
         .route(

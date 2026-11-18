@@ -1706,12 +1706,11 @@ test("WhatsApp-style chat list switches businesses without mixing user drafts", 
     .filter({ has: page.getByText("Emulator Business", { exact: true }) })
     .click();
   await expect(composer).toHaveValue("Draft for original business");
+  const chooser = page.waitForEvent("filechooser");
   await phone
     .getByRole("button", { name: "Attach media as Ana", exact: true })
     .click();
-  await expect(
-    phone.getByRole("combobox", { name: "Inbound attachment", exact: true }),
-  ).toBeFocused();
+  expect((await chooser).isMultiple()).toBe(false);
   await page.setViewportSize({ width: 390, height: 844 });
   expect(
     await page.evaluate(
@@ -1752,7 +1751,7 @@ test("text sender uses the chosen owned number and retains its credential on nav
     });
   });
   await page.goto("/portal");
-  await page.getByRole("link", { name: "Send messages", exact: true }).click();
+  await page.getByRole("link", { name: "Messages", exact: true }).click();
   const panel = page.locator("section").filter({
     has: page.getByRole("heading", {
       name: "Send a text message",
@@ -1763,7 +1762,7 @@ test("text sender uses the chosen owned number and retains its credential on nav
     .getByLabel("Access token", { exact: true })
     .fill("local-custom-token");
   await page.getByRole("link", { name: "Overview", exact: true }).click();
-  await page.getByRole("link", { name: "Send messages", exact: true }).click();
+  await page.getByRole("link", { name: "Messages", exact: true }).click();
   await expect(panel.getByLabel("Access token", { exact: true })).toHaveValue(
     "local-custom-token",
   );
@@ -3116,4 +3115,124 @@ test("template sender falls back after the chosen template is deleted", async ({
   await expect(
     sender.getByText("The selected template is no longer approved."),
   ).toHaveCount(0);
+});
+
+test("message history shows each message's live status", async ({ page }) => {
+  await useSnapshot(page, snapshot);
+  await page.goto("/portal");
+  await page.getByRole("link", { name: "Messages", exact: true }).click();
+  const history = page.locator("section").filter({
+    has: page.getByRole("heading", { name: "Message history", exact: true }),
+  });
+  await expect(history.getByText("No messages yet.")).toBeVisible();
+  const phone = Object.keys(snapshot.data.phone_numbers)[0]!;
+  const push = (id: number, status: string) =>
+    page.evaluate(
+      ({ id, status, phone }) => {
+        window.dispatchEvent(
+          new CustomEvent("palomar:fixture-event", {
+            detail: JSON.stringify({
+              id,
+              type: "message_changed",
+              data: {
+                id: "wamid.history",
+                phone_number_id: phone,
+                wa_id: "15550001111",
+                direction: "outbound",
+                body: "Order shipped",
+                status,
+                timestamp: "1700000000",
+                error: null,
+                callback_data: null,
+                reply_to: null,
+              },
+            }),
+          }),
+        );
+      },
+      { id, status, phone },
+    );
+  await push(2, "sent");
+  const row = history.getByRole("row").filter({ hasText: "wamid.history" });
+  await expect(row).toContainText("Order shipped");
+  await expect(row).toContainText("sent");
+  await push(3, "read");
+  await expect(row).toContainText("read");
+  await expect(history.getByRole("row")).toHaveCount(2);
+  await history.getByRole("combobox").selectOption("failed");
+  await expect(
+    history.getByText("No messages match this filter."),
+  ).toBeVisible();
+});
+
+test("paperclip uploads a chosen file and sends it as the user", async ({
+  page,
+}) => {
+  await useSnapshot(page, snapshot);
+  let uploaded = "";
+  let sent: unknown = null;
+  await page.route("**/_palomar/media?*", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(
+      new URL(route.request().url()).searchParams.get("phone_number_id"),
+    ).toBe("1000000000000201");
+    expect(route.request().headers()["authorization"]).toBeUndefined();
+    uploaded = route.request().postData() ?? "";
+    await route.fulfill({ status: 200, json: { id: "777000111" } });
+  });
+  await page.route(
+    "**/_palomar/sessions/15551230001/messages",
+    async (route) => {
+      sent = route.request().postDataJSON();
+      await route.fulfill({ status: 200, json: { data: {} } });
+    },
+  );
+  await page.goto("/simulator");
+  const phone = page.getByRole("article", { name: "Ana's simulated phone" });
+  const chooser = page.waitForEvent("filechooser");
+  await phone
+    .getByRole("button", { name: "Attach media as Ana", exact: true })
+    .click();
+  await (
+    await chooser
+  ).setFiles({
+    name: "receipt.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("%PDF-1.4 test"),
+  });
+  await expect.poll(() => sent).not.toBeNull();
+  expect(uploaded).toContain('filename="receipt.pdf"');
+  expect(sent).toMatchObject({
+    phone_number_id: "1000000000000201",
+    type: "document",
+    document: { id: "777000111" },
+  });
+});
+
+test("paperclip explains an unsupported file without uploading it", async ({
+  page,
+}) => {
+  await useSnapshot(page, snapshot);
+  let uploads = 0;
+  await page.route("**/_palomar/media?*", async (route) => {
+    uploads += 1;
+    await route.abort();
+  });
+  await page.goto("/simulator");
+  const phone = page.getByRole("article", { name: "Ana's simulated phone" });
+  const chooser = page.waitForEvent("filechooser");
+  await phone
+    .getByRole("button", { name: "Attach media as Ana", exact: true })
+    .click();
+  await (
+    await chooser
+  ).setFiles({
+    name: "animation.gif",
+    mimeType: "image/gif",
+    buffer: Buffer.from("GIF89a"),
+  });
+  await expect(
+    phone.getByText(/animation\.gif is not a media type/),
+  ).toBeVisible();
+  expect(uploads).toBe(0);
 });

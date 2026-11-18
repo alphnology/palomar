@@ -16,6 +16,7 @@ import { WebhookJournal } from "../features/webhooks/WebhookJournal";
 import { QuickSend } from "../features/messaging/QuickSend";
 import { StructuredPanel } from "../features/messaging/StructuredMessages";
 import { ReactionPanel } from "../features/messaging/ConversationActions";
+import { MessageLog } from "../features/messaging/MessageLog";
 import { FaultPanel } from "../features/diagnostics/FaultPanel";
 import { RequestTable } from "../features/diagnostics/RequestLog";
 import { SettingsPanel } from "../features/settings/SettingsPanel";
@@ -83,7 +84,7 @@ export function Portal({
             flows: "Flows",
             media: "Media library",
             webhooks: "Webhooks",
-            messages: "Send messages",
+            messages: "Messages",
             "api-log": "API activity",
             faults: "Fault injection",
           }[page] ?? page
@@ -110,6 +111,7 @@ export function Portal({
           <QuickSend {...scope} />
           <StructuredPanel {...scope} />
           <ReactionPanel {...scope} />
+          <MessageLog state={state} />
         </>
       )}
       {page === "faults" && <FaultPanel {...scope} />}

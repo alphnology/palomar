@@ -51,6 +51,29 @@ pub(crate) async fn media(State(state): State<AppState>) -> Json<Value> {
     Json(json!({"data": state.inner.db.read().media.values().collect::<Vec<_>>()}))
 }
 
+/// Stores a file a simulated user is about to send, owned by the business number that
+/// will receive it, so the bot downloads it like any other inbound media.
+pub(crate) async fn upload_media(
+    State(state): State<AppState>,
+    Extension(trace): Extension<RequestId>,
+    request: Request,
+) -> Result<Json<Value>, GraphError> {
+    let params = Params::from_headers_query(request.headers(), request.uri().query(), &trace)?;
+    let phone = params
+        .required("phone_number_id")
+        .map_err(|error| GraphError::engine(&trace, error))?
+        .to_owned();
+    crate::media::upload(
+        &state,
+        &phone,
+        &trace,
+        request,
+        crate::media::Uploader::Simulator,
+    )
+    .await
+    .map(Json)
+}
+
 pub(crate) async fn webhooks(State(state): State<AppState>) -> Json<Value> {
     Json(json!({"data": state.inner.db.read().webhooks}))
 }

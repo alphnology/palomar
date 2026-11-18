@@ -25,7 +25,30 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import type { Message, Session, Snapshot } from "../../protocol";
 
-import { sendJson, failure } from "../../lib/api/messages";
+import { sendJson, failure, resultId } from "../../lib/api/messages";
+import { readJson, request } from "../../lib/api/client";
+import { mediaKind, mediaSendPayload } from "../media/MediaSender";
+// The media types Palomar validates, matching what WhatsApp lets users send.
+const MEDIA_ACCEPT = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "audio/aac",
+  "audio/amr",
+  "audio/mpeg",
+  "audio/mp4",
+  "audio/ogg",
+  "video/mp4",
+  "video/3gpp",
+  "text/plain",
+  "application/pdf",
+  "application/msword",
+  "application/vnd.ms-excel",
+  "application/vnd.ms-powerpoint",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+].join(",");
 function statusLabel(message: Message): string {
   if (message.status === "failed")
     return `Failed (#${message.error?.code ?? "unknown"})`;
@@ -99,7 +122,7 @@ export function ChatPhone({
   const [error, setError] = useState<string | null>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
-  const tools = useRef<HTMLDivElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
   const last = messages.at(-1);
   const typing =
     connected &&
@@ -214,6 +237,42 @@ export function ChatPhone({
     } catch (error) {
       if (currentPhone.current === owner) setError(failure(error));
       return false;
+    } finally {
+      inFlight.current = false;
+      setPending(false);
+    }
+  }
+  // A file picked with the paperclip is stored for the business number, then sent
+  // as this user's media message, as WhatsApp does when a user shares a file.
+  async function attach(file: File) {
+    if (inFlight.current || !phone) return;
+    inFlight.current = true;
+    const owner = phone.id;
+    setPending(true);
+    setError(null);
+    try {
+      const kind = mediaKind(file.type);
+      if (!kind)
+        throw new Error(
+          `${file.name} is not a media type WhatsApp accepts. Choose an image, video, audio, sticker, or document.`,
+        );
+      const form = new FormData();
+      form.set("file", file);
+      const id = resultId(
+        await readJson(
+          await request(
+            `/_palomar/media?phone_number_id=${encodeURIComponent(owner)}`,
+            { method: "POST", body: form },
+          ),
+        ),
+      );
+      if (!id) throw new Error("The emulator returned no media ID.");
+      await sendJson(`/_palomar/sessions/${session.wa_id}/messages`, "POST", {
+        ...mediaSendPayload(kind, id, session.wa_id, "", ""),
+        phone_number_id: owner,
+      });
+    } catch (error) {
+      if (currentPhone.current === owner) setError(failure(error));
     } finally {
       inFlight.current = false;
       setPending(false);
@@ -582,17 +641,7 @@ export function ChatPhone({
                   className="attach-button"
                   aria-label={`Attach media as ${session.name}`}
                   disabled={!enabled || !session.online || !phone}
-                  onClick={() => {
-                    const panel =
-                      tools.current?.querySelector<HTMLDetailsElement>(
-                        ".inbound-media",
-                      );
-                    if (panel) {
-                      panel.open = true;
-                      panel.scrollIntoView({ block: "nearest" });
-                      panel.querySelector<HTMLSelectElement>("select")?.focus();
-                    }
-                  }}
+                  onClick={() => picker.current?.click()}
                 >
                   <svg
                     viewBox="0 0 24 24"
@@ -604,6 +653,19 @@ export function ChatPhone({
                     <path d="m20 11-8 8a5 5 0 0 1-7-7l9-9a3 3 0 0 1 4 4l-9 9a1 1 0 0 1-2-2l8-8" />
                   </svg>
                 </button>
+                <input
+                  ref={picker}
+                  type="file"
+                  hidden
+                  tabIndex={-1}
+                  aria-label={`File to send as ${session.name}`}
+                  accept={MEDIA_ACCEPT}
+                  onChange={(event) => {
+                    const file = event.currentTarget.files?.[0];
+                    event.currentTarget.value = "";
+                    if (file) void attach(file);
+                  }}
+                />
               </div>
               <button
                 disabled={
@@ -619,7 +681,7 @@ export function ChatPhone({
           </>
         )}
       </div>
-      <div className="simulator-message-tools" ref={tools}>
+      <div className="simulator-message-tools">
         {phone && (
           <StructuredComposer
             disabled={!enabled || !session.online}
