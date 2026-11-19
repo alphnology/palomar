@@ -60,6 +60,14 @@ sites and local apps open normally; frames and subresources are not. `GET /healt
 CLI/SDK calls can omit browser headers. Local controls remain administrative tools;
 this request policy does not turn them into authenticated remote administration.
 
+### Light and dark themes
+
+The portal, the simulator and the one-user chat page come in light and dark themes.
+The switch in the top bar picks **Light**, **Dark**, or **System**, which follows the
+operating system's setting and is the default. The choice is saved in that browser's
+local storage, applies to every Palomar page there, and never reaches the server. The
+simulated phones switch to WhatsApp's own dark colors.
+
 ## Configuration
 
 Flags override their corresponding environment variables. Defaults are deterministic.

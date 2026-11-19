@@ -4,7 +4,7 @@
   flex-direction: column;
   height: 100dvh;
   overflow: hidden;
-  background: #e9e5df;
+  background: var(--wa-page);
 }
 .user-chat-app .user-chat-bar {
   display: flex;
@@ -83,7 +83,7 @@
   font-weight: 600;
 }
 .user-chat-app .user-chat-presence.is-online {
-  color: #1d6b4f;
+  color: var(--wa-online);
 }
 .user-chat-notice {
   margin: 8px 16px 0;
@@ -129,7 +129,7 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  border-right: 1px solid #e9edef;
+  border-right: 1px solid var(--wa-divider);
 }
 .user-chat-app .web-sidebar .whatsapp-chat-list {
   flex: 1;
@@ -155,10 +155,10 @@
   max-width: 360px;
   padding: 24px;
   text-align: center;
-  color: #54656f;
+  color: var(--wa-text-soft);
 }
 .web-placeholder h2 {
-  color: #111b21;
+  color: var(--wa-text);
   font-size: var(--text-xl);
   font-weight: 400;
   margin-bottom: 8px;
@@ -181,7 +181,7 @@
   .user-chat-app .user-chat-main {
     padding: 0;
   }
-  /* Keep the bar to two lines: presence shows as a dot, the account gets its own row. */
+  /* Keep the bar to two lines: presence shows as a dot, the account moves to the second row. */
   .user-chat-app .user-chat-presence {
     padding: 8px;
     margin-left: auto;
@@ -204,10 +204,14 @@
   .user-chat-app .user-chat-bar {
     padding: 8px 12px;
   }
+  /* The second row holds the account and the theme switch. */
   .user-chat-account {
     order: 5;
-    flex-basis: 100%;
+    flex: 1 1 60%;
     max-width: none;
+  }
+  .user-chat-app .theme-switch {
+    order: 6;
   }
 }
 
@@ -226,7 +230,7 @@
 }
 .chat-row-time {
   flex-shrink: 0;
-  color: #667781;
+  color: var(--wa-text-muted);
   font-size: 11px;
 }
 .chat-header-actions {
@@ -237,7 +241,7 @@
 .simulator-app .chat-header-actions .ui-button {
   background: #ffffff1f;
   border-color: #ffffff3d;
-  color: #fff;
+  color: var(--wa-on-header);
   padding: 6px 10px;
   font-size: var(--text-xs);
 }
@@ -251,7 +255,7 @@
 /* Inside the WhatsApp screens, focus follows WhatsApp's green instead of the portal coral. */
 .simulator-app .phone,
 .user-chat-app .web-sidebar {
-  --focus: #0f7a62;
+  --focus: var(--wa-focus);
 }
 
 /* Simulator phones link to their own single-user window. */

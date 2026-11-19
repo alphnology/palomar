@@ -3,12 +3,12 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #9a7d50;
+  background: var(--idle);
   flex-shrink: 0;
 }
 
 .dot.online {
-  background: #298266;
+  background: var(--online);
   box-shadow: 0 0 0 3px #29826612;
 }
 
@@ -20,8 +20,8 @@
 
 .secondary {
   padding: 11px 16px;
-  border: 1px solid #d8dce3;
-  background: #fff;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
   border-radius: 7px;
   font-size: 12px;
   font-weight: 600;
@@ -40,7 +40,7 @@
 }
 
 .panel {
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 24px;
@@ -61,7 +61,7 @@
 .tag {
   font-size: var(--text-xs);
   font-weight: 500;
-  color: #4f4f55;
+  color: var(--text-strong);
   background: var(--surface-muted);
   border: 1px solid var(--border);
   border-radius: 999px;
@@ -71,9 +71,9 @@
 
 .copy {
   font-size: 12px;
-  background: #f6f7f8;
+  background: var(--surface-muted);
   padding: 5px 9px;
-  color: #576478;
+  color: var(--text-soft);
   border: 1px solid var(--border);
   border-radius: 4px;
 }
@@ -83,8 +83,8 @@
   display: inline-flex;
   align-items: center;
   gap: 22px;
-  background: #ff6a5a;
-  color: #16223a;
+  background: var(--accent);
+  color: var(--on-accent);
   border-radius: 6px;
   padding: 10px 14px;
   font-size: 12px;
@@ -101,16 +101,16 @@
 }
 
 .http-status {
-  color: #216c55;
-  background: #edf7f1;
+  color: var(--success-text);
+  background: var(--success-bg);
   border-radius: 4px;
   padding: 3px 7px;
   font-size: 12px;
 }
 
 .http-status.failure {
-  background: #fff0ed;
-  color: #b23e2f;
+  background: var(--danger-bg);
+  color: var(--danger-text);
 }
 
 .empty {
@@ -122,10 +122,10 @@
 
 .notice {
   padding: 12px 16px;
-  background: #fff3dd;
-  border: 1px solid #edd6ad;
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
   border-radius: 6px;
-  color: #6f542e;
+  color: var(--warn-text);
   font-size: 12px;
   margin-bottom: 20px;
 }
@@ -148,9 +148,9 @@
   font-size: 12px;
 }
 .notice.error {
-  background: #fff0ed;
-  border-color: #f1c9bf;
-  color: #a53628;
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+  color: var(--danger-text);
 }
 
 .bubble-icon {
@@ -160,8 +160,8 @@
   display: grid;
   place-items: center;
   margin: 0 auto 18px;
-  background: #faf8f3;
-  border: 1px solid #ddd8cc;
+  background: var(--surface-muted);
+  border: 1px solid var(--border-strong);
   border-radius: 16px;
   color: var(--coral);
 }
@@ -169,9 +169,9 @@
 .business-chip {
   font-size: 12px;
   line-height: 1.8;
-  color: #746b60;
+  color: var(--text-soft);
   display: block;
-  border-top: 1px solid #d9d2c6;
+  border-top: 1px solid var(--border-strong);
   margin-top: 24px;
   padding-top: 16px;
 }
@@ -197,32 +197,32 @@
 
 .action-notice {
   font-size: 12px;
-  color: #216c55;
+  color: var(--success-text);
   margin-top: 14px;
 }
 
 .action-error {
   font-size: 12px;
-  color: #a53628;
+  color: var(--danger-text);
   margin-top: 10px;
 }
 
 .from-business {
-  background: #fff;
+  background: var(--surface);
   margin-right: 12px;
 }
 
 .from-user {
-  background: #daf0e0;
+  background: var(--wa-out);
   margin-left: 12px;
 }
 
 .status-read {
-  color: #226c92;
+  color: var(--info-text);
 }
 
 .status-failed {
-  color: #a53628;
+  color: var(--danger-text);
 }
 
 .callback-summary {
@@ -277,28 +277,28 @@
 /* Form primitives: explicit variants avoid changing chat, icon, and row controls. */
 .workspace-app .ui-button {
   padding: 9px 13px;
-  border: 1px solid #d4d8d4;
-  background: #fff;
-  color: #243329;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-strong);
   font-size: 12px;
   font-weight: 600;
   line-height: 1.4;
 }
 .workspace-app .ui-button:hover:not(:disabled) {
-  background: #edf1ed;
+  background: var(--surface-hover);
 }
 .workspace-app .ui-button--primary {
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   border-color: var(--accent);
 }
 .workspace-app .ui-button--danger {
-  background: #fff1ef;
-  border-color: #e8bdb7;
-  color: #a32d23;
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+  color: var(--danger-text);
 }
 .workspace-app .ui-button--danger:hover:not(:disabled) {
-  background: #f9ddd8;
+  background: var(--danger-bg-hover);
 }
 .workspace-app .checkbox-row {
   font-size: var(--text-base);
@@ -320,15 +320,15 @@
   flex: 1 1 180px;
 }
 .notice.success {
-  background: #edf7ee;
-  border-color: #c5dfc8;
-  color: #285d36;
+  background: var(--success-bg);
+  border-color: var(--success-border);
+  color: var(--success-text);
 }
 
 .workspace-app .ui-button--primary:hover:not(:disabled) {
   background: var(--accent-hover);
   border-color: var(--accent-hover);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 .webhook-fields td {
@@ -353,7 +353,7 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-size: 12px;
-  background: #f4f4f3;
+  background: var(--surface-sunken);
   padding: 12px;
 }
 
@@ -370,7 +370,7 @@
   display: block;
   width: 100%;
   padding: 6px 8px;
-  border-top: 1px solid rgb(0 0 0 / 8%);
+  border-top: 1px solid var(--divider);
   text-align: center;
   color: var(--accent);
 }
@@ -386,7 +386,7 @@
 
 .template-preview-buttons li {
   padding: 2px 8px;
-  border: 1px solid #d4d8d4;
+  border: 1px solid var(--border-strong);
   border-radius: 999px;
   font-size: 12px;
 }
@@ -401,7 +401,7 @@
 .interactive-message .interactive-link {
   display: block;
   padding: 6px 8px;
-  border-top: 1px solid rgb(0 0 0 / 8%);
+  border-top: 1px solid var(--divider);
   text-align: center;
   color: var(--accent);
 }
@@ -523,10 +523,10 @@
   margin: 0;
   padding: 4px;
   list-style: none;
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 10px;
-  box-shadow: 0 12px 32px #111b2122;
+  box-shadow: 0 12px 32px var(--shadow);
   text-align: start;
   font-size: 13px;
   font-weight: 400;
@@ -541,7 +541,7 @@
   overflow-wrap: anywhere;
 }
 .long-select-list [role="option"].active {
-  background: #f3f6f4;
+  background: var(--surface-selected);
 }
 .long-select-list [role="option"][aria-selected="true"] span {
   font-weight: 650;
@@ -558,9 +558,9 @@
 
 /* Disabled primary actions go neutral; a faded accent reads as pink, not unavailable. */
 .workspace-app .ui-button--primary:disabled {
-  background: #e7e7e4;
-  border-color: #e7e7e4;
-  color: #77777c;
+  background: var(--disabled-bg);
+  border-color: var(--disabled-bg);
+  color: var(--disabled-text);
   opacity: 1;
 }
 
@@ -609,4 +609,46 @@
   font-weight: 600;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+/* Theme switch: light, dark or the system's choice. */
+.theme-switch {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--canvas);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+.workspace-app .theme-switch button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+}
+.workspace-app .theme-switch button:hover {
+  color: var(--ink);
+}
+.workspace-app .theme-switch button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 1px 3px var(--shadow);
+}
+.theme-switch svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* The logo comes in an ink version for each theme. */
+.on-dark,
+:root[data-theme="dark"] .on-light {
+  display: none;
+}
+:root[data-theme="dark"] .on-dark {
+  display: block;
 }

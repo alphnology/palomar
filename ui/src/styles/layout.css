@@ -6,7 +6,7 @@
 
 .topbar {
   min-height: 88px;
-  background: #fff;
+  background: var(--surface);
   border-bottom: 1px solid var(--border);
   padding: 20px 5%;
   display: flex;
@@ -29,7 +29,7 @@
   font-size: 12px;
   letter-spacing: 1.4px;
   color: var(--muted);
-  border-left: 1px solid #d8dce3;
+  border-left: 1px solid var(--border-strong);
   padding-left: 18px;
   max-width: 82px;
 }
@@ -95,7 +95,7 @@ main {
 
 .metric {
   padding: 22px 24px;
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 10px;
   display: flex;
@@ -148,8 +148,8 @@ footer {
   justify-content: space-between;
   gap: 20px;
   font-size: 12px;
-  color: #5f6672;
-  background: #fff;
+  color: var(--text-soft);
+  background: var(--surface);
 }
 
 .send-footer {

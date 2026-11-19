@@ -82,14 +82,14 @@ th {
   font-weight: 500;
   color: var(--muted);
   padding: 12px 10px;
-  background: #f7f8fa;
+  background: var(--surface-muted);
   border-bottom: 1px solid var(--border);
 }
 
 td {
   font-size: var(--text-sm);
   padding: 12px 10px;
-  border-bottom: 1px solid #f0f1f4;
+  border-bottom: 1px solid var(--divider);
 }
 
 tbody tr:last-child td {

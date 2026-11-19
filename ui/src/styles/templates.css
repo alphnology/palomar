@@ -24,7 +24,7 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   padding: 1rem;
-  background: #faf8f4;
+  background: var(--surface-muted);
   border-radius: 6px;
 }
 

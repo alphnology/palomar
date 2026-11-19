@@ -25,30 +25,100 @@
   font-synthesis: none;
   font-weight: 400;
   line-height: 1.5;
+  /* Light, dark or the system's choice: tokens pick a side with light-dark(), and
+     data-theme on <html> (set by the theme switch) pins one. */
+  color-scheme: light dark;
   /* Ink and surfaces. */
-  --ink: #18181b;
+  --ink: light-dark(#18181b, #ececee);
   --navy: var(--ink);
-  --muted: #6b6b70;
-  --canvas: #f4f4f3;
-  --surface: #ffffff;
-  --surface-muted: #fafaf9;
-  /* Palomar coral, darkened from the logo so white labels and coral text pass 4.5:1. */
-  --accent: #c53d2b;
-  --accent-hover: #a93424;
-  --accent-soft: #fdeee9;
-  --accent-border: #f2c4b8;
+  --muted: light-dark(#6b6b70, #a1a1a8);
+  --text-strong: light-dark(#3f3f46, #d4d4d8);
+  --text-soft: light-dark(#626366, #a8a8ae);
+  --canvas: light-dark(#f4f4f3, #111113);
+  --surface: light-dark(#ffffff, #1a1a1d);
+  --surface-muted: light-dark(#fafaf9, #202023);
+  --surface-sunken: light-dark(#f4f4f3, #151517);
+  --surface-hover: light-dark(#eeefed, #26262a);
+  --surface-selected: light-dark(#f3f6f4, #23292a);
+  --surface-info: light-dark(#f0f7fb, #1a2730);
+  --border: light-dark(#e6e6e3, #2c2c30);
+  --border-strong: light-dark(#dededb, #3a3a3f);
+  --divider: light-dark(#f0f1f4, #26262a);
+  --shadow: light-dark(rgb(24 24 27 / 12%), rgb(0 0 0 / 45%));
+  /* Palomar coral, darkened from the logo so white labels and coral text pass 4.5:1;
+     lighter on dark surfaces, where labels on it turn dark. */
+  --accent: light-dark(#c53d2b, #f0806d);
+  --accent-hover: light-dark(#a93424, #f59b8b);
+  --accent-soft: light-dark(#fdeee9, #3a201c);
+  --accent-border: light-dark(#f2c4b8, #6b342b);
+  --on-accent: light-dark(#ffffff, #1c1210);
   --coral: var(--accent);
   --focus: var(--accent);
+  /* Status colors. */
+  --warn-bg: light-dark(#fff3dd, #2e2615);
+  --warn-border: light-dark(#edd6ad, #5a4724);
+  --warn-text: light-dark(#6f542e, #e8c98f);
+  --danger-bg: light-dark(#fff0ed, #36191a);
+  --danger-bg-hover: light-dark(#f9ddd8, #4a2223);
+  --danger-border: light-dark(#f1c9bf, #6e3230);
+  --danger-text: light-dark(#a53628, #f49a8c);
+  --success-bg: light-dark(#edf7ee, #16271c);
+  --success-border: light-dark(#c5dfc8, #2d5236);
+  --success-tag-bg: light-dark(#dcebd5, #234030);
+  --success-text: light-dark(#216c55, #8fd4a4);
+  --info-text: light-dark(#226c92, #86c3e6);
+  --idle: light-dark(#9a7d50, #c6a36d);
+  --online: light-dark(#298266, #3fbf8f);
+  --disabled-bg: light-dark(#e7e7e4, #2a2a2e);
+  --disabled-text: light-dark(#77777c, #8a8a90);
   /* Type steps; nothing in the portal goes below 12px. */
   --text-xs: 12px;
   --text-sm: 13px;
   --text-base: 14px;
   --text-lg: 17px;
   --text-xl: 22px;
-  /* Lighter than muted hints, still 4.7:1 on white. */
-  --placeholder: #737378;
-  --error-text: #9f1d1d;
-  --border: #e6e6e3;
+  /* Lighter than muted hints, still 4.5:1 on the surface. */
+  --placeholder: light-dark(#737378, #8e8e95);
+  --error-text: var(--danger-text);
+  /* WhatsApp, in its own light and dark colors. */
+  --phone-bezel: light-dark(#243047, #3a4250);
+  --wa-page: light-dark(#e9e5df, #0c1317);
+  --wa-panel: light-dark(#ffffff, #111b21);
+  --wa-panel-muted: light-dark(#f0f2f5, #202c33);
+  --wa-divider: light-dark(#e9edef, #222d34);
+  --wa-header: light-dark(#075e54, #202c33);
+  --wa-on-header: light-dark(#ffffff, #e9edef);
+  --wa-on-header-soft: light-dark(#d5e8e1, #aebac1);
+  --wa-avatar-bg: light-dark(#d5e8e1, #103529);
+  --wa-avatar-text: light-dark(#075e54, #7ae3c3);
+  --wa-wallpaper: light-dark(#efeae2, #0b141a);
+  --wa-dots-1: light-dark(#a198861b, #ffffff0a);
+  --wa-dots-2: light-dark(#a1988614, #ffffff06);
+  --wa-date-bg: light-dark(#fffdf5, #182229);
+  --wa-chip: light-dark(#ffffff99, #ffffff14);
+  --wa-text: light-dark(#111b21, #e9edef);
+  --wa-text-soft: light-dark(#54656f, #aebac1);
+  --wa-text-muted: light-dark(#667781, #8d9da7);
+  --wa-in: light-dark(#ffffff, #202c33);
+  --wa-out: light-dark(#d9fdd3, #005c4b);
+  --wa-tick-read: light-dark(#259dcd, #53bdeb);
+  --wa-quote-bar: light-dark(#06a884, #06cf9c);
+  --wa-quote-bg: light-dark(#00000009, #ffffff0d);
+  --wa-quote-name: light-dark(#087e6c, #06cf9c);
+  --wa-send: light-dark(#008069, #00a884);
+  --wa-on-send: light-dark(#ffffff, #111b21);
+  --wa-online: light-dark(#147957, #3ecf8e);
+  --wa-selected-bg: light-dark(#e7f0e9, #1a2e27);
+  --wa-selected-border: light-dark(#cdded2, #24453a);
+  --wa-phone-border: light-dark(#cdd6d1, #2a3942);
+  --wa-focus: light-dark(#0f7a62, #06cf9c);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }
 
 ::selection {

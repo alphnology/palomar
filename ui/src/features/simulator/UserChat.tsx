@@ -9,6 +9,7 @@ import type { ChatView, Route } from "../../app/router";
 import { Link, useNavigation, userChatHref } from "../../app/router";
 import { ChatPhone } from "../messaging/ChatPhone";
 import { LongSelect } from "../../components/ui/LongSelect";
+import { ThemeSwitch } from "../../components/ui/ThemeSwitch";
 import { useCredential } from "../../state/credentials";
 import { controlRequest } from "../../lib/api/client";
 import { failure } from "../../lib/api/messages";
@@ -181,6 +182,7 @@ export function UserChat({
             </button>
           ))}
         </div>
+        <ThemeSwitch />
         <button
           type="button"
           className={`user-chat-presence ${session.online ? "is-online" : ""}`}

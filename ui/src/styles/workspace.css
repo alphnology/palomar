@@ -39,7 +39,7 @@
   padding: 8px 28px 8px 8px;
 }
 .account-context .long-select input:focus {
-  background: #fff;
+  background: var(--surface);
   box-shadow: inset 0 0 0 1px var(--border);
 }
 .surface-link {
@@ -80,7 +80,7 @@
   margin-bottom: 22px;
 }
 .workspace-app .metric {
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 14px;
   padding: 18px 20px;
@@ -94,7 +94,7 @@
 .workspace-app .primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   border-radius: 10px;
 }
 .workspace-app .primary:hover {
@@ -106,7 +106,7 @@
 .workspace-app input,
 .workspace-app select,
 .workspace-app textarea {
-  border-color: #dededb;
+  border-color: var(--border-strong);
   border-radius: 8px;
 }
 .workspace-app code,
@@ -135,7 +135,7 @@
   font-size: 13px;
 }
 .workspace-app th {
-  background: #fafaf9;
+  background: var(--surface-muted);
   color: var(--muted);
   font-weight: 500;
 }
@@ -167,7 +167,7 @@
 .account-business a {
   padding: 10px;
   border-radius: 8px;
-  background: #f4f4f3;
+  background: var(--surface-sunken);
 }
 .account-business small {
   color: var(--muted);
@@ -209,7 +209,7 @@
 }
 .activity-list li {
   padding: 12px 0;
-  border-bottom: 1px solid #efefed;
+  border-bottom: 1px solid var(--divider);
 }
 .activity-list p {
   margin: 7px 0;
@@ -248,7 +248,7 @@
   overflow-wrap: anywhere;
 }
 .selected-row {
-  background: #f3f6f4;
+  background: var(--surface-selected);
 }
 @media (max-width: 1000px) {
   .webhook-workspace {
@@ -330,15 +330,15 @@
   gap: 6px;
 }
 .template-list button {
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--border);
   padding: 12px;
   text-align: left;
   overflow-wrap: anywhere;
 }
 .template-list button.selected {
-  background: #f3f6f4;
-  border-color: #c7d3c9;
+  background: var(--surface-selected);
+  border-color: var(--border-strong);
 }
 .template-list small {
   color: var(--muted);

@@ -9,6 +9,8 @@ import type { Route } from "./router";
 import { Link, useNavigation, portalHref } from "./router";
 import { useLive } from "../state/LiveProvider";
 import { Button } from "../components/ui/Primitives";
+import { ThemeSwitch } from "../components/ui/ThemeSwitch";
+import wordmarkDark from "../assets/palomar-wordmark-dark.svg";
 export function Layout({
   route,
   children,
@@ -92,7 +94,8 @@ export function Layout({
           </button>
         )}
         <Link className="brand" href="/portal">
-          <img src="/palomar-wordmark.svg" alt="Palomar" />
+          <img className="on-light" src="/palomar-wordmark.svg" alt="Palomar" />
+          <img className="on-dark" src={wordmarkDark} alt="Palomar" />
         </Link>
         <div className="account-context">
           {route.surface === "portal" ? (
@@ -168,6 +171,7 @@ export function Layout({
                 ? "Reconnecting…"
                 : "Connecting…"}
         </div>
+        <ThemeSwitch />
         <Link
           className="secondary surface-link"
           href={

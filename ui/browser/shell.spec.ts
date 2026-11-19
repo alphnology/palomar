@@ -236,6 +236,48 @@ test("portal remains usable at a mobile viewport", async ({ page }) => {
   });
 });
 
+test("theme switch pins light or dark and returns to the system", async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/portal");
+  const root = page.locator("html");
+  const theme = page.getByRole("group", { name: "Theme" });
+  await expect(root).toHaveAttribute("data-theme", "dark");
+  await expect(theme.getByRole("button", { name: "System" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  const surface = () =>
+    page.evaluate(
+      () => getComputedStyle(document.documentElement).backgroundColor,
+    );
+  const dark = await surface();
+
+  await theme.getByRole("button", { name: "Light" }).click();
+  await expect(root).toHaveAttribute("data-theme", "light");
+  expect(await surface()).not.toBe(dark);
+  // The choice survives a reload and reaches the standalone chat page.
+  await page.goto("/simulator/users/15551230001");
+  await expect(root).toHaveAttribute("data-theme", "light");
+  await expect(
+    page
+      .getByRole("group", { name: "Theme" })
+      .getByRole("button", { name: "Light" }),
+  ).toHaveAttribute("aria-pressed", "true");
+
+  await page
+    .getByRole("group", { name: "Theme" })
+    .getByRole("button", { name: "System" })
+    .click();
+  await expect(root).toHaveAttribute("data-theme", "dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(root).toHaveAttribute("data-theme", "light");
+  expect(
+    await page.evaluate(() => localStorage.getItem("palomar-theme")),
+  ).toBeNull();
+});
+
 test("portal sends approved templates with positional parameters", async ({
   page,
 }) => {

@@ -5,7 +5,7 @@
   padding: 0 16px;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: #fff;
+  background: var(--surface);
 }
 .portal-app .disclosure[open] {
   padding-bottom: 16px;
@@ -46,7 +46,7 @@
   transform: rotate(45deg);
 }
 .portal-app .disclosure > summary:hover {
-  background: #fafaf9;
+  background: var(--surface-muted);
 }
 .portal-app .disclosure--card {
   padding: 0 22px;
@@ -114,7 +114,7 @@
   align-items: center;
   gap: 8px 12px;
   padding: 10px 0;
-  border-bottom: 1px solid #f0f1f4;
+  border-bottom: 1px solid var(--divider);
   font-size: 13px;
 }
 .portal-app .fault-rules li .ui-button {
@@ -169,7 +169,7 @@
   transform: rotate(45deg);
 }
 .portal-app .request-panel .row-toggle:hover {
-  background: #f4f4f3;
+  background: var(--surface-sunken);
 }
 .portal-app .request-panel tr:has(+ tr.request-detail) td {
   border-bottom: 0;
@@ -231,18 +231,18 @@
   display: block;
 }
 .portal-app .row-select .capture-id {
-  color: #646a73;
+  color: var(--text-soft);
   font-size: 12px;
 }
 .portal-app .delivery-details tr.new-attempt td {
-  background: #f1f7ee;
+  background: var(--success-bg);
 }
 .portal-app .new-attempt-tag {
   margin-left: 8px;
   padding: 1px 6px;
   border-radius: 999px;
-  background: #dcebd5;
-  color: #24481a;
+  background: var(--success-tag-bg);
+  color: var(--success-text);
   font-size: 12px;
   font-weight: 600;
 }
@@ -287,10 +287,10 @@
   left: 0;
   width: min(360px, 90vw);
   padding: 10px;
-  border: 1px solid #dededb;
+  border: 1px solid var(--border-strong);
   border-radius: 10px;
-  background: #fff;
-  box-shadow: 0 8px 24px rgb(24 24 27 / 12%);
+  background: var(--surface);
+  box-shadow: 0 8px 24px var(--shadow);
 }
 .waba-finder-panel input {
   width: 100%;
@@ -311,7 +311,7 @@
 }
 .waba-finder-panel a:hover,
 .waba-finder-panel a:focus-visible {
-  background: #f4f4f3;
+  background: var(--surface-sunken);
 }
 .waba-finder-panel small {
   display: block;

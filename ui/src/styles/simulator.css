@@ -8,12 +8,12 @@
   padding-top: 0;
 }
 .simulator-app .session-choice.selected {
-  background: #e7f0e9;
-  border-color: #cdded2;
+  background: var(--wa-selected-bg);
+  border-color: var(--wa-selected-border);
 }
 .simulator-app .session-rail .avatar {
-  background: #d5e8e1;
-  color: #075e54;
+  background: var(--wa-avatar-bg);
+  color: var(--wa-avatar-text);
 }
 .simulator-app .simulator-settings {
   padding: 0;
@@ -48,8 +48,8 @@
   max-width: 440px;
   min-width: 0;
   padding: 12px;
-  background: #fafaf9;
-  border: 1px solid #dcdcd8;
+  background: var(--surface-muted);
+  border: 1px solid var(--border-strong);
   border-radius: 18px;
 }
 .simulator-device-label {
@@ -69,7 +69,7 @@
 }
 .simulator-device-label small {
   display: block;
-  color: #667781;
+  color: var(--wa-text-muted);
   font-size: 11px;
 }
 .simulator-presence {
@@ -77,11 +77,11 @@
   gap: 6px;
   align-items: center;
   font-size: 11px;
-  color: #667781;
+  color: var(--wa-text-muted);
   white-space: nowrap;
 }
 .simulator-presence.is-online {
-  color: #147957;
+  color: var(--wa-online);
 }
 .simulator-app .phone-actions {
   display: flex;
@@ -106,25 +106,25 @@
      so the composer is reachable without scrolling inside a laptop screen. */
   height: clamp(440px, calc(100dvh - 190px), 720px);
   min-height: 440px;
-  border: 1px solid #cdd6d1;
+  border: 1px solid var(--wa-phone-border);
   border-radius: 14px;
-  background: #efeae2;
+  background: var(--wa-wallpaper);
   box-shadow: 0 3px 10px #0b141a0a;
 }
 .simulator-app .chat-header {
   min-height: 66px;
   padding: 12px 10px;
   gap: 8px;
-  background: #075e54;
-  color: #fff;
+  background: var(--wa-header);
+  color: var(--wa-on-header);
   border: 0;
   flex-shrink: 0;
 }
 .simulator-app .chat-header .avatar {
   width: 36px;
   height: 36px;
-  background: #d5e8e1;
-  color: #075e54;
+  background: var(--wa-avatar-bg);
+  color: var(--wa-avatar-text);
   font-size: 12px;
 }
 .simulator-app .chat-header h2 {
@@ -136,7 +136,7 @@
   white-space: nowrap;
 }
 .simulator-app .chat-header p {
-  color: #d5e8e1;
+  color: var(--wa-on-header-soft);
   font-size: 11px;
   margin-top: 3px;
 }
@@ -150,7 +150,7 @@
   height: 32px;
   border: 0;
   background: transparent;
-  color: #fff;
+  color: var(--wa-on-header);
   flex-shrink: 0;
 }
 .chat-back svg {
@@ -163,17 +163,17 @@
 }
 .chat-local-label {
   font-size: 11px;
-  color: #d5e8e1;
+  color: var(--wa-on-header-soft);
 }
 .simulator-app .chat-body {
   display: flex;
   flex-direction: column;
   padding: 12px 12px 22px;
   gap: 0;
-  background-color: #efeae2;
+  background-color: var(--wa-wallpaper);
   background-image:
-    radial-gradient(ellipse at center, #a198861b 1px, transparent 1.5px),
-    radial-gradient(ellipse at center, #a1988614 2px, transparent 2.5px);
+    radial-gradient(ellipse at center, var(--wa-dots-1) 1px, transparent 1.5px),
+    radial-gradient(ellipse at center, var(--wa-dots-2) 2px, transparent 2.5px);
   background-size:
     19px 23px,
     43px 39px;
@@ -185,8 +185,8 @@
   align-self: center;
   margin: 10px 0 14px;
   padding: 5px 10px;
-  background: #fffdf5;
-  color: #54656f;
+  background: var(--wa-date-bg);
+  color: var(--wa-text-soft);
   box-shadow: 0 1px 1px #0b141a1a;
   font-size: 11px;
   letter-spacing: 0;
@@ -197,7 +197,7 @@
   margin: auto 8px;
   padding: 24px 12px;
   align-self: center;
-  color: #54656f;
+  color: var(--wa-text-soft);
 }
 .simulator-app .chat-welcome h3 {
   font-size: 14px;
@@ -210,9 +210,9 @@
   display: inline-block;
   margin-top: 14px;
   padding: 4px 10px;
-  background: #fff9;
+  background: var(--wa-chip);
   border-radius: 12px;
-  color: #54656f;
+  color: var(--wa-text-soft);
   font-size: 11px;
 }
 .simulator-app .message-bubble {
@@ -226,18 +226,18 @@
   font-size: 13.5px;
   line-height: 1.45;
   box-shadow: 0 1px 1px #0b141a20;
-  color: #111b21;
+  color: var(--wa-text);
 }
 .simulator-app .from-business {
   margin-left: 0;
   margin-right: auto;
-  background: #fff;
+  background: var(--wa-in);
   border-top-left-radius: 0;
 }
 .simulator-app .from-user {
   margin-left: auto;
   margin-right: 0;
-  background: #d9fdd3;
+  background: var(--wa-out);
   border-top-right-radius: 0;
 }
 .simulator-app .message-bubble::before {
@@ -264,16 +264,16 @@
   margin-top: 4px;
   font-size: 11px;
   /* #54656f keeps 4.5:1 on the outgoing green bubble as well as on white. */
-  color: #54656f;
+  color: var(--wa-text-soft);
   line-height: 14px;
 }
 .simulator-app .status-read .delivery-ticks {
-  color: #259dcd;
+  color: var(--wa-tick-read);
 }
 .simulator-app .message-actions {
   margin-top: 2px;
   font-size: 11px;
-  color: #667781;
+  color: var(--wa-text-muted);
 }
 .simulator-app .message-actions summary {
   cursor: pointer;
@@ -286,13 +286,13 @@
   font-size: 11px;
 }
 .simulator-app .reply-quote {
-  border-color: #06a884;
-  background: #00000009;
+  border-color: var(--wa-quote-bar);
+  background: var(--wa-quote-bg);
   padding: 6px 8px;
   margin-bottom: 6px;
 }
 .simulator-app .reply-quote small {
-  color: #087e6c;
+  color: var(--wa-quote-name);
   font-weight: 600;
 }
 .simulator-app .reply-selection {
@@ -305,7 +305,7 @@
 .simulator-app .composer {
   padding: 9px 8px;
   gap: 7px;
-  background: #f0f2f5;
+  background: var(--wa-panel-muted);
   flex-shrink: 0;
   align-items: flex-end;
 }
@@ -314,7 +314,7 @@
   min-height: 44px;
   max-height: 120px;
   border-radius: 24px;
-  background: #fff;
+  background: var(--wa-panel);
   border: 0;
   font-size: 14px;
   line-height: 20px;
@@ -323,8 +323,8 @@
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  background: #008069;
-  color: #fff;
+  background: var(--wa-send);
+  color: var(--wa-on-send);
   display: grid;
   place-items: center;
   padding: 11px;
@@ -354,7 +354,7 @@
 }
 .simulator-message-tools summary {
   cursor: pointer;
-  color: #54656f;
+  color: var(--wa-text-soft);
 }
 .simulator-message-tools > details[open] > summary {
   margin-bottom: 12px;
@@ -363,7 +363,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  background: #fff;
+  background: var(--wa-panel);
 }
 .whatsapp-chat-list .chat-search {
   display: block;
@@ -371,13 +371,13 @@
   top: 0;
   z-index: 1;
   padding: 8px 12px;
-  background: #fff;
-  border-bottom: 1px solid #eef0ef;
+  background: var(--wa-panel);
+  border-bottom: 1px solid var(--wa-divider);
 }
 .whatsapp-chat-list .chat-search input {
   width: 100%;
   border-radius: 18px;
-  background: #f0f2f5;
+  background: var(--wa-panel-muted);
   border: 0;
   padding: 8px 14px;
   font-size: 13px;
@@ -393,24 +393,24 @@
   gap: 12px;
   padding: 16px 12px;
   border: 0;
-  border-bottom: 1px solid #f0f2f5;
-  background: #fff;
+  border-bottom: 1px solid var(--wa-divider);
+  background: var(--wa-panel);
   width: 100%;
   text-align: left;
   border-radius: 0;
-  color: #111b21;
+  color: var(--wa-text);
 }
 .simulator-app .whatsapp-chat-row:hover,
 .simulator-app .whatsapp-chat-row[aria-current] {
-  background: #f0f2f5;
+  background: var(--wa-panel-muted);
 }
 .whatsapp-chat-row > span:last-child {
   min-width: 0;
   flex: 1;
 }
 .whatsapp-chat-row .avatar {
-  background: #d5e8e1;
-  color: #075e54;
+  background: var(--wa-avatar-bg);
+  color: var(--wa-avatar-text);
   width: 44px;
   height: 44px;
 }
@@ -420,7 +420,7 @@
 }
 .chat-row-preview {
   display: block;
-  color: #667781;
+  color: var(--wa-text-muted);
   font-size: 12px;
   overflow: hidden;
   white-space: nowrap;
@@ -429,7 +429,7 @@
 }
 .whatsapp-chat-row small {
   display: block;
-  color: #54656f;
+  color: var(--wa-text-soft);
   font-size: 11px;
   overflow-wrap: anywhere;
 }
@@ -454,12 +454,12 @@
   flex: 1;
   display: flex;
   align-items: flex-end;
-  background: #fff;
+  background: var(--wa-panel);
   border-radius: 24px;
 }
 .simulator-app .composer .attach-button {
   background: transparent;
-  color: #667781;
+  color: var(--wa-text-muted);
   width: 34px;
   padding: 7px;
 }
@@ -511,7 +511,7 @@
   height: 18px;
   list-style: none;
   border-radius: 4px;
-  color: #667781;
+  color: var(--wa-text-muted);
 }
 .simulator-app .message-actions > summary::-webkit-details-marker {
   display: none;
@@ -573,8 +573,8 @@
 
 .typing-indicator {
   align-self: flex-start;
-  background: #fff;
-  color: #667781;
+  background: var(--wa-in);
+  color: var(--wa-text-muted);
   padding: 10px 16px;
   border-radius: 0 12px 12px 12px;
   box-shadow: 0 1px 2px #00000012;
