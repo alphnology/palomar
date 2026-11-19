@@ -2,9 +2,10 @@ name: Container
 on:
   push:
     branches: [main]
-    paths: [Dockerfile, .dockerignore, Cargo.toml, Cargo.lock, rust-toolchain.toml, build.rs, 'src/**', 'crates/**', 'ui/**', 'assets/**', scripts/container-smoke.sh, .github/workflows/container.yml]
+    paths: [Dockerfile, .dockerignore, Cargo.toml, Cargo.lock, rust-toolchain.toml, build.rs, 'tests/fixtures/**', 'src/**', 'crates/**', 'ui/**', 'assets/**', scripts/container-smoke.sh, .github/workflows/container.yml]
   pull_request:
-    paths: [Dockerfile, .dockerignore, Cargo.toml, Cargo.lock, rust-toolchain.toml, build.rs, 'src/**', 'crates/**', 'ui/**', 'assets/**', scripts/container-smoke.sh, .github/workflows/container.yml]
+    paths: [Dockerfile, .dockerignore, Cargo.toml, Cargo.lock, rust-toolchain.toml, build.rs, 'tests/fixtures/**', 'src/**', 'crates/**', 'ui/**', 'assets/**', scripts/container-smoke.sh, .github/workflows/container.yml]
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:

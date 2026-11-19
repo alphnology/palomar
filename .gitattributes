@@ -1,0 +1,3 @@
+# Check out text files with LF everywhere. Wire fixtures are compared byte for byte,
+# and shell scripts must not gain CRLF on Windows.
+* text=auto eol=lf
