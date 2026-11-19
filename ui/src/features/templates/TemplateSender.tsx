@@ -9,6 +9,7 @@ import type {
   TemplateButton,
   TemplateComponent,
 } from "../../protocol";
+import { Form } from "../../components/ui/Form";
 
 export function variableCount(
   text: string,
@@ -298,7 +299,7 @@ function SendForm({
   }
   const unavailable = disabled || !registered;
   return (
-    <form onSubmit={(event) => void submit(event)}>
+    <Form onSubmit={(event) => void submit(event)}>
       <div className="send-fields">
         <label>
           Template recipient
@@ -428,6 +429,6 @@ function SendForm({
       >
         Send template message
       </Button>
-    </form>
+    </Form>
   );
 }

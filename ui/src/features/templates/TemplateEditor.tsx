@@ -12,6 +12,7 @@ import type { Fields } from "./form";
 import { templatePreview } from "./preview";
 import { useTemplateDraft } from "./drafts";
 import { ButtonsEditor } from "./ButtonsEditor";
+import { Form } from "../../components/ui/Form";
 export function TemplateEditor({
   initial,
   wabaId,
@@ -100,13 +101,14 @@ export function TemplateEditor({
       clearSubmittedDraft();
   }
   return (
-    <form onSubmit={(event) => void submit(event)}>
+    <Form onSubmit={(event) => void submit(event)}>
       <div className="send-fields">
         <label>
           Template name
           <input
             required
             pattern="[a-z0-9_]+"
+            data-pattern-error="Use lowercase letters, numbers and underscores."
             maxLength={512}
             value={value.name}
             disabled={disabled || !!initial}
@@ -313,6 +315,6 @@ export function TemplateEditor({
           Discard template edits
         </Button>
       </div>
-    </form>
+    </Form>
   );
 }

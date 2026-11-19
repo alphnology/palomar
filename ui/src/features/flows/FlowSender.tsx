@@ -3,6 +3,7 @@ import type { Flow, Snapshot } from "../../protocol";
 import { PhonePicker, resolvePhone } from "../phones/PhonePicker";
 import { Button } from "../../components/ui/Primitives";
 import { isEntry, readDefinition } from "./runtime";
+import { Form } from "../../components/ui/Form";
 export function FlowSender({
   flow,
   asset,
@@ -61,7 +62,7 @@ export function FlowSender({
         published mode. Your simulated user must have an open service window
         when window enforcement is enabled.
       </p>
-      <form
+      <Form
         onSubmit={(e) => {
           e.preventDefault();
           setError(null);
@@ -206,7 +207,7 @@ export function FlowSender({
           />
         </label>
         <Button disabled={locked}>Send Flow message</Button>
-      </form>
+      </Form>
       {problem && <p className="notice">{problem}</p>}
       {error && (
         <p className="notice error" role="alert">

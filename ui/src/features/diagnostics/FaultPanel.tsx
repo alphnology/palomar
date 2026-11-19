@@ -2,6 +2,7 @@ import { Button, ConfirmButton } from "../../components/ui/Primitives";
 import { useState } from "react";
 import type { Snapshot } from "../../protocol";
 import { controlRequest } from "../../lib/api/client";
+import { Form } from "../../components/ui/Form";
 
 /** What common Cloud API error codes mean, summarized from Meta's error code reference. */
 const ERROR_MEANINGS: Record<number, string> = {
@@ -60,7 +61,7 @@ export function FaultPanel({
         send request; a delivery failure sends a “failed” status webhook
         instead. Used-up rules stay listed until you remove them.
       </p>
-      <form
+      <Form
         onSubmit={(event) => {
           event.preventDefault();
           void action("/_palomar/faults", "POST", {
@@ -163,7 +164,7 @@ export function FaultPanel({
             Add fault rule
           </Button>
         </div>
-      </form>
+      </Form>
       <div className="table-heading">
         <h3>{owner ? "Rules for this WABA" : "Instance-wide rules"}</h3>
         <ConfirmButton

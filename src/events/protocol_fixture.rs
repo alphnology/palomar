@@ -111,6 +111,12 @@ fn samples() -> Vec<EventKind> {
                 message: "(#131026) Message undeliverable".into(),
                 details: "Unable to deliver message.",
             }),
+            fault: Some(crate::faults::FiredFault {
+                waba_id: Some(WABA_ID.into()),
+                id: "2000000000000003".into(),
+                message_type: crate::model::MessageType::Text,
+                recipient: Some("15551230001".into()),
+            }),
         }),
         EventKind::MessageChanged(message),
         EventKind::MediaStored(media.clone()),

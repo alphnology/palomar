@@ -15,6 +15,7 @@ import type {
   PhoneSettings,
   Snapshot,
 } from "../../protocol";
+import { Form } from "../../components/ui/Form";
 
 const verticals = [
   "OTHER",
@@ -449,7 +450,7 @@ function ProfileEditor({
   return (
     <details className="disclosure">
       <summary>Edit business profile</summary>
-      <form onSubmit={(event) => void submit(event)}>
+      <Form onSubmit={(event) => void submit(event)}>
         <div className="send-fields">
           <label>
             About
@@ -525,7 +526,7 @@ function ProfileEditor({
             Discard edits
           </Button>
         </div>
-      </form>
+      </Form>
     </details>
   );
 }

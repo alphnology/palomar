@@ -11,6 +11,7 @@ import {
   options,
 } from "./runtime";
 import type { FlowStep, Values } from "./runtime";
+import { Form } from "../../components/ui/Form";
 interface Frame {
   screen: string;
   data: Values;
@@ -197,14 +198,14 @@ export function FlowScreenForm({
       <p className="flow-screen-title">
         {screen.title ?? "Flow"} <span className="muted">· Step {step}</span>
       </p>
-      <form
+      <Form
         onSubmit={(e) => {
           e.preventDefault();
           void next();
         }}
       >
         {content}
-      </form>
+      </Form>
       {error && (
         <p className="notice error" role="alert">
           {error}

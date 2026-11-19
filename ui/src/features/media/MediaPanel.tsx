@@ -19,6 +19,7 @@ import { MediaSender } from "./MediaSender";
 import { useState } from "react";
 import type { FormEvent } from "react";
 import type { Media, Snapshot } from "../../protocol";
+import { Form } from "../../components/ui/Form";
 
 export function MediaPanel({
   state,
@@ -108,7 +109,7 @@ export function MediaPanel({
         Upload files to send in messages, by media ID. They stay here until you
         delete them or reset the instance.
       </p>
-      <form className="media-upload" onSubmit={upload}>
+      <Form className="media-upload" onSubmit={upload}>
         <FormGrid>
           <PhonePicker
             label="Upload business number"
@@ -150,7 +151,7 @@ export function MediaPanel({
             <small className="field-hint">Choose a file to upload.</small>
           )}
         </FormActions>
-      </form>
+      </Form>
       <MediaSender
         state={state}
         disabled={disabled}

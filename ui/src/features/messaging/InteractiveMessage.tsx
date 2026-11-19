@@ -2,6 +2,7 @@ import { Button } from "../../components/ui/Primitives";
 import { useState } from "react";
 import type { Message } from "../../protocol";
 import type { Choice, InteractiveHeader } from "../../lib/protocol/interactive";
+import { Form } from "../../components/ui/Form";
 
 export function InteractiveMessage({
   message,
@@ -144,7 +145,7 @@ function ShareLocation({
     Math.abs(lat) <= 90 &&
     Math.abs(lon) <= 180;
   return (
-    <form
+    <Form
       className="share-location"
       onSubmit={(event) => {
         event.preventDefault();
@@ -196,7 +197,7 @@ function ShareLocation({
       <button type="submit" disabled={disabled || !valid}>
         Send location
       </button>
-    </form>
+    </Form>
   );
 }
 
@@ -236,7 +237,7 @@ export function InteractiveComposer({
         One choice per line. IDs are option_1, option_2, and so on; the bot
         receives the ID and title selected in the simulator.
       </p>
-      <form
+      <Form
         onSubmit={(event) => {
           event.preventDefault();
           if (!valid) return;
@@ -344,7 +345,7 @@ export function InteractiveComposer({
           </p>
         )}
         <Button disabled={disabled || !valid}>Send interactive message</Button>
-      </form>
+      </Form>
     </details>
   );
 }

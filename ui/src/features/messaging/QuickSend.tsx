@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import type { PhoneNumber, Snapshot } from "../../protocol";
 import { sendJson, failure, resultId } from "../../lib/api/messages";
+import { Form } from "../../components/ui/Form";
 /** Who a send goes from and to; the Messages page sets it once for every sender. */
 export interface SendTarget {
   phone: PhoneNumber | undefined;
@@ -55,7 +56,7 @@ export function QuickSend({
       <div className="panel-heading">
         <h2>Send a text message</h2>
       </div>
-      <form onSubmit={(event) => void submit(event)}>
+      <Form onSubmit={(event) => void submit(event)}>
         <label>
           Message
           <textarea
@@ -86,7 +87,7 @@ export function QuickSend({
             {pending ? "Sending…" : "Send as business"}
           </Button>
         </div>
-      </form>
+      </Form>
       {notice && <ResultNotice className="action-notice" {...notice} />}
       {error && (
         <p className="action-error" role="alert">

@@ -1,8 +1,9 @@
 import { useCredential } from "../../state/credentials";
-import { useRef, useState } from "react";
-import { Button, PAGE_SIZE, ShowMore } from "../../components/ui/Primitives";
+import { useState } from "react";
+import { PAGE_SIZE, ShowMore } from "../../components/ui/Primitives";
 import { ChatPhone } from "../messaging/ChatPhone";
 import { SessionManager } from "./SessionManager";
+import { ConversationDetails } from "./ConversationDetails";
 import type { LiveModel } from "../../state/model";
 
 /** Side-by-side phones stop being useful past a few users; focus the first instead. */
@@ -66,7 +67,6 @@ export function Simulator({
     : undefined;
   const [mediaToken, setMediaToken] = useCredential();
   const [previewMessage, setPreviewMessage] = useState<string | null>(null);
-  const previewAccess = useRef<HTMLElement>(null);
   return (
     <>
       <div className="section-title">
@@ -159,7 +159,7 @@ export function Simulator({
           {state?.data.messages.some((message) => message.media) && (
             <div className="media-preview-settings">
               <details className="simulator-fold">
-                <summary ref={previewAccess}>Attachment preview access</summary>
+                <summary>Attachment preview access</summary>
                 <label>
                   Attachment access token
                   <input
@@ -170,21 +170,10 @@ export function Simulator({
                   />
                 </label>
                 <p className="muted">
-                  Load previews on demand. One attachment is loaded at a time;
-                  credentials stay out of URLs.
+                  Load previews on demand. One attachment is loaded at a time,
+                  and closes from its own corner; credentials stay out of URLs.
                 </p>
               </details>
-              {previewMessage && (
-                <Button
-                  onClick={() => {
-                    setPreviewMessage(null);
-                    // The button unmounts itself; keep keyboard focus nearby.
-                    previewAccess.current?.focus();
-                  }}
-                >
-                  Close attachment preview
-                </Button>
-              )}
             </div>
           )}
         </aside>
@@ -209,6 +198,13 @@ export function Simulator({
                 connected={connected}
               />
             ))}
+          {/* Wide screens show who the focused user talks to beside the phone. */}
+          {state && activeSelected && state.data.sessions[activeSelected] && (
+            <ConversationDetails
+              session={state.data.sessions[activeSelected]}
+              state={state}
+            />
+          )}
           {!state && <p className="empty">Waiting for simulated users…</p>}
         </div>
       </div>

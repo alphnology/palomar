@@ -12,6 +12,7 @@ import { controlRequest } from "../../lib/api/client";
 import { Card, PageTitle } from "../../components/ui/Primitives";
 import { Link, portalHref } from "../../app/router";
 import { byName } from "./sort";
+import { Form } from "../../components/ui/Form";
 export function AccountsPage({
   state,
   connected,
@@ -81,7 +82,7 @@ export function AccountsPage({
         >
           <details className="disclosure">
             <summary>Add a WABA</summary>
-            <form
+            <Form
               className="inline-form"
               onSubmit={(event) => {
                 event.preventDefault();
@@ -132,7 +133,7 @@ export function AccountsPage({
               >
                 Create WABA
               </Button>
-            </form>
+            </Form>
           </details>
           <label className="account-search">
             Filter WABAs
@@ -230,7 +231,7 @@ function Account({
       <td>
         <details className="row-manage">
           <summary aria-label={`Manage ${name}`}>Manage</summary>
-          <form
+          <Form
             onSubmit={(event) => {
               event.preventDefault();
               void action(
@@ -255,7 +256,7 @@ function Account({
             <Button disabled={busy || draft.trim() === name}>
               Rename account
             </Button>
-          </form>
+          </Form>
           <p className="muted">
             Deletion is allowed only for an empty account. The default account
             is retained for compatibility.

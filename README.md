@@ -1130,7 +1130,12 @@ one Palomar already returns for that code (for example `131026` "Message undeliv
 other codes keep "Injected error", because Meta does not publish titles for most codes.
 The portal's API log shows the Graph error of each failed Graph request and names
 the resource each route acts on (`/{version}/{phone}/messages`); expanding a row shows its
-request summary, request ID (the response's `fbtrace_id`), WABA, and logged error. Send
+request summary, request ID (the response's `fbtrace_id`), WABA, and logged error. A
+request a `sync` rule rejected says "Failed by fault rule" with the rule's message type,
+recipient, and code, and links to the Faults page (or Settings for an instance-wide rule);
+`/_palomar/requests` and the live `request_recorded` event carry that rule as `fault`
+(`waba_id`, `id`, `message_type`, `recipient`). The Graph error body itself is unchanged.
+An `async` rule fails the message later, so its request stays successful. Send
 forms show the returned message or media ID.
 
 ## Live updates
@@ -1244,7 +1249,12 @@ unknown accounts display an unavailable state. The portal uses a persistent left
 sidebar, grouped into account tools, diagnostics, and instance controls. At narrow
 widths, a Menu button expands navigation above the content; Escape closes it and
 returns focus, and selecting a page closes it and focuses the content. A skip link
-provides direct keyboard access to the page. The simulator selects business numbers
+provides direct keyboard access to the page. Press `/` or `Ctrl+K` (`⌘K` on a Mac)
+anywhere in the portal to jump to the active-WABA switcher in the top bar: with more
+than 8 WABAs it opens **Find** with its search box focused, and with more than 12 it
+focuses the searchable switcher, which opens its list. The shortcut does nothing while
+you type in a field or a dialog is open. A small `/` key next to the switcher (on wide
+screens) names it, with the same hint for screen readers. The simulator selects business numbers
 across WABAs and labels their owners. Conversation drafts are keyed by phone/user;
 template drafts by WABA/resource. Both stores retain at most 128 drafts in browser
 memory, prune removed resources, and guard against stale submission completions.

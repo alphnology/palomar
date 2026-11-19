@@ -1,6 +1,7 @@
 // A number's display name review and WhatsApp search visibility. Meta reviews a requested
 // name; Palomar has no reviewer, so the portal approves or declines it.
 import { useState } from "react";
+import { Form } from "../../components/ui/Form";
 import type { FormEvent } from "react";
 import { Button, Choices } from "../../components/ui/Primitives";
 import { controlRequest } from "../../lib/api/client";
@@ -131,7 +132,7 @@ export function DisplayNameSettings({
           )}
         </div>
       ) : (
-        <form onSubmit={(event) => void request(event)}>
+        <Form onSubmit={(event) => void request(event)}>
           <label>
             New display name
             <input
@@ -150,7 +151,7 @@ export function DisplayNameSettings({
             </Button>
             <small className="field-hint">2 to 75 characters.</small>
           </div>
-        </form>
+        </Form>
       )}
       <Choices
         label="WhatsApp search"

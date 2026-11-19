@@ -151,8 +151,25 @@ it("renders escaped attachment metadata and handles deleted files without fetchi
     }),
   );
   expect(available).toContain("Load document download");
+  expect(available).not.toContain("Close preview");
   expect(available).not.toContain("not-in-html");
   expect(available).not.toContain("blob:");
+  // An open preview carries its own close control.
+  const open = renderToStaticMarkup(
+    createElement(MediaAttachment, {
+      media: sent,
+      token: "not-in-html",
+      available: true,
+      active: true,
+      disabled: false,
+      activate: () => {},
+      deactivate: () => {},
+    }),
+  );
+  expect(open).toContain(
+    `aria-label="Close preview of ${"&lt;sample&gt;.pdf"}"`,
+  );
+  expect(open).not.toContain("Load document download");
   expect(fetch).not.toHaveBeenCalled();
 });
 

@@ -7,6 +7,7 @@ import { FlowPlayer } from "./FlowPlayer";
 import { readDefinition, examples } from "./runtime";
 import { endpointSample } from "./sample";
 import { sample } from "./sample";
+import { Form } from "../../components/ui/Form";
 const categories = [
   "SIGN_UP",
   "SIGN_IN",
@@ -78,7 +79,7 @@ export function FlowEditor({
           {flow.id} · {flow.status.toLowerCase()}
         </p>
       )}
-      <form
+      <Form
         onSubmit={(e) => {
           e.preventDefault();
           void submit();
@@ -168,7 +169,7 @@ export function FlowEditor({
             Discard Flow edits
           </Button>
         </div>
-      </form>
+      </Form>
       {flow?.validation_errors.length ? (
         <div className="notice error" role="alert">
           <strong>

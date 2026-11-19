@@ -731,13 +731,167 @@ test("simulator loads one attachment on demand and closes its preview", async ({
   await expect(download).toBeVisible();
   await expect(download).toHaveCount(1);
   await expect(download).not.toHaveAttribute("href", first!);
-  await page
-    .getByRole("button", { name: "Close attachment preview", exact: true })
-    .click();
+  // The close control sits on the preview it closes, and hands focus back.
+  const close = page.getByRole("button", {
+    name: "Close preview of sample.txt",
+    exact: true,
+  });
+  await expect(close).toHaveCount(1);
+  const [closeBox, previewBox] = await Promise.all([
+    close.boundingBox(),
+    page.locator(".media-preview").boundingBox(),
+  ]);
+  // Inside the preview, in its top-right corner.
+  expect(closeBox!.y - previewBox!.y).toBeLessThan(8);
+  expect(
+    previewBox!.x + previewBox!.width - (closeBox!.x + closeBox!.width),
+  ).toBeLessThan(8);
+  await close.focus();
+  await page.keyboard.press("Enter");
   await expect(download).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Load document download", exact: true }),
   ).toHaveCount(2);
+  await expect(
+    page
+      .getByRole("button", { name: "Load document download", exact: true })
+      .last(),
+  ).toBeFocused();
+});
+
+test("wide screens put a focused phone beside its conversation details", async ({
+  page,
+}) => {
+  await useSnapshot(page, snapshot);
+  for (const width of [1440, 1920]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.goto("/simulator");
+    // Two users still sit side by side, centred in the space.
+    const phones = page.locator(".phones");
+    await expect(page.getByRole("article")).toHaveCount(2);
+    const [row, first, last] = await Promise.all([
+      phones.boundingBox(),
+      page.getByRole("article").first().boundingBox(),
+      page.getByRole("article").last().boundingBox(),
+    ]);
+    const left = first!.x - row!.x;
+    const right = row!.x + row!.width - (last!.x + last!.width);
+    expect(Math.abs(left - right)).toBeLessThan(4);
+    await page.getByRole("button", { name: /Ana/ }).first().click();
+    const details = page.getByRole("complementary", {
+      name: "Ana's conversations",
+    });
+    await expect(details).toBeVisible();
+    const [phone, panel] = await Promise.all([
+      page
+        .getByRole("article", { name: "Ana's simulated phone" })
+        .boundingBox(),
+      details.boundingBox(),
+    ]);
+    expect(panel!.x).toBeGreaterThan(phone!.x + phone!.width);
+    expect(Math.abs(panel!.y - phone!.y)).toBeLessThan(2);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(
+    page.getByRole("complementary", { name: "Ana's conversations" }),
+  ).toBeHidden();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+});
+
+test("new messages wait while a message is held, then offer a jump", async ({
+  page,
+}) => {
+  const base: Message = {
+    id: "wamid.0",
+    phone_number_id: "1000000000000201",
+    wa_id: "15551230001",
+    direction: "outbound",
+    body: "Earlier message",
+    status: "delivered",
+    timestamp: "1700000000",
+    error: null,
+    callback_data: null,
+    reply_to: null,
+  };
+  const history = Array.from({ length: 24 }, (_, index) => ({
+    ...base,
+    id: `wamid.${index}`,
+    body: `Earlier message ${index}`,
+  }));
+  await useSnapshot(page, {
+    ...snapshot,
+    data: { ...snapshot.data, messages: history },
+  });
+  let eventId = 2;
+  async function arrive(body: string) {
+    await page.evaluate(
+      (event) =>
+        window.dispatchEvent(
+          new CustomEvent("palomar:fixture-event", {
+            detail: JSON.stringify(event),
+          }),
+        ),
+      {
+        id: eventId,
+        type: "message_changed",
+        data: { ...base, id: `wamid.new.${eventId++}`, body },
+      },
+    );
+  }
+  await page.goto("/simulator");
+  const phone = page.getByRole("article", { name: "Ana's simulated phone" });
+  const chat = phone.getByRole("log", { name: "Ana's conversation" });
+  const atBottom = () =>
+    chat.evaluate(
+      (body) => body.scrollHeight - body.scrollTop - body.clientHeight < 4,
+    );
+  await expect.poll(atBottom).toBe(true);
+  // At the bottom with nothing held, arrivals follow.
+  await arrive("Follows");
+  await expect(phone.getByText("Follows", { exact: true })).toBeVisible();
+  await expect.poll(atBottom).toBe(true);
+  // Open a message's menu: an arrival must not move it.
+  // Located by text: positional locators would follow new arrivals.
+  const held = chat.locator(".message-bubble", {
+    has: page.getByText("Earlier message 23", { exact: true }),
+  });
+  await held.hover();
+  await held.locator(".message-actions > summary").click();
+  const menu = held.locator(".message-actions > summary");
+  const before = await menu.boundingBox();
+  await arrive("Waits");
+  const jump = phone.getByRole("button", { name: "New messages", exact: true });
+  await expect(jump).toBeVisible();
+  expect((await menu.boundingBox())!.y).toBe(before!.y);
+  await expect(held.locator(".message-actions")).toHaveAttribute("open", "");
+  // Hovering alone also holds the chat still.
+  await held.locator(".message-actions > summary").click();
+  await held.hover();
+  const hovered = await held.boundingBox();
+  await arrive("Still waits");
+  await expect(chat.getByText("Still waits", { exact: true })).toHaveCount(1);
+  expect((await held.boundingBox())!.y).toBe(hovered!.y);
+  // The jump catches up and leaves focus in the chat.
+  await jump.focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(atBottom).toBe(true);
+  await expect(jump).toHaveCount(0);
+  await expect(
+    phone.getByLabel("Message from Ana", { exact: true }),
+  ).toBeFocused();
+  // Scrolled up to read history, arrivals wait too.
+  await page.mouse.move(0, 0);
+  await chat.evaluate((body) => {
+    body.scrollTop = 0;
+    body.dispatchEvent(new Event("scroll"));
+  });
+  await arrive("While reading");
+  await expect(jump).toBeVisible();
+  expect(await chat.evaluate((body) => body.scrollTop)).toBe(0);
 });
 
 test("typing follows its conversation and clears on live updates and reset", async ({
@@ -927,6 +1081,108 @@ test("updates runtime settings and adds a scoped failure rule", async ({
     .getByLabel("Recipient (optional)", { exact: true })
     .fill("15551230001");
   await fault.getByRole("button", { name: "Add fault rule" }).click();
+});
+
+test("form errors appear under their fields instead of browser bubbles", async ({
+  page,
+}) => {
+  await useSnapshot(page, snapshot);
+  let posts = 0;
+  await page.route("**/_palomar/faults", async (route) => {
+    posts++;
+    await route.fulfill({ status: 200, json: { data: {} } });
+  });
+  await page.goto("/portal/wabas/1000000000000101/faults");
+  const form = page.locator("form").filter({
+    has: page.getByRole("button", { name: "Add fault rule" }),
+  });
+  await expect(form).toHaveAttribute("novalidate", "");
+  // Role names follow the accessibility tree, where the error is not part of the name.
+  const code = form.getByRole("spinbutton", {
+    name: "Error code",
+    exact: true,
+  });
+  const count = form.getByRole("spinbutton", {
+    name: "Matching sends",
+    exact: true,
+  });
+  await code.fill("");
+  await form.getByRole("button", { name: "Add fault rule" }).click();
+  expect(posts).toBe(0);
+  await expect(code).toBeFocused();
+  await expect(code).toHaveAttribute("aria-invalid", "true");
+  await expect(code).toHaveAccessibleDescription(/Fill in this field\./);
+  // The field's name stays its label; the error is its description.
+  await expect(count).toHaveAccessibleName("Matching sends");
+  // Blur after an edit checks the field; fixing it clears the error.
+  await count.fill("5000");
+  await count.blur();
+  await expect(count).toHaveAttribute("aria-invalid", "true");
+  await expect(count).toHaveAccessibleName("Matching sends");
+  await expect(count).toHaveAccessibleDescription(
+    "Use a value from 1 to 1000.",
+  );
+  await expect(
+    form.getByText("Use a value from 1 to 1000.", { exact: true }),
+  ).toBeVisible();
+  // The message sits under its own input, not in a grid cell of its own.
+  const [input, note] = await Promise.all([
+    count.boundingBox(),
+    form
+      .getByText("Use a value from 1 to 1000.", { exact: true })
+      .boundingBox(),
+  ]);
+  expect(note!.y).toBeGreaterThan(input!.y + input!.height - 1);
+  expect(Math.abs(note!.x - input!.x)).toBeLessThan(2);
+  await count.fill("2");
+  await expect(count).not.toHaveAttribute("aria-invalid");
+  await code.fill("131026");
+  await expect(code).not.toHaveAttribute("aria-invalid");
+  await expect(form.locator(".field-error")).toHaveCount(0);
+  await form.getByRole("button", { name: "Add fault rule" }).click();
+  await expect.poll(() => posts).toBe(1);
+});
+
+test("/ and Ctrl/Cmd+K jump to the WABA switcher unless typing", async ({
+  page,
+}) => {
+  await useSnapshot(page, snapshot);
+  await page.goto("/portal/wabas/1000000000000101/api-log");
+  const switcher = page.locator("#active-waba");
+  await expect(switcher).toHaveAttribute("aria-keyshortcuts", /Control\+K/);
+  await expect(page.locator(".shortcut-hint kbd")).toHaveText("/");
+  await page.keyboard.press("/");
+  await expect(switcher).toBeFocused();
+  // Typing a slash into a field types it.
+  const filter = page.getByLabel("Filter requests", { exact: true });
+  await filter.fill("");
+  await filter.press("/");
+  await expect(filter).toHaveValue("/");
+  await expect(filter).toBeFocused();
+  await filter.press("Control+k");
+  await expect(filter).toBeFocused();
+  await page.locator("main").click({ position: { x: 4, y: 4 } });
+  await page.keyboard.press("Control+k");
+  await expect(switcher).toBeFocused();
+  await page.locator("main").click({ position: { x: 4, y: 4 } });
+  await page.keyboard.press("Meta+k");
+  await expect(switcher).toBeFocused();
+  // Many WABAs: the shortcut opens Find and its search box.
+  const many = scaledSnapshot(10);
+  await useSnapshot(page, many);
+  await page.goto("/portal/wabas/1000000000000101/overview");
+  await page.keyboard.press("/");
+  await expect(page.getByLabel("Search WABAs", { exact: true })).toBeFocused();
+  // Hundreds: the searchable switcher itself takes focus and opens.
+  await useSnapshot(page, scaledSnapshot(60));
+  await page.goto("/portal/wabas/1000000000000101/overview");
+  await page.keyboard.press("Control+k");
+  await expect(switcher).toBeFocused();
+  await expect(switcher).toHaveAttribute("aria-expanded", "true");
+  // The simulator has no WABA switcher, so the key stays a key.
+  await page.goto("/simulator");
+  await page.keyboard.press("/");
+  await expect(page.locator("#active-waba")).toHaveCount(0);
 });
 
 test("sends a location from a simulated user", async ({ page }) => {
@@ -2705,6 +2961,39 @@ test("simulator completes a Flow with immutable context and supports Escape", as
   await dialog.getByRole("button", { name: "Submit", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   expect(sent).toBe(1);
+  // The completed Flow reads like WhatsApp's: "Response sent" for its Flow.
+  const reply: Message = {
+    ...message,
+    id: "wamid.flow.reply",
+    direction: "inbound",
+    body: "Sent",
+    flow: undefined,
+    reply_to: message.id,
+    rich: {
+      type: "nfm_reply",
+      data: {
+        name: "flow",
+        body: "Sent",
+        response_json: JSON.stringify({ flow_token: "token", name: "Ana" }),
+      },
+    },
+  };
+  await page.evaluate(
+    (event) =>
+      window.dispatchEvent(
+        new CustomEvent("palomar:fixture-event", {
+          detail: JSON.stringify(event),
+        }),
+      ),
+    { id: 2, type: "message_changed", data: reply },
+  );
+  const card = phone.locator(".flow-response");
+  await expect(card).toContainText("Response sent");
+  await expect(card).toContainText("Customer survey");
+  await expect(phone.getByText("Sent", { exact: true })).toHaveCount(0);
+  await card.getByText("View response", { exact: true }).click();
+  await expect(card).toContainText("Ana");
+  await expect(card).not.toContainText("token");
 });
 
 test("Flow portal saves authenticated JSON assets and manages lifecycle", async ({

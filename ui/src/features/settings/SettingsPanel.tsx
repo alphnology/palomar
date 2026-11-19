@@ -20,6 +20,7 @@ const toggles = [
 
 export { controlRequest } from "../../lib/api/client";
 import { controlRequest } from "../../lib/api/client";
+import { Form } from "../../components/ui/Form";
 
 export function SettingsPanel({
   state,
@@ -44,7 +45,7 @@ export function SettingsPanel({
         defaults.
       </p>
       {current && (
-        <form
+        <Form
           onSubmit={(event) => {
             event.preventDefault();
             setBusy(true);
@@ -129,7 +130,7 @@ export function SettingsPanel({
           >
             Discard edits
           </Button>
-        </form>
+        </Form>
       )}
       {issue && (
         <p role="alert" className="notice error">

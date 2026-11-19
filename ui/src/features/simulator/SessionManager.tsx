@@ -4,6 +4,7 @@ import { Dialog } from "../../components/ui/Primitives";
 import { request as fetch } from "../../lib/api/client";
 import { useRef, useState } from "react";
 import type { Snapshot } from "../../protocol";
+import { Form } from "../../components/ui/Form";
 
 async function change(path: string, method: string, body?: object) {
   await fetch(path, {
@@ -52,7 +53,7 @@ export function SessionManager({
         Up to 128 users. Deletion keeps conversation history and requires
         pending deliveries to finish.
       </p>
-      <form
+      <Form
         onSubmit={(event) => {
           event.preventDefault();
           const submittedRevision = draftRevision.current;
@@ -96,8 +97,8 @@ export function SessionManager({
             Create user
           </Button>
         </div>
-      </form>
-      <form
+      </Form>
+      <Form
         onSubmit={(event) => {
           event.preventDefault();
           void run(
@@ -150,7 +151,7 @@ export function SessionManager({
             Delete user
           </Button>
         </div>
-      </form>
+      </Form>
       {confirm && (
         <Dialog
           title="Delete simulated user?"

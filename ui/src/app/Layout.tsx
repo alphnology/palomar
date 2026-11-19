@@ -1,7 +1,7 @@
 import { DEFAULT_WABA } from "../state/accounts";
 import { WabaFinder } from "./WabaFinder";
 import { LongSelect, LONG_SELECT_THRESHOLD } from "../components/ui/LongSelect";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Waba } from "../lib/protocol";
 import type { ReactNode } from "react";
 import { PortalNavigation } from "./PortalNavigation";
@@ -11,6 +11,13 @@ import { useLive } from "../state/LiveProvider";
 import { Button } from "../components/ui/Primitives";
 import { ThemeSwitch } from "../components/ui/ThemeSwitch";
 import wordmarkDark from "../assets/palomar-wordmark-dark.svg";
+import {
+  ACCOUNT_SHORTCUT_HINT,
+  ACCOUNT_SHORTCUT_KEYS,
+  focusAccountSwitcher,
+  isAccountShortcut,
+  isTyping,
+} from "./accountShortcut";
 export function Layout({
   route,
   children,
@@ -53,6 +60,18 @@ export function Layout({
     ];
   }, [data?.wabas, data?.businesses]);
   const connected = status === "live";
+  // "/" or Ctrl/Cmd+K jumps to the WABA switcher from anywhere in the portal,
+  // except while typing or inside an open dialog.
+  useEffect(() => {
+    if (route.surface !== "portal") return;
+    const jump = (event: KeyboardEvent) => {
+      if (!isAccountShortcut(event, isTyping(event.target))) return;
+      if (document.querySelector("dialog[open]")) return;
+      if (focusAccountSwitcher()) event.preventDefault();
+    };
+    document.addEventListener("keydown", jump);
+    return () => document.removeEventListener("keydown", jump);
+  }, [route.surface]);
   return (
     <div
       onKeyDown={(event) => {
@@ -130,6 +149,8 @@ export function Layout({
                 <>
                   <select
                     id="active-waba"
+                    aria-keyshortcuts={ACCOUNT_SHORTCUT_KEYS}
+                    title={ACCOUNT_SHORTCUT_HINT}
                     value={active?.id ?? ""}
                     disabled={!data}
                     onChange={(event) =>
@@ -155,6 +176,12 @@ export function Layout({
                     <WabaFinder data={data} page={route.page} />
                   )}
                 </>
+              )}
+              {data && (
+                <span className="shortcut-hint" title={ACCOUNT_SHORTCUT_HINT}>
+                  <kbd aria-hidden="true">/</kbd>
+                  <span className="sr-only">{ACCOUNT_SHORTCUT_HINT}</span>
+                </span>
               )}
             </>
           ) : (

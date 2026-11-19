@@ -4,6 +4,7 @@ import { Button } from "../../components/ui/Primitives";
 import { request, readJson } from "../../lib/api/client";
 import { object } from "../../lib/protocol/flows";
 import { PhonePicker, resolvePhone } from "../phones/PhonePicker";
+import { Form } from "../../components/ui/Form";
 export function FlowKeys({
   state,
   token,
@@ -75,7 +76,7 @@ export function FlowKeys({
         Register the endpoint's 2048-bit RSA public key for the sending phone.
         Keep the private key on your endpoint server.
       </p>
-      <form
+      <Form
         onSubmit={(e) => {
           e.preventDefault();
           if (phone)
@@ -113,7 +114,7 @@ export function FlowKeys({
             {error}
           </p>
         )}
-      </form>
+      </Form>
     </details>
   );
 }

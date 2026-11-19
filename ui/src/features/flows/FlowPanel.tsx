@@ -9,6 +9,7 @@ import type { FlowDraft } from "./drafts";
 import { FlowEditor } from "./FlowEditor";
 import { FlowKeys } from "./FlowKeys";
 import { FlowSender } from "./FlowSender";
+import { Form } from "../../components/ui/Form";
 type Origin = "panel" | "keys" | "editor" | "lifecycle" | "send";
 
 export function FlowPanel({
@@ -294,7 +295,7 @@ export function FlowPanel({
                 </Button>
               )}
             </div>
-            <form
+            <Form
               onSubmit={(e) => {
                 e.preventDefault();
                 void run(
@@ -326,7 +327,7 @@ export function FlowPanel({
                 />
               </label>
               <Button disabled={disabled}>Clone saved Flow</Button>
-            </form>
+            </Form>
             {feedback("lifecycle")}
           </section>
           <FlowSender

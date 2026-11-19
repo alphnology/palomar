@@ -86,3 +86,25 @@ it("accepts Rust-serialized Flow invitations and nfm_reply completions", () => {
   ) as unknown[];
   expect(samples.map((s) => parseEvent(JSON.stringify(s)))).toHaveLength(4);
 });
+
+it("rejects a request log entry with a malformed fault rule", () => {
+  const samples = JSON.parse(
+    readFileSync(
+      new URL("../../tests/fixtures/protocol-events.json", import.meta.url),
+      "utf8",
+    ),
+  ) as { type: string; data: Record<string, unknown> }[];
+  const logged = samples.find((event) => event.type === "request_recorded")!;
+  expect(logged.data.fault).toBeDefined();
+  for (const fault of [
+    "rule",
+    { waba_id: null, id: 7, message_type: "text", recipient: null },
+    { waba_id: null, id: "1", message_type: "fax", recipient: null },
+    { waba_id: null, id: "1", message_type: "text" },
+  ])
+    expect(() =>
+      parseEvent(
+        JSON.stringify({ ...logged, data: { ...logged.data, fault } }),
+      ),
+    ).toThrow();
+});

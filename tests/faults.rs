@@ -93,6 +93,27 @@ async fn sync_faults_match_recipients_and_do_not_consume_on_invalid_input() {
         .unwrap();
     assert_eq!(logged["error"]["code"], 190);
     assert_eq!(logged["error"]["details"], "Your access token has expired.");
+    // The log names the rule that fired; the Graph error body stays exactly Meta's shape.
+    let (_, rules) = call(&app, Method::GET, "/_palomar/faults", None).await;
+    assert_eq!(
+        logged["fault"],
+        json!({"waba_id":null,"id":rules["data"][0]["id"],"message_type":"text","recipient":"15551230001"})
+    );
+    let mut fields: Vec<_> = error["error"].as_object().unwrap().keys().collect();
+    fields.sort();
+    assert_eq!(
+        fields,
+        ["code", "error_data", "fbtrace_id", "message", "type"]
+    );
+    assert!(
+        log["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|entry| entry["id"] != error["error"]["fbtrace_id"])
+            .all(|entry| entry.get("fault").is_none()),
+        "only fault-failed requests name a rule"
+    );
     assert_eq!(
         call(&app, Method::POST, SEND, Some(text("15551230001")))
             .await

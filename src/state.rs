@@ -74,6 +74,9 @@ pub(crate) struct RequestLog {
     pub waba_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<LoggedError>,
+    /// The fault rule that produced `error`, for the portal's API log only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fault: Option<crate::faults::FiredFault>,
 }
 
 /// The Graph error a request returned; details are fixed strings, never request data.

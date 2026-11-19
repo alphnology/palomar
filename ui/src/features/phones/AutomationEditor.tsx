@@ -1,4 +1,5 @@
 import { Button } from "../../components/ui/Primitives";
+import { Form } from "../../components/ui/Form";
 import { useState } from "react";
 import type { FormEvent } from "react";
 import type { BotCommand, ConversationalAutomation } from "../../protocol";
@@ -66,7 +67,7 @@ export function AutomationEditor({
         Users see these when they open a chat with this number in the simulator.
         Tapping one sends its text as a normal message.
       </p>
-      <form onSubmit={(event) => void submit(event)}>
+      <Form onSubmit={(event) => void submit(event)}>
         <label className="checkbox-label">
           <input
             type="checkbox"
@@ -197,7 +198,7 @@ export function AutomationEditor({
             Discard edits
           </Button>
         </div>
-      </form>
+      </Form>
     </details>
   );
 }

@@ -6,14 +6,96 @@ import { InteractiveComposer } from "./InteractiveMessage";
 import { useState } from "react";
 import type { Message, Snapshot } from "../../protocol";
 import { controlRequest } from "../../lib/api/client";
+import { Form } from "../../components/ui/Form";
 
-export function StructuredDetails({ message }: { message: Message }) {
+/** Turns a Flow's `response_json` into readable rows, leaving out its token. */
+export function flowAnswers(responseJson: string): [string, string][] | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(responseJson);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
+    return null;
+  const text = (value: unknown): string =>
+    typeof value === "boolean"
+      ? value
+        ? "Yes"
+        : "No"
+      : Array.isArray(value)
+        ? value.map(text).join(", ")
+        : typeof value === "object" && value !== null
+          ? JSON.stringify(value)
+          : String(value);
+  return Object.entries(parsed)
+    .filter(([key]) => key !== "flow_token")
+    .map(([key, value]) => [
+      key.replace(/_/g, " ").replace(/^./, (first) => first.toUpperCase()),
+      text(value),
+    ]);
+}
+
+/** A completed Flow reads like WhatsApp's: "Response sent", the Flow, and the answers. */
+function FlowResponse({
+  responseJson,
+  flowName,
+}: {
+  responseJson: string;
+  flowName?: string;
+}) {
+  const answers = flowAnswers(responseJson);
+  return (
+    <div className="flow-response">
+      <p className="flow-response-title">
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <path
+            d="M3 8.5 6.5 12 13 4.5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+        Response sent
+      </p>
+      {flowName && <small className="flow-response-name">{flowName}</small>}
+      <details>
+        <summary>View response</summary>
+        {answers && answers.length > 0 ? (
+          <dl>
+            {answers.map(([label, value]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : answers ? (
+          <p>No answers were sent.</p>
+        ) : (
+          <pre>{responseJson}</pre>
+        )}
+      </details>
+    </div>
+  );
+}
+
+export function StructuredDetails({
+  message,
+  parent,
+}: {
+  message: Message;
+  /** The message this one replies to; a Flow response names its Flow from it. */
+  parent?: Message;
+}) {
   if (message.rich?.type === "nfm_reply")
     return (
-      <details className="flow-result">
-        <summary>Flow response</summary>
-        <pre>{message.rich.data.response_json}</pre>
-      </details>
+      <FlowResponse
+        responseJson={message.rich.data.response_json}
+        flowName={parent?.flow?.name}
+      />
     );
   if (message.rich?.type === "location")
     return (
@@ -66,7 +148,7 @@ export function StructuredComposer({
   return (
     <details className="quick-send disclosure">
       <summary>Send a location or contact</summary>
-      <form
+      <Form
         onSubmit={(event) => {
           event.preventDefault();
           void send(
@@ -170,7 +252,7 @@ export function StructuredComposer({
         <Button disabled={disabled}>
           Send {kind === "location" ? "location" : "contact card"}
         </Button>
-      </form>
+      </Form>
     </details>
   );
 }

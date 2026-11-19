@@ -1,7 +1,45 @@
 .media-attachment {
+  position: relative;
   display: grid;
   gap: 0.5rem;
   overflow-wrap: anywhere;
+}
+
+/* A loaded preview closes from its own top-right corner. */
+.media-preview {
+  position: relative;
+  display: grid;
+  gap: 0.5rem;
+  min-height: 32px;
+  padding-right: 36px;
+}
+.media-preview:has(> img, > video) {
+  padding-right: 0;
+}
+.media-preview-close {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--wa-divider);
+  border-radius: 50%;
+  background: var(--wa-panel);
+  color: var(--wa-text-soft);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.media-preview-close:hover {
+  background: var(--wa-panel-muted);
+  color: var(--wa-text);
+}
+.media-preview-close:focus-visible {
+  outline: 2px solid var(--wa-focus);
+  outline-offset: 2px;
 }
 
 .media-attachment img,

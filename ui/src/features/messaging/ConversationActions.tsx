@@ -8,6 +8,8 @@ import { controlRequest } from "../../lib/api/client";
 const REACTION_TARGET_LIMIT = 50;
 export const reactionChoices = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 export function messagePreview(message: Message): string {
+  // Meta's Flow response body is a bare "Sent"; say what was sent.
+  if (message.rich?.type === "nfm_reply") return "Flow response sent";
   return message.body || message.media?.filename || "Message";
 }
 export function quotedMessage(

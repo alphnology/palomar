@@ -4,6 +4,7 @@ import { request as fetch } from "../../lib/api/client";
 import { useState } from "react";
 import type { FormEvent } from "react";
 import type { Snapshot, Webhook } from "../../protocol";
+import { Form } from "../../components/ui/Form";
 
 async function configure(payload: unknown, path = "/_palomar/webhook") {
   await fetch(path, {
@@ -136,7 +137,7 @@ export function CallbackSettings({
         onChange={setPhoneId}
         disabled={pending || !connected}
       />
-      <form onSubmit={(event) => void save(event)}>
+      <Form onSubmit={(event) => void save(event)}>
         <div className="send-fields">
           <label>
             Callback scope
@@ -211,7 +212,7 @@ export function CallbackSettings({
             </ConfirmButton>
           )}
         </div>
-      </form>
+      </Form>
       {notice && (
         <p className="action-notice" role="status">
           {notice}

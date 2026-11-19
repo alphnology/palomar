@@ -18,6 +18,7 @@ import type {
   Message,
   SubscriptionView,
   Fault,
+  FiredFault,
   Attempt,
   Webhook,
   Snapshot,
@@ -76,7 +77,17 @@ function request(value: unknown): value is RequestLog {
       (record(value.error) &&
         integer(value.error.code) &&
         typeof value.error.message === "string" &&
-        typeof value.error.details === "string"))
+        typeof value.error.details === "string")) &&
+    (value.fault === undefined || firedFault(value.fault))
+  );
+}
+function firedFault(value: unknown): value is FiredFault {
+  return (
+    record(value) &&
+    (value.waba_id === null || typeof value.waba_id === "string") &&
+    typeof value.id === "string" &&
+    FAULT_MESSAGE_TYPES.includes(String(value.message_type)) &&
+    (value.recipient === null || typeof value.recipient === "string")
   );
 }
 function strings(value: unknown): value is string[] {
@@ -466,24 +477,25 @@ function subscription(value: unknown): value is SubscriptionView {
     Object.values(value.phone_callbacks).every((url) => typeof url === "string")
   );
 }
+const FAULT_MESSAGE_TYPES = [
+  "text",
+  "template",
+  "image",
+  "document",
+  "audio",
+  "video",
+  "sticker",
+  "location",
+  "contacts",
+  "interactive",
+  "reaction",
+];
 function fault(value: unknown): value is Fault {
   return (
     record(value) &&
     typeof value.id === "string" &&
     (value.recipient === null || typeof value.recipient === "string") &&
-    [
-      "text",
-      "template",
-      "image",
-      "document",
-      "audio",
-      "video",
-      "sticker",
-      "location",
-      "contacts",
-      "interactive",
-      "reaction",
-    ].includes(String(value.message_type)) &&
+    FAULT_MESSAGE_TYPES.includes(String(value.message_type)) &&
     integer(value.remaining) &&
     integer(value.code) &&
     (value.mode === "sync" || value.mode === "async")

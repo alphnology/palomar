@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { fetchMediaBlob } from "../../lib/api/media";
 import type { SentMedia } from "../../protocol";
 
@@ -9,6 +9,7 @@ export function MediaAttachment({
   active,
   disabled,
   activate,
+  deactivate,
 }: {
   media: SentMedia;
   token: string;
@@ -16,7 +17,18 @@ export function MediaAttachment({
   active: boolean;
   disabled: boolean;
   activate: () => void;
+  /** Closes the loaded preview from its top-right corner; omitted, it has no close. */
+  deactivate?: () => void;
 }) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
+  // The close button unmounts with the preview; hand focus back to what opened it.
+  useEffect(() => {
+    if (!active && restoreFocus.current) {
+      restoreFocus.current = false;
+      trigger.current?.focus();
+    }
+  }, [active]);
   return (
     <div className="media-attachment">
       <strong>
@@ -31,9 +43,30 @@ export function MediaAttachment({
           reset.
         </p>
       ) : active ? (
-        <LoadedAttachment key={media.id} media={media} token={token} />
+        <div className="media-preview">
+          <LoadedAttachment key={media.id} media={media} token={token} />
+          {deactivate && (
+            <button
+              type="button"
+              className="media-preview-close"
+              aria-label={`Close preview of ${media.filename}`}
+              title="Close preview"
+              onClick={() => {
+                restoreFocus.current = true;
+                deactivate();
+              }}
+            >
+              <span aria-hidden="true">×</span>
+            </button>
+          )}
+        </div>
       ) : (
-        <button type="button" disabled={disabled} onClick={activate}>
+        <button
+          ref={trigger}
+          type="button"
+          disabled={disabled}
+          onClick={activate}
+        >
           {media.kind === "document"
             ? "Load document download"
             : "Preview attachment"}

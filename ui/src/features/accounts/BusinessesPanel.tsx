@@ -9,6 +9,7 @@ import type { Business, Snapshot } from "../../lib/protocol";
 import { Card } from "../../components/ui/Primitives";
 import { controlRequest } from "../../lib/api/client";
 import { byName } from "./sort";
+import { Form } from "../../components/ui/Form";
 /** A filter helps once the list no longer fits at a glance. */
 const FILTER_THRESHOLD = 10;
 type Action = (work: () => Promise<unknown>, message: string) => Promise<void>;
@@ -46,7 +47,7 @@ export function BusinessesPanel({
     >
       <details className="disclosure">
         <summary>Add a business</summary>
-        <form
+        <Form
           className="inline-form"
           onSubmit={(event) => {
             event.preventDefault();
@@ -69,7 +70,7 @@ export function BusinessesPanel({
           <Button variant="primary" disabled={busy || !state}>
             Create business
           </Button>
-        </form>
+        </Form>
       </details>
       {searchable && (
         <label className="account-search">
@@ -143,7 +144,7 @@ function ManageBusiness({
   return (
     <details className="row-manage">
       <summary aria-label={`Manage ${business.name}`}>Manage</summary>
-      <form
+      <Form
         onSubmit={(event) => {
           event.preventDefault();
           void action(
@@ -168,7 +169,7 @@ function ManageBusiness({
         <Button disabled={busy || name.trim() === business.name}>
           Rename business
         </Button>
-      </form>
+      </Form>
       <p className="muted">
         Only an empty business without WABAs or catalogs can be deleted.
         Existing WABA ownership cannot be moved.

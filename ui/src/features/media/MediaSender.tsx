@@ -3,6 +3,7 @@ import { Button, Choices, formatBytes } from "../../components/ui/Primitives";
 import { useState } from "react";
 import type { FormEvent } from "react";
 import type { MediaKind, Snapshot } from "../../protocol";
+import { Form } from "../../components/ui/Form";
 
 export function mediaKind(mime: string): MediaKind | null {
   const type = mime.split(";")[0]?.trim();
@@ -77,7 +78,7 @@ export function MediaSender({
         Choose an uploaded file owned by the sending number. Media messages use
         the free-form service window. External URLs are not supported.
       </p>
-      <form onSubmit={(event) => void submit(event)}>
+      <Form onSubmit={(event) => void submit(event)}>
         <div className="send-fields">
           <Choices
             label="Uploaded media"
@@ -150,7 +151,7 @@ export function MediaSender({
         <Button variant="primary" disabled={disabled || !eligible || !kind}>
           Send media message
         </Button>
-      </form>
+      </Form>
     </details>
   );
 }

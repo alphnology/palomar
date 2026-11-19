@@ -13,6 +13,8 @@ use crate::state::RequestId;
 pub(crate) struct GraphError {
     status: StatusCode,
     body: Envelope,
+    /// Kept out of `body`: only the request log records which fault rule fired.
+    fault: Option<Box<crate::faults::FiredFault>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -23,13 +25,24 @@ struct Envelope {
 #[derive(Debug, Serialize)]
 struct ErrorBody {
     message: String,
-    r#type: &'static str,
+    r#type: OAuthException,
     code: u32,
     /// Meta returns subcodes only for specific management errors.
     #[serde(skip_serializing_if = "Option::is_none")]
     error_subcode: Option<u32>,
     error_data: ErrorData,
     fbtrace_id: String,
+}
+
+/// Every Graph error Palomar returns has `"type":"OAuthException"`. A zero-sized marker
+/// keeps `GraphError` small enough to return by value.
+#[derive(Debug)]
+struct OAuthException;
+
+impl Serialize for OAuthException {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str("OAuthException")
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -64,8 +77,12 @@ impl GraphError {
     pub fn engine(id: &RequestId, error: crate::engine::EngineError) -> Self {
         use crate::engine::EngineError;
         let subcode = matches!(error, EngineError::TemplateExists).then_some(2_388_024);
+        let fault = match &error {
+            EngineError::Injected(_, rule) => Some(rule.clone()),
+            _ => None,
+        };
         let (status, code, title, details) = match error {
-            EngineError::Injected(code) => (
+            EngineError::Injected(code, _) => (
                 if code == 190 {
                     StatusCode::UNAUTHORIZED
                 } else {
@@ -157,6 +174,7 @@ impl GraphError {
         };
         let mut error = Self::new(id, status, code, title, details);
         error.body.error.error_subcode = subcode;
+        error.fault = fault;
         error
     }
     pub fn invalid(id: &RequestId, details: &'static str) -> Self {
@@ -201,7 +219,7 @@ impl GraphError {
             body: Envelope {
                 error: ErrorBody {
                     message: format!("(#{code}) {title}"),
-                    r#type: "OAuthException",
+                    r#type: OAuthException,
                     code,
                     error_subcode: None,
                     error_data: ErrorData {
@@ -211,6 +229,7 @@ impl GraphError {
                     fbtrace_id: id.0.clone(),
                 },
             },
+            fault: None,
         }
     }
 }
@@ -224,6 +243,9 @@ impl IntoResponse for GraphError {
         };
         let mut response = (self.status, Json(self.body)).into_response();
         response.extensions_mut().insert(logged);
+        if let Some(fault) = self.fault {
+            response.extensions_mut().insert(*fault);
+        }
         response
     }
 }
@@ -306,6 +328,9 @@ mod tests {
         );
         assert_eq!(error.body.error.code, 130_429);
         assert_eq!(error.body.error.message, "(#130429) Rate limit hit");
-        assert_eq!(error.body.error.r#type, "OAuthException");
+        assert_eq!(
+            serde_json::to_value(&error.body).unwrap()["error"]["type"],
+            "OAuthException"
+        );
     }
 }

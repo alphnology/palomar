@@ -286,6 +286,12 @@
         "details": "Unable to deliver message.",
         "message": "(#131026) Message undeliverable"
       },
+      "fault": {
+        "id": "2000000000000003",
+        "message_type": "text",
+        "recipient": "15551230001",
+        "waba_id": "1000000000000101"
+      },
       "id": "palomar-fixture",
       "method": "GET",
       "route": "/{version}/{id}/{edge}",

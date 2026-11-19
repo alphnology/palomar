@@ -2,6 +2,7 @@ import { Button } from "../../components/ui/Primitives";
 import { useState } from "react";
 import type { FormEvent } from "react";
 import type { QrCode } from "../../protocol";
+import { Form } from "../../components/ui/Form";
 
 type Run = (
   edge: string,
@@ -50,7 +51,7 @@ export function PhoneContacts({
           Blocked users cannot receive new business sends. Their messages remain
           in the simulator without webhook delivery or a new service window.
         </p>
-        <form onSubmit={(event) => void block(event)}>
+        <Form onSubmit={(event) => void block(event)}>
           <label>
             User number
             <input
@@ -63,7 +64,7 @@ export function PhoneContacts({
             />
           </label>
           <Button disabled={disabled}>Block user</Button>
-        </form>
+        </Form>
         <ul>
           {users.map((id) => (
             <li key={id}>
@@ -96,7 +97,7 @@ export function PhoneContacts({
           Manage prefilled messages and preview them locally. PNG/SVG QR images
           are not yet available. Previewing a link does not send a message.
         </p>
-        <form onSubmit={(event) => void create(event)}>
+        <Form onSubmit={(event) => void create(event)}>
           <label>
             New prefilled message
             <input
@@ -109,7 +110,7 @@ export function PhoneContacts({
           <Button disabled={disabled || codes.length >= 64}>
             Create preview link
           </Button>
-        </form>
+        </Form>
         {codes.map((code) => (
           <QrEditor key={code.code} code={code} disabled={disabled} run={run} />
         ))}
@@ -141,7 +142,7 @@ function QrEditor({
       setDraft(null);
   }
   return (
-    <form onSubmit={(event) => void save(event)} className="qr-editor">
+    <Form onSubmit={(event) => void save(event)} className="qr-editor">
       <label>
         Message for {code.code}
         <input
@@ -174,6 +175,6 @@ function QrEditor({
           Preview in simulator
         </a>
       </div>
-    </form>
+    </Form>
   );
 }

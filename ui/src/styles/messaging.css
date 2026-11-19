@@ -428,3 +428,53 @@
   outline: 2px solid currentColor;
   outline-offset: -2px;
 }
+
+/* A completed Flow: "Response sent", the Flow's name, and its answers on demand. */
+.flow-response {
+  display: grid;
+  gap: 2px;
+  min-width: 180px;
+}
+.flow-response-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-weight: 600;
+}
+.flow-response-title svg {
+  color: var(--wa-tick-read);
+}
+.flow-response-name {
+  color: var(--wa-text-soft);
+}
+.flow-response details {
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--wa-divider);
+}
+.flow-response summary {
+  color: var(--wa-text);
+  font-weight: 600;
+  cursor: pointer;
+}
+.flow-response dl {
+  display: grid;
+  gap: 4px;
+  margin: 6px 0 0;
+}
+.flow-response dl div {
+  display: grid;
+}
+.flow-response dt {
+  color: var(--wa-text-muted);
+  font-size: 12px;
+}
+.flow-response dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.flow-response pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

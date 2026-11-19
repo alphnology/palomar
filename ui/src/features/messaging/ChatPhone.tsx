@@ -67,8 +67,8 @@ export function ChatPhone({
   prefill = "",
   initialPhoneId = "",
   mediaToken = "EMULATOR_TOKEN",
-  previewMessage = null,
-  onPreview = () => {},
+  previewMessage: sharedPreview = null,
+  onPreview: shareOnPreview,
   variant = "frame",
   scope,
   onPhoneChange,
@@ -79,6 +79,7 @@ export function ChatPhone({
   prefill?: string;
   initialPhoneId?: string;
   mediaToken?: string;
+  /** With `onPreview`, the open attachment preview is shared with other phones. */
   previewMessage?: string | null;
   onPreview?: (id: string | null) => void;
   state: Snapshot;
@@ -92,6 +93,10 @@ export function ChatPhone({
   scope?: PhoneNumber[];
   onPhoneChange?: (id: string) => void;
 }) {
+  // A phone on its own keeps its open attachment preview itself.
+  const [ownPreview, setOwnPreview] = useState<string | null>(null);
+  const previewMessage = shareOnPreview ? sharedPreview : ownPreview;
+  const onPreview = shareOnPreview ?? setOwnPreview;
   const pool = scope ?? Object.values(state.data.phone_numbers);
   const [showChats, setShowChats] = useState(
     variant === "mobile" && !pool.some((phone) => phone.id === initialPhoneId),
@@ -200,16 +205,49 @@ export function ChatPhone({
     onPreview(null);
   }
   // Follow new messages only while the reader is at the bottom, so scrolling
-  // up to read history is not interrupted; the user's own sends always follow.
+  // up to read history is not interrupted; the user's own sends follow too.
+  // Nothing moves while the reader points at a message or has its menu open,
+  // so the menu stays under the pointer; a jump button offers what arrived.
   const pinned = useRef(true);
+  const followed = useRef<string | undefined>(undefined);
+  const [unseen, setUnseen] = useState(false);
+  const lastShown = visible.at(-1);
   useEffect(() => {
     pinned.current = true;
+    setUnseen(false);
   }, [showChats, phone?.id]);
   useEffect(() => {
     const body = scroll.current;
-    if (body && (pinned.current || last?.direction === "inbound"))
+    if (!body) return;
+    const ownSend =
+      last?.direction === "inbound" && last.rich?.type !== "reaction";
+    const holding = !!body.querySelector(
+      ".message-actions[open], .message-bubble:hover",
+    );
+    if ((pinned.current || ownSend) && !holding) {
       body.scrollTop = body.scrollHeight;
-  }, [last?.id, last?.status, last?.direction, showChats, phone?.id, typing]);
+      followed.current = lastShown?.id;
+      setUnseen(false);
+    } else if (lastShown && lastShown.id !== followed.current) setUnseen(true);
+  }, [
+    last?.id,
+    last?.status,
+    last?.direction,
+    last?.rich?.type,
+    lastShown?.id,
+    showChats,
+    phone?.id,
+    typing,
+  ]);
+  function jumpToLatest() {
+    const body = scroll.current;
+    if (body) body.scrollTop = body.scrollHeight;
+    pinned.current = true;
+    followed.current = lastShown?.id;
+    setUnseen(false);
+    // The button unmounts itself; keep keyboard focus in the chat.
+    composer.current?.focus();
+  }
   // Switching between the chat list and a chat unmounts the focused control,
   // so move focus into the view that replaced it.
   const frame = useRef<HTMLElement>(null);
@@ -381,6 +419,10 @@ export function ChatPhone({
           const body = event.currentTarget;
           pinned.current =
             body.scrollHeight - body.scrollTop - body.clientHeight < 48;
+          if (pinned.current) {
+            followed.current = lastShown?.id;
+            setUnseen(false);
+          }
         }}
         aria-label={`${session.name}'s conversation`}
       >
@@ -443,6 +485,7 @@ export function ChatPhone({
                       active={previewMessage === message.id}
                       disabled={!connected}
                       activate={() => onPreview(message.id)}
+                      deactivate={() => onPreview(null)}
                     />
                   )}
                   <HeaderLink message={message} />
@@ -456,12 +499,17 @@ export function ChatPhone({
                   active={previewMessage === message.id}
                   disabled={!connected}
                   activate={() => onPreview(message.id)}
+                  deactivate={() => onPreview(null)}
                 />
               )}
-              {message.body && message.rich?.type !== "interactive" && (
-                <p>{message.body}</p>
-              )}
-              <StructuredDetails message={message} />
+              {message.body &&
+                message.rich?.type !== "interactive" &&
+                // A Flow response's body is Meta's fixed "Sent"; its card says it better.
+                message.rich?.type !== "nfm_reply" && <p>{message.body}</p>}
+              <StructuredDetails
+                message={message}
+                parent={quotedMessage(message, messageIndex)}
+              />
               <FlowMessage
                 message={message}
                 disabled={!ready || !session.online}
@@ -546,6 +594,20 @@ export function ChatPhone({
           <div className="typing-indicator" aria-hidden="true">
             ● ● ●
           </div>
+        )}
+        {unseen && (
+          <button type="button" className="chat-jump" onClick={jumpToLatest}>
+            New messages
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              aria-hidden="true"
+            >
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </button>
         )}
       </div>
       {phone && state.data.blocked_users[phone.id]?.includes(session.wa_id) && (

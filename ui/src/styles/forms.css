@@ -102,6 +102,10 @@
 .field-error {
   color: var(--danger-text);
 }
+/* Fields the shared Form found invalid; the message sits under them. */
+.workspace-app :is(input, select, textarea)[aria-invalid="true"] {
+  border-color: var(--danger-text);
+}
 
 /* send-fields is the original portal grid name and shares the form grid layout. */
 .form-grid,

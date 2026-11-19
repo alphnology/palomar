@@ -42,6 +42,29 @@
   background: var(--surface);
   box-shadow: inset 0 0 0 1px var(--border);
 }
+/* The WABA switcher's keyboard shortcut, shown where it applies. */
+.account-context .shortcut-hint kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border: 1px solid var(--border-strong);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: var(--surface-muted);
+  color: var(--text-soft);
+  font:
+    600 var(--text-xs) / 1 "JetBrains Mono",
+    ui-monospace,
+    monospace;
+  cursor: help;
+}
+@media (max-width: 1050px) {
+  .account-context .shortcut-hint {
+    display: none;
+  }
+}
 .surface-link {
   white-space: nowrap;
   font-size: 13px;

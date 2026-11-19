@@ -142,6 +142,29 @@
   white-space: normal;
 }
 
+/* A request a fault rule failed says so, and links to the rule's page. */
+.portal-app .fault-hint {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: baseline;
+  width: fit-content;
+  margin: 6px 0 0;
+  padding: 4px 10px;
+  border: 1px solid var(--warn-border);
+  border-radius: 6px;
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  font-size: var(--text-xs);
+}
+.portal-app .fault-hint a {
+  color: inherit;
+  font-weight: 600;
+}
+.portal-app .request-details .fault-hint {
+  margin-top: 8px;
+}
+
 /* API log: each row expands into everything the log keeps about the request. */
 .portal-app .request-panel .row-toggle {
   display: inline-flex;

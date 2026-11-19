@@ -1,7 +1,9 @@
 import { Fragment, useState } from "react";
 import type { LiveModel } from "../../state/model";
-import type { RequestLog } from "../../lib/protocol/types";
+import type { FiredFault, RequestLog } from "../../lib/protocol/types";
 import { CopyButton } from "../../components/ui/Primitives";
+import { Link, portalHref } from "../../app/router";
+import { DEFAULT_WABA } from "../../state/accounts";
 
 // Graph edges hang off either a business phone number or a WABA; app subscriptions hang
 // off the app. A bare node such as `/{version}/{id}` stays generic because it can be media,
@@ -35,6 +37,34 @@ function requestTime(request: RequestLog): string {
   return request.timestamp
     ? new Date(Number(request.timestamp) * 1000).toLocaleTimeString()
     : "—";
+}
+
+/** Reads a fired rule back the way the Faults page describes it. */
+export function faultSummary(fault: FiredFault, code?: number): string {
+  const target = fault.recipient ? `to ${fault.recipient}` : "to anyone";
+  const error = code === undefined ? "" : `, error ${code}`;
+  return `${fault.message_type} messages ${target}${error}`;
+}
+
+/** Account rules live on that account's Faults page; instance-wide ones in Settings. */
+function faultHref(fault: FiredFault, request: RequestLog): string {
+  return fault.waba_id
+    ? portalHref(fault.waba_id, "faults")
+    : portalHref(request.waba_id ?? DEFAULT_WABA, "settings");
+}
+
+/** Marks a request that failed only because a fault rule told it to. */
+export function FaultHint({ request }: { request: RequestLog }) {
+  const { fault } = request;
+  if (!fault) return null;
+  return (
+    <p className="fault-hint">
+      Failed by fault rule: {faultSummary(fault, request.error?.code)}.{" "}
+      <Link href={faultHref(fault, request)}>
+        {fault.waba_id ? "See fault rules" : "See instance fault rules"}
+      </Link>
+    </p>
+  );
 }
 
 /** The expanded view of one logged request: everything the log keeps, ready to copy. */
@@ -77,6 +107,7 @@ export function RequestDetails({ request }: { request: RequestLog }) {
             />
           </div>
           <pre>{JSON.stringify(request.error, null, 2)}</pre>
+          <FaultHint request={request} />
         </>
       )}
       <p className="muted">
@@ -94,7 +125,7 @@ export function RequestTable({ model }: { model: LiveModel }) {
   const requests = model.requests.filter(
     (request) =>
       (!failures || request.status >= 400) &&
-      `${request.method} ${displayRoute(request)} ${request.status} ${request.error?.message ?? ""} ${request.error?.details ?? ""}`
+      `${request.method} ${displayRoute(request)} ${request.status} ${request.error?.message ?? ""} ${request.error?.details ?? ""} ${request.fault ? "fault rule" : ""}`
         .toLowerCase()
         .includes(filter.toLowerCase()),
   );
@@ -185,6 +216,7 @@ export function RequestTable({ model }: { model: LiveModel }) {
                     <td colSpan={5}>
                       <strong>{request.error.message}</strong>{" "}
                       {request.error.details}
+                      <FaultHint request={request} />
                     </td>
                   </tr>
                 )}

@@ -130,6 +130,18 @@ impl AppState {
     }
 }
 
+/// The rule that failed a Graph request. Only the request log carries it, so the portal can
+/// explain the failure; the Graph response itself stays exactly Meta-shaped.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub(crate) struct FiredFault {
+    /// `None` for an instance-wide rule.
+    pub waba_id: Option<String>,
+    pub id: String,
+    pub message_type: MessageType,
+    pub recipient: Option<String>,
+}
+
+/// Consumes one use of the first matching rule and returns its error code and identity.
 pub(crate) fn consume(
     db: &mut Db,
     events: &mut EventBus,
@@ -137,7 +149,7 @@ pub(crate) fn consume(
     waba: &str,
     message_type: MessageType,
     mode: Mode,
-) -> Option<u32> {
+) -> Option<(u32, FiredFault)> {
     let rule = db.faults.iter_mut().find(|fault| {
         fault.waba_id.as_deref().is_none_or(|id| id == waba)
             && fault.remaining > 0
@@ -149,7 +161,15 @@ pub(crate) fn consume(
                 .is_none_or(|number| number == recipient)
     })?;
     rule.remaining -= 1;
-    let code = rule.code;
+    let fired = (
+        rule.code,
+        FiredFault {
+            waba_id: rule.waba_id.clone(),
+            id: rule.id.clone(),
+            message_type: rule.message_type,
+            recipient: rule.recipient.clone(),
+        },
+    );
     events.publish(EventKind::FaultsChanged(db.faults.clone()));
-    Some(code)
+    Some(fired)
 }

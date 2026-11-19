@@ -20,10 +20,11 @@ const SESSION_CAPACITY: usize = crate::sessions::CAPACITY;
 const MAX_IN_FLIGHT: usize = 256;
 const WINDOW_SECONDS: u64 = 24 * 60 * 60;
 
-#[derive(Clone, Copy, Debug, thiserror::Error)]
+#[derive(Clone, Debug, thiserror::Error)]
 pub(crate) enum EngineError {
+    /// A sync fault rule fired; the rule is logged for the portal, never sent to clients.
     #[error("Fault injected by emulator (code {0}).")]
-    Injected(u32),
+    Injected(u32, Box<crate::faults::FiredFault>),
     #[error("{0}")]
     Missing(&'static str),
     #[error("{0}")]
@@ -184,7 +185,7 @@ impl AppState {
             let content = input.content.resolve(db, phone)?;
             let eviction = ensure_room(db, &content)?;
             let waba = db.phone_waba(phone)?.to_owned();
-            if let Some(code) = crate::faults::consume(
+            if let Some((code, rule)) = crate::faults::consume(
                 db,
                 events,
                 recipient,
@@ -192,7 +193,7 @@ impl AppState {
                 content.kind(),
                 crate::faults::Mode::Sync,
             ) {
-                return Err(EngineError::Injected(code));
+                return Err(EngineError::Injected(code, Box::new(rule)));
             }
             if !db.sessions.contains_key(recipient) && self.settings().auto_create_sessions {
                 crate::users::validate(recipient)?;
@@ -278,7 +279,7 @@ impl AppState {
             let failure =
                 if crate::contacts::is_blocked(db, &message.phone_number_id, &message.wa_id) {
                     Some(DeliveryError::blocked())
-                } else if let Some(code) = crate::faults::consume(
+                } else if let Some((code, _)) = crate::faults::consume(
                     db,
                     events,
                     &message.wa_id,

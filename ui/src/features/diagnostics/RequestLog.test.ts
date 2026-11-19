@@ -75,4 +75,39 @@ it("expands a request into its summary, IDs, and Graph error", () => {
   expect(html).toContain("<code>101</code>");
   expect(html).toContain("&quot;code&quot;: 131026");
   expect(html).toContain("Copy error");
+  expect(html).not.toContain("fault rule");
+});
+
+it("marks a request a fault rule failed and links to where the rule lives", () => {
+  const faulted = {
+    ...failed,
+    waba_id: "101",
+    fault: {
+      waba_id: "101",
+      id: "2000000000000003",
+      message_type: "text" as const,
+      recipient: "15551230001",
+    },
+  };
+  const html = renderToStaticMarkup(
+    createElement(RequestTable, {
+      model: { ...initialModel, requests: [faulted, failed] },
+    }),
+  );
+  expect(html.match(/Failed by fault rule/g)).toHaveLength(1);
+  expect(html).toContain(
+    "Failed by fault rule: text messages to 15551230001, error 131026.",
+  );
+  expect(html).toContain('href="/portal/wabas/101/faults"');
+  const instance = renderToStaticMarkup(
+    createElement(RequestDetails, {
+      request: {
+        ...faulted,
+        fault: { ...faulted.fault, waba_id: null, recipient: null },
+      },
+    }),
+  );
+  expect(instance).toContain("text messages to anyone, error 131026");
+  expect(instance).toContain('href="/portal/settings?waba=101"');
+  expect(instance).toContain("See instance fault rules");
 });

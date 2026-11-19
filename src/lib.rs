@@ -255,6 +255,7 @@ async fn record_request(
         .or(waba_id);
     let status = response.status().as_u16();
     let error = response.extensions().get::<state::LoggedError>().cloned();
+    let fault = response.extensions().get::<faults::FiredFault>().cloned();
     tracing::debug!(request_id = %id.0, %method, %route, status, "request completed");
     state.log(RequestLog {
         id: id.0,
@@ -265,6 +266,7 @@ async fn record_request(
         status,
         waba_id,
         error,
+        fault,
     });
     response
 }

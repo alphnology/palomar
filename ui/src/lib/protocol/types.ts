@@ -133,6 +133,15 @@ export interface RequestLog {
   route: string;
   status: number;
   error?: { code: number; message: string; details: string };
+  /** The fault rule that failed this request; never part of the Graph response. */
+  fault?: FiredFault;
+}
+/** A fault rule as it was when it failed a request; it may since have been removed. */
+export interface FiredFault {
+  waba_id: string | null;
+  id: string;
+  message_type: Fault["message_type"];
+  recipient: string | null;
 }
 export type MessageStatus =
   "accepted" | "sent" | "delivered" | "read" | "failed";

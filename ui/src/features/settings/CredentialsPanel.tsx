@@ -11,6 +11,7 @@ import {
   requestCredentials,
 } from "./credentials";
 import type { Credential } from "./credentials";
+import { Form } from "../../components/ui/Form";
 export function CredentialsPanel({
   state,
   connected,
@@ -84,7 +85,7 @@ export function CredentialsPanel({
           Runtime settings above to test with these tokens only.
         </p>
       )}
-      <form
+      <Form
         onSubmit={(event) => {
           event.preventDefault();
           void action(async () => {
@@ -159,7 +160,7 @@ export function CredentialsPanel({
             </small>
           )}
         </div>
-      </form>
+      </Form>
       {issue && (
         <p className="notice error" role="alert">
           {issue}
