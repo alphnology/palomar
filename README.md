@@ -1767,3 +1767,7 @@ Existing checkpoints without field versions default to `v26.0`; version override
 and test provenance persist in new checkpoints. Reset restores empty subscriptions.
 The Rust-generated catalog fixture is validated by TypeScript and regenerated with
 `sh scripts/update-protocol-fixtures.sh` alongside the event fixtures.
+
+## License
+
+Palomar is released under the [MIT License](LICENSE).
