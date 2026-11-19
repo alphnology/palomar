@@ -300,7 +300,10 @@ function sentMedia(value: unknown): value is SentMedia {
     typeof value.filename === "string" &&
     typeof value.mime_type === "string" &&
     typeof value.sha256 === "string" &&
-    /^[a-f0-9]{64}$/.test(value.sha256) &&
+    (value.link === undefined
+      ? /^[a-f0-9]{64}$/.test(value.sha256)
+      : typeof value.link === "string" &&
+        (value.sha256 === "" || /^[a-f0-9]{64}$/.test(value.sha256))) &&
     integer(value.file_size)
   );
 }

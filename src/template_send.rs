@@ -254,7 +254,7 @@ pub(crate) struct RenderedTemplate {
 pub(crate) enum HeaderAttachment {
     /// Uploaded media resolved at acceptance, like a media message.
     Media { media: SentMedia },
-    /// A public link, kept as sent; Palomar never fetches it.
+    /// A public link, kept as sent and downloaded before the message is sent.
     Link {
         kind: MediaKind,
         link: String,

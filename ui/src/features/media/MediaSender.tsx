@@ -21,6 +21,7 @@ export function mediaSendPayload(
   to: string,
   caption: string,
   filename: string,
+  source: "id" | "link" = "id",
 ) {
   return {
     messaging_product: "whatsapp",
@@ -28,7 +29,7 @@ export function mediaSendPayload(
     to,
     type: kind,
     [kind]: {
-      id,
+      [source]: id,
       ...(["image", "video", "document"].includes(kind) && caption
         ? { caption }
         : {}),
@@ -76,7 +77,8 @@ export function MediaSender({
       <summary>Send uploaded media</summary>
       <p className="muted">
         Choose an uploaded file owned by the sending number. Media messages use
-        the free-form service window. External URLs are not supported.
+        the free-form service window. To send a file hosted elsewhere, use Send
+        media from a link.
       </p>
       <Form onSubmit={(event) => void submit(event)}>
         <div className="send-fields">
@@ -150,6 +152,137 @@ export function MediaSender({
         )}
         <Button variant="primary" disabled={disabled || !eligible || !kind}>
           Send media message
+        </Button>
+      </Form>
+    </details>
+  );
+}
+
+const LINK_KINDS: { value: MediaKind; label: string }[] = [
+  { value: "image", label: "Image (JPEG or PNG)" },
+  { value: "video", label: "Video (MP4 or 3GPP)" },
+  { value: "audio", label: "Audio" },
+  { value: "document", label: "Document (PDF, text or Office)" },
+  { value: "sticker", label: "Sticker (WebP)" },
+];
+
+/** Send a hosted file by `link`; Palomar downloads it before the message is sent. */
+export function LinkSender({
+  state,
+  disabled,
+  send,
+}: {
+  state: Snapshot | null;
+  disabled: boolean;
+  send: (phone: string, body: unknown) => Promise<void>;
+}) {
+  const [kind, setKind] = useState<MediaKind>("image");
+  const [link, setLink] = useState("");
+  const [phoneId, setPhoneId] = useState<string | null>(null);
+  const [recipient, setRecipient] = useState("15551230001");
+  const [caption, setCaption] = useState("");
+  const [filename, setFilename] = useState("");
+  const phone = resolvePhone(state?.data.phone_numbers ?? {}, phoneId);
+  const registered =
+    !!phone &&
+    state?.data.phone_settings[phone.id]?.registration === "registered";
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (phone && registered)
+      await send(
+        phone.id,
+        mediaSendPayload(
+          kind,
+          link.trim(),
+          recipient,
+          caption,
+          filename,
+          "link",
+        ),
+      );
+  }
+  return (
+    <details className="quick-send disclosure">
+      <summary>Send media from a link</summary>
+      <p className="muted">
+        Palomar downloads the link before sending, as WhatsApp does. If the file
+        can&apos;t be downloaded or isn&apos;t the right type, the message fails
+        with error 131053.
+      </p>
+      <Form onSubmit={(event) => void submit(event)}>
+        <div className="send-fields">
+          <label>
+            Media type
+            <select
+              value={kind}
+              onChange={(event) => setKind(event.target.value as MediaKind)}
+              disabled={disabled}
+            >
+              {LINK_KINDS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Link
+            <input
+              required
+              type="url"
+              maxLength={2048}
+              placeholder="https://example.com/photo.png"
+              value={link}
+              onChange={(event) => setLink(event.target.value)}
+              disabled={disabled}
+            />
+          </label>
+          <label>
+            Link recipient
+            <input
+              required
+              inputMode="tel"
+              maxLength={16}
+              value={recipient}
+              onChange={(event) => setRecipient(event.target.value)}
+              disabled={disabled}
+            />
+          </label>
+          <PhonePicker
+            label="Link sending number"
+            phones={Object.values(state?.data.phone_numbers ?? {})}
+            value={phoneId ?? phone?.id}
+            onChange={setPhoneId}
+            disabled={disabled}
+          />
+          {["image", "video", "document"].includes(kind) && (
+            <label>
+              Link caption
+              <input
+                maxLength={1024}
+                value={caption}
+                onChange={(event) => setCaption(event.target.value)}
+                disabled={disabled}
+              />
+            </label>
+          )}
+          {kind === "document" && (
+            <label>
+              Link document filename (optional)
+              <input
+                maxLength={255}
+                value={filename}
+                onChange={(event) => setFilename(event.target.value)}
+                disabled={disabled}
+              />
+            </label>
+          )}
+        </div>
+        {phone && !registered && (
+          <p className="notice">Register the sending number to send.</p>
+        )}
+        <Button variant="primary" disabled={disabled || !registered}>
+          Send from link
         </Button>
       </Form>
     </details>

@@ -808,8 +808,8 @@ to 180; optional name/address values contain 1–1000 characters without control
 characters (an emulator bound shared with location messages; Meta documents no
 limit). Invalid locations fail with `132012` before accepting a message. Supply
 exactly one of `id` or `link`. Links must be `http` or `https` and at most 2,048
-characters (an emulator bound); Palomar stores them as sent and never fetches them,
-so download failures are not simulated. An optional
+characters (an emulator bound). Palomar downloads a linked header before sending, as
+described in [Sending media by link](#sending-media-by-link). An optional
 `filename` (as Pywa sends it) names documents and is ignored for images and videos.
 A missing header parameter is `132000`; a parameter of the wrong type is `132012`.
 Messages keep the resolved media, link, or location as `template.header_attachment`.
@@ -1077,7 +1077,7 @@ Office formats to document. MIME/type mismatches fail before accepting a message
 Captions fit 1,024 characters (empty captions are allowed), with newline/tab allowed.
 Audio/sticker captions are rejected. Document filenames fit 1–255 bytes without
 path separators or control characters; otherwise the upload filename is retained.
-Links and unknown media fields are rejected; no external URLs are fetched. JSON
+A send names exactly one of `id` or `link` (see below); unknown media fields are rejected. JSON
 and URL-encoded media objects are supported. Invalid references/options return
 Graph `131009` before message/session creation or fault consumption.
 
@@ -1103,6 +1103,36 @@ Images/stickers use image elements; audio/video use native controls; documents o
 an explicit download rather than inline HTML/PDF rendering. Unsupported codecs show
 browser errors and remain downloadable. Image/video codec validation still has the
 upload limitations above, and downloads may load the full file (up to 100 MiB).
+
+## Sending media by link
+
+Business sends of `image`, `document`, `audio`, `video` and `sticker` messages, template
+media headers, and CTA URL media headers accept a hosted `link` instead of an uploaded
+`id`, following Meta's [image message](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/image-messages)
+and sibling pages. The **Media library → Send media from a link** form sends one from the
+portal.
+
+```sh
+curl -H 'Authorization: Bearer EMULATOR_TOKEN' -H 'Content-Type: application/json' \
+  http://127.0.0.1:4590/v26.0/1000000000000201/messages \
+  -d '{"messaging_product":"whatsapp","to":"15551230001","type":"image","image":{"link":"https://example.com/aloe.png","caption":"Aloe"}}'
+```
+
+Links must be `http` or `https`, without credentials, and at most 2,048 characters
+(an emulator bound); a malformed link, or both `id` and `link`, fails with `131009`
+before the message is accepted. Like Meta, Palomar accepts the send and downloads the
+file before sending it, during the configured sent delay. The download is bounded
+(20 seconds, 5 redirects, 100 MB, four at a time) and checked with the upload rules:
+the response's `Content-Type` (or the link's extension when it is missing or
+`application/octet-stream`) must suit the message type, and the bytes must match that
+format and its size limit. If the download fails or the file doesn't fit, the message
+fails with a `messages` status webhook carrying `131053` ("Media upload error"), with
+the reason in `error_data.details`, for example `The media link returned HTTP 404.`.
+On success a media message records the file's MIME type, SHA-256 and size; the bytes
+are not stored, and `id` stays empty. A document without a `filename` takes the last
+segment of the link's path. The simulator previews linked media straight from its link
+and shows the host it came from. Links to `localhost` work, so a local file server can
+host test media.
 
 ## Fault injection
 
@@ -1394,7 +1424,7 @@ a body of 1–1024 characters, an optional footer of 1–60, an optional header,
 `"action":{"name":"cta_url","parameters":{"display_text":…,"url":…}}` with button text
 of 1–20 characters and an `http` or `https` URL (at most 2,048 characters, an emulator
 bound). The header is text (1–60 characters) or one `image`, `video`, or `document`
-with exactly one of a public `link` (Meta's documented form, never fetched) or an
+with exactly one of a public `link` (Meta's documented form, downloaded before sending) or an
 uploaded media `id` owned by the sending number, as SDKs such as Pywa send it. The
 simulator opens the URL in a new tab and names a media header without loading it.
 Meta documents no webhook for the tap, so none is sent.
@@ -1554,7 +1584,7 @@ Build features in independently verifiable increments:
 | M2b: webhook reliability | Subscription verification, callback precedence, bounded HTTP retries/timeouts, redelivery, fault injection | Implemented locally |
 | M3a: media | Upload/download/delete round trips with size and MIME checks; portal library | Implemented locally; codec/dimension checks pending |
 | M3b: phone/WABA | Registration, verification/PIN, profiles, blocking, QR management | Implemented locally; QR images pending |
-| M3c: media messages | Uploaded-ID image/document/audio/video/sticker sends, portal controls, authenticated on-demand simulator previews | Implemented locally in both directions; external links pending |
+| M3c: media messages | Uploaded-ID image/document/audio/video/sticker sends, portal controls, authenticated on-demand simulator previews | Implemented locally in both directions, including sends by link |
 | M4a: template management | Text-template CRUD, filters/paging, review simulation, signed status webhooks, portal editor | Implemented locally |
 | M4b: template messages | Send approved text templates, validate parameters, render into conversations | Positional and named templates with text, media, or location headers, buttons, and currency/date-time parameters implemented locally ([plan](docs/plans/template-components.md)) |
 | M2c: structured messages | Typed location/contact messages in both directions, signed inbound payloads, portal/simulator forms | Implemented locally |

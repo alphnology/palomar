@@ -267,6 +267,25 @@ impl Interactive {
         }
         Ok(())
     }
+    /// Header media sent by link, which must download before the message is sent.
+    pub fn header_links(&self) -> Vec<(crate::media_send::MediaKind, String)> {
+        let Some(header) = &self.header else {
+            return Vec::new();
+        };
+        [
+            (crate::media_send::MediaKind::Image, &header.image),
+            (crate::media_send::MediaKind::Video, &header.video),
+            (crate::media_send::MediaKind::Document, &header.document),
+        ]
+        .into_iter()
+        .filter_map(|(kind, asset)| {
+            asset
+                .as_ref()
+                .and_then(|asset| asset.link.clone())
+                .map(|link| (kind, link))
+        })
+        .collect()
+    }
     pub fn choices(&self) -> Vec<&Choice> {
         match &self.action {
             Action::Buttons { buttons } => buttons.iter().map(|button| &button.reply).collect(),

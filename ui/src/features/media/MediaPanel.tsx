@@ -15,7 +15,7 @@ import { useCredential } from "../../state/credentials";
 import { request as fetch } from "../../lib/api/client";
 import { fetchMediaBlob } from "../../lib/api/media";
 export { mediaDownloadPath } from "../../lib/api/media";
-import { MediaSender } from "./MediaSender";
+import { LinkSender, MediaSender } from "./MediaSender";
 import { useState } from "react";
 import type { FormEvent } from "react";
 import type { Media, Snapshot } from "../../protocol";
@@ -64,6 +64,19 @@ export function MediaPanel({
       ...init,
       headers,
       signal: AbortSignal.timeout(30000),
+    });
+  }
+  function sendMedia(phone: string, body: unknown) {
+    return action(async () => {
+      const response = await request(`/v26.0/${phone}/messages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      return {
+        text: "Media message accepted. Watch delivery in the simulator and webhook journal.",
+        id: resultId(await readJson(response)),
+      };
     });
   }
   function upload(event: FormEvent) {
@@ -152,23 +165,8 @@ export function MediaPanel({
           )}
         </FormActions>
       </Form>
-      <MediaSender
-        state={state}
-        disabled={disabled}
-        send={(phone, body) =>
-          action(async () => {
-            const response = await request(`/v26.0/${phone}/messages`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(body),
-            });
-            return {
-              text: "Media message accepted. Watch delivery in the simulator and webhook journal.",
-              id: resultId(await readJson(response)),
-            };
-          })
-        }
-      />
+      <MediaSender state={state} disabled={disabled} send={sendMedia} />
+      <LinkSender state={state} disabled={disabled} send={sendMedia} />
       {error && (
         <p className="notice error" role="alert">
           {error}

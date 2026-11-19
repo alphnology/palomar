@@ -1,4 +1,5 @@
-//! Resolve uploaded IDs under the message mutation lock; never retain bytes or fetch external URLs.
+//! Resolve uploaded IDs under the message mutation lock. Linked media is accepted as a
+//! link and downloaded later by [`crate::media_links`], before the message is sent.
 
 use serde::{Deserialize, Serialize};
 
@@ -45,7 +46,7 @@ impl MediaKind {
             Self::Sticker => MessageType::Sticker,
         }
     }
-    fn matches(self, value: &str) -> bool {
+    pub(crate) fn matches(self, value: &str) -> bool {
         let essence = value.split(';').next().unwrap_or_default().trim();
         match self {
             Self::Image => matches!(essence, "image/jpeg" | "image/png"),
@@ -73,7 +74,11 @@ impl MediaKind {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MediaInput {
-    id: String,
+    #[serde(default)]
+    id: Option<String>,
+    /// Hosted media; Meta downloads it before sending.
+    #[serde(default)]
+    link: Option<String>,
     #[serde(default)]
     caption: Option<String>,
     #[serde(default)]
@@ -93,6 +98,33 @@ pub(crate) struct SentMedia {
     pub mime_type: String,
     pub sha256: String,
     pub file_size: u64,
+    /// Set for media sent by link. `id` is then empty, and the type, hash and size stay
+    /// empty until the download succeeds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
+}
+
+impl SentMedia {
+    /// Linked media waiting for its download.
+    pub(crate) fn pending_link(
+        kind: MediaKind,
+        link: String,
+        filename: Option<&str>,
+    ) -> Result<Self, EngineError> {
+        let filename = filename.map_or_else(
+            || Ok(crate::media_links::link_filename(&link)),
+            |name| validate_filename(name).map(str::to_owned),
+        )?;
+        Ok(Self {
+            id: String::new(),
+            kind,
+            filename,
+            mime_type: String::new(),
+            sha256: String::new(),
+            file_size: 0,
+            link: Some(link),
+        })
+    }
 }
 
 /// Resolve an uploaded media ID owned by `phone` whose type suits `kind`.
@@ -126,6 +158,7 @@ pub(crate) fn uploaded(
         mime_type: stored.mime_type.clone(),
         sha256: stored.sha256.clone(),
         file_size: stored.file_size,
+        link: None,
     })
 }
 
@@ -153,16 +186,24 @@ impl MediaSend {
                 "Captions must fit 1024 characters without control characters other than newline/tab.",
             ));
         }
-        Ok(MessageContent::Media {
-            body,
-            media: uploaded(
-                db,
-                phone,
-                self.kind,
-                &self.input.id,
-                self.input.filename.as_deref(),
-            )?,
-        })
+        let filename = self.input.filename.as_deref();
+        let media = match (self.input.id, self.input.link) {
+            (Some(id), None) => uploaded(db, phone, self.kind, &id, filename)?,
+            (None, Some(link)) => {
+                if !crate::media_links::valid_link(&link) {
+                    return Err(EngineError::Invalid(
+                        "A media link must be an http or https URL of at most 2048 characters.",
+                    ));
+                }
+                SentMedia::pending_link(self.kind, link, filename)?
+            }
+            _ => {
+                return Err(EngineError::Invalid(
+                    "Supply exactly one of an uploaded media id or a link.",
+                ));
+            }
+        };
+        Ok(MessageContent::Media { body, media })
     }
 }
 
@@ -189,7 +230,8 @@ mod tests {
         MediaSend {
             kind: MediaKind::Document,
             input: MediaInput {
-                id: "file".into(),
+                id: Some("file".into()),
+                link: None,
                 caption: None,
                 filename: None,
             },

@@ -649,6 +649,125 @@ test("creating a simulated user preserves edits made while the request is pendin
   await expect(name).toHaveValue("Next user");
 });
 
+test("linked media downloads first, then previews from its link", async ({
+  page,
+}) => {
+  const link = "https://files.example/aloe.png";
+  const pending: Message = {
+    id: "wamid.link.1",
+    phone_number_id: "1000000000000201",
+    wa_id: "15551230001",
+    direction: "outbound",
+    body: "Aloe",
+    media: {
+      id: "",
+      kind: "image",
+      filename: "aloe.png",
+      mime_type: "",
+      sha256: "",
+      file_size: 0,
+      link,
+    },
+    status: "accepted",
+    timestamp: "1700000000",
+    error: null,
+    callback_data: null,
+    reply_to: null,
+  };
+  await useSnapshot(page, {
+    ...snapshot,
+    data: { ...snapshot.data, messages: [pending] },
+  });
+  // The image loads straight from its link; no Palomar media request is made.
+  let palomarMedia = 0;
+  await page.route("**/v26.0/**", async (route) => {
+    palomarMedia++;
+    await route.fallback();
+  });
+  await page.route(link, (route) =>
+    route.fulfill({
+      contentType: "image/png",
+      body: Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+        "base64",
+      ),
+    }),
+  );
+  await page.goto("/simulator/users/15551230001?phone=1000000000000201");
+  // The user sees nothing until WhatsApp has the file and delivers the message.
+  await expect(page.getByText("aloe.png")).toHaveCount(0);
+  await page.evaluate(
+    (message) => {
+      window.dispatchEvent(
+        new CustomEvent("palomar:fixture-event", {
+          detail: JSON.stringify({
+            id: 2,
+            type: "message_changed",
+            data: message,
+          }),
+        }),
+      );
+    },
+    {
+      ...pending,
+      status: "delivered",
+      media: {
+        ...pending.media!,
+        mime_type: "image/png",
+        sha256: "b".repeat(64),
+        file_size: 68,
+      },
+    },
+  );
+  await expect(page.getByText("image/png · 68 bytes")).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "files.example" }),
+  ).toHaveAttribute("href", link);
+  await page.getByRole("button", { name: "Preview attachment" }).click();
+  await expect(page.getByRole("img", { name: "aloe.png" })).toHaveAttribute(
+    "src",
+    link,
+  );
+  expect(palomarMedia).toBe(0);
+});
+
+test("portal sends a hosted file by link", async ({ page }) => {
+  await useSnapshot(page, snapshot);
+  const sent: unknown[] = [];
+  await page.route("**/v26.0/1000000000000201/messages", async (route) => {
+    sent.push(route.request().postDataJSON());
+    await route.fulfill({
+      json: {
+        messaging_product: "whatsapp",
+        contacts: [{ input: "15551230001", wa_id: "15551230001" }],
+        messages: [{ id: "wamid.link.2" }],
+      },
+    });
+  });
+  await page.goto("/portal/wabas/1000000000000101/media");
+  await page.getByText("Send media from a link", { exact: true }).click();
+  await page.getByLabel("Media type").selectOption("document");
+  await page
+    .getByLabel("Link", { exact: true })
+    .fill("https://files.example/menu.pdf");
+  await page.getByLabel("Link caption").fill("Our menu");
+  await page.getByRole("button", { name: "Send from link" }).click();
+  await expect
+    .poll(() => sent)
+    .toEqual([
+      {
+        messaging_product: "whatsapp",
+        recipient_type: "individual",
+        to: "15551230001",
+        type: "document",
+        document: {
+          link: "https://files.example/menu.pdf",
+          caption: "Our menu",
+        },
+      },
+    ]);
+});
+
 test("simulator loads one attachment on demand and closes its preview", async ({
   page,
 }) => {

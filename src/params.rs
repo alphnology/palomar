@@ -227,7 +227,7 @@ impl Params {
                 let object = self.object(kind)?.ok_or(EngineError::Missing(
                     "A media object matching type is required.",
                 ))?;
-                let input = serde_json::from_value(Value::Object(object)).map_err(|_|EngineError::Invalid("Media sends require an uploaded id, optional caption, and document-only filename; links and other fields are not implemented."))?;
+                let input = serde_json::from_value(Value::Object(object)).map_err(|_|EngineError::Invalid("Media sends require an uploaded id or a link, an optional caption, and a document-only filename."))?;
                 Ok(Outbound {
                     content: Submission::Media(crate::media_send::MediaSend {
                         kind: media_kind,

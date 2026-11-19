@@ -33,7 +33,7 @@ jobs:
       - run: sh scripts/preflight.sh
         shell: bash
       - run: cargo build --release --locked
-      - run: cargo test --locked --test http_transport -- --ignored
+      - run: cargo test --locked --test http_transport --test media_links -- --ignored
 
   dependencies:
     runs-on: ubuntu-latest

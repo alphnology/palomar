@@ -225,17 +225,48 @@ impl AppState {
             crate::activity::clear_typing(db, events, phone, recipient);
             Ok((message, self.inner.engine.epoch.lock().clone()))
         })?;
+        self.spawn_lifecycle(&message, permit, epoch);
+        Ok(message)
+    }
+
+    /// Run an accepted message's lifecycle: linked media downloads, then sent, then
+    /// delivered, each cancelled by a reset or shutdown.
+    fn spawn_lifecycle(
+        &self,
+        message: &Message,
+        permit: tokio::sync::OwnedSemaphorePermit,
+        epoch: CancellationToken,
+    ) {
         let state = self.clone();
         let message_id = message.id.clone();
+        let links = crate::media_links::pending(&message.content);
         // Set the deadline before spawning; scheduling latency must not add an extra delay.
         let sent_at =
             tokio::time::Instant::now() + Duration::from_millis(self.settings().sent_delay_ms);
         self.inner.engine.tasks.spawn(async move {
             let _permit = permit;
-            tokio::select! {
+            // Linked media downloads during the send delay, as Meta fetches it before sending.
+            let downloads = async {
+                let mut results = Vec::with_capacity(links.len());
+                for (kind, link) in &links {
+                    results.push(crate::media_links::fetch(link, *kind).await);
+                }
+                results
+            };
+            let results = tokio::select! {
                 biased;
                 () = epoch.cancelled() => return,
-                () = tokio::time::sleep_until(sent_at) => {}
+                (results, ()) = async { tokio::join!(downloads, tokio::time::sleep_until(sent_at)) } => results,
+            };
+            if !results.is_empty() {
+                match state.apply_downloads(&message_id, &epoch, results) {
+                    Ok(true) => {}
+                    Ok(false) => return,
+                    Err(error) => {
+                        tracing::error!(%error, "media download result failed");
+                        return;
+                    }
+                }
             }
             match state.evaluate(&message_id, &epoch) {
                 Ok(true) => {}
@@ -265,7 +296,44 @@ impl AppState {
                 tracing::error!(%error, "message lifecycle failed");
             }
         });
-        Ok(message)
+    }
+
+    /// Record linked media downloads: the first failure fails the message with Meta's
+    /// `131053`; success fills in a media message's type, hash and size.
+    fn apply_downloads(
+        &self,
+        id: &str,
+        epoch: &CancellationToken,
+        results: Vec<Result<crate::media_links::Fetched, String>>,
+    ) -> Result<bool, EngineError> {
+        self.mutate(|db, events| {
+            if epoch.is_cancelled() {
+                return Ok(false);
+            }
+            let Some(index) = db.messages.iter().position(|message| message.id == id) else {
+                return Ok(false);
+            };
+            let mut fetched = Vec::with_capacity(results.len());
+            for result in results {
+                match result {
+                    Ok(file) => fetched.push(file),
+                    Err(details) => {
+                        let error = crate::media_links::upload_error(details);
+                        self.transition(db, events, id, MessageStatus::Failed, Some(error))?;
+                        return Ok(false);
+                    }
+                }
+            }
+            if let (MessageContent::Media { media, .. }, Some(file)) =
+                (&mut db.messages[index].content, fetched.into_iter().next())
+            {
+                media.mime_type = file.mime_type;
+                media.sha256 = file.sha256;
+                media.file_size = file.file_size;
+                events.publish(EventKind::MessageChanged(db.messages[index].clone()));
+            }
+            Ok(true)
+        })
     }
 
     fn evaluate(&self, id: &str, epoch: &CancellationToken) -> Result<bool, EngineError> {

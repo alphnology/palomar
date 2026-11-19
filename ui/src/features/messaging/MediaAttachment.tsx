@@ -29,22 +29,41 @@ export function MediaAttachment({
       trigger.current?.focus();
     }
   }, [active]);
+  // Linked media plays from its own link once Palomar has downloaded and checked it.
+  const linked = media.link !== undefined;
+  const fetching = linked && media.mime_type === "";
   return (
     <div className="media-attachment">
       <strong>
         {media.kind} · {media.filename}
       </strong>
-      <small>
-        {media.mime_type} · {media.file_size.toLocaleString()} bytes
-      </small>
-      {!available ? (
+      {fetching ? (
+        <small>Downloading from its link…</small>
+      ) : (
+        <small>
+          {media.mime_type} · {media.file_size.toLocaleString()} bytes
+        </small>
+      )}
+      {linked && (
+        <small className="media-link">
+          From{" "}
+          <a href={media.link} target="_blank" rel="noreferrer noopener">
+            {linkHost(media.link!)}
+          </a>
+        </small>
+      )}
+      {fetching ? null : !available && !linked ? (
         <p role="status">
           Attachment unavailable: the uploaded file was deleted or state was
           reset.
         </p>
       ) : active ? (
         <div className="media-preview">
-          <LoadedAttachment key={media.id} media={media} token={token} />
+          <LoadedAttachment
+            key={media.link ?? media.id}
+            media={media}
+            token={token}
+          />
           {deactivate && (
             <button
               type="button"
@@ -76,6 +95,14 @@ export function MediaAttachment({
   );
 }
 
+function linkHost(link: string) {
+  try {
+    return new URL(link).host;
+  } catch {
+    return link;
+  }
+}
+
 function LoadedAttachment({
   media,
   token,
@@ -89,6 +116,10 @@ function LoadedAttachment({
   useEffect(() => {
     setUrl(null);
     setError(null);
+    if (media.link !== undefined) {
+      setUrl(media.link);
+      return;
+    }
     const controller = new AbortController();
     let objectUrl: string | undefined;
     let live = true;
@@ -111,7 +142,7 @@ function LoadedAttachment({
       controller.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [media.id, credential]);
+  }, [media.id, media.link, credential]);
   if (error && !url) return <p role="alert">{error}</p>;
   if (!url) return <p role="status">Loading attachment…</p>;
   return (

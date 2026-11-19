@@ -155,7 +155,7 @@ export interface RenderedTemplate {
   footer: string | null;
   buttons?: RenderedButton[];
 }
-// A media header resolved from an upload, a link Palomar never fetches, or a map.
+// A media header resolved from an upload, a link Palomar downloads before sending, or a map.
 export type HeaderAttachment =
   | { type: "media"; media: SentMedia }
   | { type: "link"; kind: MediaKind; link: string; filename?: string }
@@ -177,6 +177,9 @@ export interface SentMedia {
   mime_type: string;
   sha256: string;
   file_size: number;
+  /** Media sent by link: `id` is empty, and type, hash and size stay empty until
+   * Palomar downloads the link before sending. */
+  link?: string;
 }
 export interface Location {
   latitude: number;

@@ -167,7 +167,9 @@ async fn missing_deleted_wrong_kind_and_malformed_references_fail_without_side_e
         StatusCode::BAD_REQUEST
     );
     for object in [
-        json!({"link":"https://external.example/secret"}),
+        // Links must be web URLs, and a send names exactly one of id or link.
+        json!({"link":"ftp://external.example/secret"}),
+        json!({"link":"https://user:pass@external.example/secret"}),
         json!({"id":id,"link":"https://external.example/secret"}),
         json!({"id":42}),
         json!({"id":id,"caption":"x".repeat(1025)}),
