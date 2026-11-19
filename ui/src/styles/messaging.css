@@ -19,6 +19,26 @@
   font-size: 11px;
 }
 
+/* Long user lists scroll inside the rail so the phone stays in reach. */
+.session-list {
+  max-height: min(60vh, 560px);
+  overflow-y: auto;
+  margin: 0 -4px;
+  padding: 0 4px;
+}
+.session-rail .show-more {
+  font-size: 11px;
+}
+.side-by-side-hint {
+  font-size: 11px;
+  padding: 0 6px;
+}
+@media (max-width: 700px) {
+  .session-list {
+    max-height: 300px;
+  }
+}
+
 .session-choice {
   width: 100%;
   display: flex;

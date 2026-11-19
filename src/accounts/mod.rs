@@ -11,7 +11,7 @@ use crate::{
 };
 
 pub(crate) const BUSINESS_ID: &str = "1000000000000000";
-pub(crate) const MAX_WABAS: usize = 64;
+pub(crate) const MAX_WABAS: usize = 1024;
 pub(crate) use palomar_domain::accounts::{Business, Catalog, Waba};
 pub(crate) fn name(value: &str) -> Result<String, EngineError> {
     palomar_domain::validation::account_name(value).map_err(Into::into)
@@ -43,7 +43,7 @@ impl AppState {
                 return Err(EngineError::Invalid("Unknown owning business."));
             }
             if db.wabas.len() >= MAX_WABAS {
-                return Err(EngineError::Capacity("WABA limit reached (64)."));
+                return Err(EngineError::Capacity("WABA limit reached (1024)."));
             }
             let waba = Waba {
                 id: self.numeric_id()?,

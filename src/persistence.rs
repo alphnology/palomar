@@ -287,8 +287,8 @@ impl Checkpoint {
             || db.catalogs.len() > 64
             || !db.wabas.contains_key(crate::model::WABA_ID)
             || db.phone_numbers.is_empty()
-            || db.phone_numbers.len() > 32
-            || db.sessions.len() > 128
+            || db.phone_numbers.len() > crate::business_numbers::MAX_PHONES
+            || db.sessions.len() > crate::sessions::CAPACITY
             || db.messages.len() > 1024
             || db.webhooks.len() > 256
             || db.templates.len() > 128
@@ -297,7 +297,7 @@ impl Checkpoint {
             || db.faults.len() > 64
             || db.qr_codes.len() > 64
             || db.blocked_users.values().any(|users| users.len() > 1024)
-            || self.windows.len() > 32 * 128
+            || self.windows.len() > crate::business_numbers::MAX_PHONES * crate::sessions::CAPACITY
         {
             return Err(invalid(
                 "Unsupported checkpoint version, identity, counter, or resource capacity.",

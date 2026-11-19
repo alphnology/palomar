@@ -1,8 +1,15 @@
-import { Button, DeleteButton } from "../../components/ui/Primitives";
-import { useState } from "react";
+import {
+  Button,
+  DeleteButton,
+  PAGE_SIZE,
+  ShowMore,
+} from "../../components/ui/Primitives";
+import { useMemo, useState } from "react";
 import type { Business, Snapshot } from "../../lib/protocol";
 import { Card } from "../../components/ui/Primitives";
 import { controlRequest } from "../../lib/api/client";
+/** A filter helps once the list no longer fits at a glance. */
+const FILTER_THRESHOLD = 10;
 type Action = (work: () => Promise<unknown>, message: string) => Promise<void>;
 export function BusinessesPanel({
   state,
@@ -14,6 +21,21 @@ export function BusinessesPanel({
   action: Action;
 }) {
   const [name, setName] = useState("");
+  const [search, setSearch] = useState("");
+  const [limit, setLimit] = useState(PAGE_SIZE);
+  const businesses = Object.values(state?.data.businesses ?? {});
+  const searchable = businesses.length > FILTER_THRESHOLD;
+  // A hidden filter must not keep narrowing the list.
+  const query = searchable ? search.trim().toLowerCase() : "";
+  const listed = businesses.filter((business) =>
+    `${business.name} ${business.id}`.toLowerCase().includes(query),
+  );
+  const wabaCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const waba of Object.values(state?.data.wabas ?? {}))
+      counts.set(waba.business_id, (counts.get(waba.business_id) ?? 0) + 1);
+    return counts;
+  }, [state?.data.wabas]);
   return (
     <Card
       title="Businesses"
@@ -41,15 +63,27 @@ export function BusinessesPanel({
         </label>
         <Button disabled={busy || !state}>Create business</Button>
       </form>
-      {Object.values(state?.data.businesses ?? {}).map((business) => (
+      {searchable && (
+        <label className="account-search">
+          Filter businesses
+          <input
+            type="search"
+            placeholder="Name or ID"
+            value={search}
+            onChange={(event) => {
+              setSearch(event.target.value);
+              setLimit(PAGE_SIZE);
+            }}
+          />
+        </label>
+      )}
+      {listed.slice(0, limit).map((business) => (
         <div key={business.id} className="account-business">
           <strong>{business.name}</strong>
           <code>{business.id}</code>
           <span className="muted">
             {(() => {
-              const count = Object.values(state?.data.wabas ?? {}).filter(
-                (waba) => waba.business_id === business.id,
-              ).length;
+              const count = wabaCounts.get(business.id) ?? 0;
               return `${count} ${count === 1 ? "WABA" : "WABAs"}`;
             })()}
           </span>
@@ -61,6 +95,15 @@ export function BusinessesPanel({
           />
         </div>
       ))}
+      {query && listed.length === 0 && (
+        <p className="empty">No businesses match “{search.trim()}”.</p>
+      )}
+      <ShowMore
+        shown={Math.min(limit, listed.length)}
+        total={listed.length}
+        noun="businesses"
+        onMore={() => setLimit(limit + PAGE_SIZE)}
+      />
     </Card>
   );
 }

@@ -1,3 +1,4 @@
+import { LongSelect } from "../../components/ui/LongSelect";
 import { useState } from "react";
 import { Choices, StaticChoice } from "../../components/ui/Primitives";
 import type { PhoneNumber } from "../../protocol";
@@ -80,20 +81,18 @@ export function PhonePicker({
       )}
       <label>
         <span className="field-label">{label}</span>
-        <select
-          value={phones.some((phone) => phone.id === value) ? value : ""}
-          onChange={(event) => choose(event.target.value)}
+        <LongSelect
+          value={
+            value && phones.some((phone) => phone.id === value) ? value : ""
+          }
+          onChange={choose}
           disabled={disabled}
-        >
-          <option value="" disabled>
-            Choose a business number
-          </option>
-          {phones.map((phone) => (
-            <option key={phone.id} value={phone.id}>
-              {phoneLabel(phone)}
-            </option>
-          ))}
-        </select>
+          placeholder="Choose a business number"
+          options={phones.map((phone) => ({
+            value: phone.id,
+            label: phoneLabel(phone),
+          }))}
+        />
       </label>
     </div>
   );

@@ -1107,7 +1107,7 @@ Open **Manage simulated users** in the simulator for create, rename, and delete 
 
 `POST /_palomar/phone_numbers` accepts a digits-only (optional `+`) number in
 `display_phone_number` and a 1–100-character `verified_name`. The emulator generates
-a numeric ID, rejects duplicate numbers, and allows 32 business numbers. New numbers
+a numeric ID, rejects duplicate numbers, and allows 1024 business numbers. New numbers
 start deregistered with no PIN; register them through the existing Graph lifecycle.
 They appear immediately in portal controls, Graph WABA reads, and simulator selectors.
 Reset restores the original seed.
@@ -1118,7 +1118,7 @@ Open `/portal/accounts` to create, rename, or select a WABA. The original WABA
 `1000000000000101`, app, catalog, and phone IDs remain stable. Create business owners
 on the same page and select one when creating a WABA.
 Omitted `business_id` still targets the seed business `1000000000000000`. Up to
-16 businesses and 64 WABAs share the existing global phone, media, history, and job
+1024 businesses and 1024 WABAs share the existing global phone, media, history, and job
 budgets. Additional apps are not implemented; scoped local credentials are described below. Local controls
 and SSE remain instance-admin tooling;
 account selection does not grant tenant authorization.
@@ -1173,6 +1173,33 @@ already uploaded file with a caption. Locations, contacts, online/offline,
 and explicit read controls remain available as simulator tools. Preview resources are
 released when switching conversations. Business typing appears as a conversation-scoped
 bubble; calling controls remain planned.
+
+## Load a large instance
+
+`scripts/seed-scale.mjs` fills a running server so the portal and simulator can be tried
+at scale. By default it creates 500 businesses, 500 WABAs (spread over the businesses),
+500 registered business numbers (spread over the WABAs), and 500 simulated users:
+
+```sh
+node scripts/seed-scale.mjs                      # 500 of each
+node scripts/seed-scale.mjs --messages 400       # plus 400 user/business exchanges
+node scripts/seed-scale.mjs --reset --wabas 50 --phones 100 --users 200
+node scripts/seed-scale.mjs --help
+```
+
+It talks to `$PALOMAR_URL` or `http://127.0.0.1:4590` (`--url` overrides) and uses
+`EMULATOR_TOKEN` for Graph calls (`--token`). Names and numbers are deterministic, so a
+rerun only adds what is missing; `--messages` always adds new exchanges. The instance
+holds up to 1024 businesses, WABAs, business numbers, and simulated users, and keeps the
+newest 1024 messages. Start the server with `--persist <file>` to keep the result.
+
+The portal and simulator stay usable at that size. Account, business-number, and user
+fields become type-to-filter pickers above 12 entries, and the account, business,
+simulated-user, and chat lists show 50 entries at a time with a filter. The simulator
+shows users side by side only while 8 or fewer are listed; search narrows the list.
+An account with more than 5 business numbers lists them in a searchable table on
+**Phone numbers**, where **Manage** opens one number's settings; the overview shows the
+first 3 phone number IDs and links to the full list.
 
 ## WABA-scoped local credentials
 

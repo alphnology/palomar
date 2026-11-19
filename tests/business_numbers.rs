@@ -143,7 +143,7 @@ async fn phone_provisioning_rejects_duplicates_malformed_fields_and_capacity() {
             StatusCode::BAD_REQUEST
         );
     }
-    for number in 0..31 {
+    for number in 0..1023 {
         assert_eq!(call(&app, Method::POST, "/_palomar/phone_numbers", Some(json!({"display_phone_number":format!("1555888{number:04}"),"verified_name":"Business"}))).await.0, StatusCode::OK);
     }
     assert_ne!(

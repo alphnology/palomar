@@ -1,3 +1,4 @@
+import { LongSelect } from "../../components/ui/LongSelect";
 import { useCredential } from "../../state/credentials";
 import {
   BusinessHeader,
@@ -354,21 +355,18 @@ export function ChatPhone({
       </div>
       <label className="conversation-choice">
         Business number
-        <select
+        <LongSelect
           aria-label={`Business number for ${session.name}`}
           disabled={pending || !connected}
           value={phone?.id ?? ""}
-          onChange={(event) => {
-            choosePhone(event.target.value);
-          }}
-        >
-          {Object.values(state.data.phone_numbers).map((phone) => (
-            <option value={phone.id} key={phone.id}>
-              {state.data.wabas[phone.waba_id]?.name} ·{" "}
-              {phone.waba_id.slice(-4)} · {phone.display_phone_number}
-            </option>
-          ))}
-        </select>
+          onChange={choosePhone}
+          placeholder="Choose a business number"
+          options={Object.values(state.data.phone_numbers).map((phone) => ({
+            value: phone.id,
+            label: `${state.data.wabas[phone.waba_id]?.name ?? phone.verified_name} · ${phone.waba_id.slice(-4)}`,
+            detail: phone.display_phone_number,
+          }))}
+        />
       </label>
       <div className="phone">
         {showChats ? (

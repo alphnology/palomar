@@ -1,10 +1,10 @@
-import { Button } from "../../components/ui/Primitives";
+import { Button, PAGE_SIZE, ShowMore } from "../../components/ui/Primitives";
 import { useCredential } from "../../state/credentials";
 import { request as fetch } from "../../lib/api/client";
 import { AddBusinessNumber } from "./AddBusinessNumber";
 import { PhoneContacts } from "./PhoneContacts";
-import { useState } from "react";
-import type { FormEvent } from "react";
+import { Fragment, useState } from "react";
+import type { FormEvent, ReactNode } from "react";
 import type {
   BusinessProfile,
   PhoneNumber,
@@ -61,6 +61,22 @@ export function PhonePanel({
   state: Snapshot | null;
   connected: boolean;
 }) {
+  const phones = Object.values(state?.data.phone_numbers ?? {});
+  const card = (phone: PhoneNumber) => {
+    const settings = state?.data.phone_settings[phone.id];
+    return state && settings ? (
+      <PhoneCard
+        key={phone.id}
+        phone={phone}
+        settings={settings}
+        users={state.data.blocked_users[phone.id] ?? []}
+        codes={Object.values(state.data.qr_codes).filter(
+          (code) => code.phone_number_id === phone.id,
+        )}
+        connected={connected}
+      />
+    ) : null;
+  };
   return (
     <section className="panel quick-send">
       <div className="panel-heading">
@@ -68,26 +84,123 @@ export function PhonePanel({
         <span className="tag">PHONE SETTINGS</span>
       </div>
       <AddBusinessNumber connected={connected} wabaId={state?.data.waba_id} />
-      {state ? (
-        Object.values(state.data.phone_numbers).map((phone) => {
-          const settings = state.data.phone_settings[phone.id];
-          return settings ? (
-            <PhoneCard
-              key={phone.id}
-              phone={phone}
-              settings={settings}
-              users={state.data.blocked_users[phone.id] ?? []}
-              codes={Object.values(state.data.qr_codes).filter(
-                (code) => code.phone_number_id === phone.id,
-              )}
-              connected={connected}
-            />
-          ) : null;
-        })
-      ) : (
+      {!state ? (
         <p className="empty">Waiting for business numbers…</p>
+      ) : phones.length <= CARD_LIMIT ? (
+        phones.map(card)
+      ) : (
+        <PhoneTable state={state} phones={phones} card={card} />
       )}
     </section>
+  );
+}
+
+/** A few numbers read best as full cards; more become a searchable table. */
+export const CARD_LIMIT = 5;
+
+/** One row per number; Manage opens that number's full card in place. */
+function PhoneTable({
+  state,
+  phones,
+  card,
+}: {
+  state: Snapshot;
+  phones: PhoneNumber[];
+  card: (phone: PhoneNumber) => ReactNode;
+}) {
+  const [search, setSearch] = useState("");
+  const [limit, setLimit] = useState(PAGE_SIZE);
+  const [open, setOpen] = useState<string | null>(null);
+  const query = search.trim().toLowerCase();
+  const digits = query.replace(/\D/g, "");
+  const listed = phones.filter(
+    (phone) =>
+      `${phone.verified_name} ${phone.display_phone_number} ${phone.id}`
+        .toLowerCase()
+        .includes(query) ||
+      (digits.length > 0 &&
+        phone.display_phone_number.replace(/\D/g, "").includes(digits)),
+  );
+  return (
+    <div className="phone-table request-panel">
+      <label className="account-search">
+        Filter business numbers
+        <input
+          type="search"
+          placeholder="Name, number, or ID"
+          value={search}
+          onChange={(event) => {
+            setSearch(event.target.value);
+            setLimit(PAGE_SIZE);
+          }}
+        />
+      </label>
+      <div className="table-scroll">
+        <table>
+          <caption className="sr-only">
+            Business numbers of this account
+          </caption>
+          <thead>
+            <tr>
+              <th>
+                <span className="sr-only">Manage</span>
+              </th>
+              <th>Number</th>
+              <th>Name</th>
+              <th>Registration</th>
+              <th>Phone number ID</th>
+            </tr>
+          </thead>
+          <tbody>
+            {listed.slice(0, limit).map((phone) => {
+              const settings = state.data.phone_settings[phone.id];
+              const expanded = open === phone.id;
+              return (
+                <Fragment key={phone.id}>
+                  <tr>
+                    <td>
+                      <button
+                        type="button"
+                        className="row-toggle"
+                        aria-expanded={expanded}
+                        aria-controls={
+                          expanded ? `phone-${phone.id}` : undefined
+                        }
+                        aria-label={`Manage ${phone.verified_name} · ${phone.display_phone_number}`}
+                        onClick={() => setOpen(expanded ? null : phone.id)}
+                      />
+                    </td>
+                    <td>{phone.display_phone_number}</td>
+                    <td>{phone.verified_name}</td>
+                    <td>
+                      {settings?.registration ?? "—"}
+                      {settings?.two_step_enabled ? " · two-step" : ""}
+                    </td>
+                    <td className="muted">
+                      <code>{phone.id}</code>
+                    </td>
+                  </tr>
+                  {expanded && (
+                    <tr className="request-detail" id={`phone-${phone.id}`}>
+                      <td colSpan={5}>{card(phone)}</td>
+                    </tr>
+                  )}
+                </Fragment>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <ShowMore
+        shown={Math.min(limit, listed.length)}
+        total={listed.length}
+        noun="numbers"
+        onMore={() => setLimit(limit + PAGE_SIZE)}
+      />
+      {query && listed.length === 0 && (
+        <p className="empty">No numbers match “{search.trim()}”.</p>
+      )}
+    </div>
   );
 }
 

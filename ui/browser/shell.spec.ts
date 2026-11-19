@@ -6,7 +6,7 @@ import {
   sample as flowSample,
   endpointSample,
 } from "../src/features/flows/sample.ts";
-import { snapshot } from "../src/test/fixtures.ts";
+import { scaledSnapshot, snapshot } from "../src/test/fixtures.ts";
 import type {
   Snapshot,
   Template,
@@ -3235,4 +3235,148 @@ test("paperclip explains an unsupported file without uploading it", async ({
     phone.getByText(/animation\.gif is not a media type/),
   ).toBeVisible();
   expect(uploads).toBe(0);
+});
+
+test("large instances stay searchable in the portal and simulator", async ({
+  page,
+}) => {
+  const large = scaledSnapshot(60);
+  await useSnapshot(page, large);
+  await page.goto("/portal");
+  // The topbar becomes one searchable field instead of a long select plus Find.
+  const switcher = page.getByRole("combobox", { name: "Active WABA" });
+  await expect(page.getByRole("button", { name: "Find a WABA" })).toHaveCount(
+    0,
+  );
+  await switcher.click();
+  await switcher.fill("waba 042");
+  await expect(page.getByRole("option")).toHaveCount(1);
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/portal\/wabas\/2000000000001042\/overview/);
+  await expect(switcher).toHaveValue("Seed WABA 042 · 1042");
+  // Escape closes the list and keeps the current account.
+  await switcher.click();
+  await switcher.fill("seed");
+  await expect(page.getByText(/10 more; keep typing/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+  await expect(switcher).toHaveValue("Seed WABA 042 · 1042");
+
+  await page.goto("/simulator");
+  const rail = page.locator(".session-rail");
+  await expect(rail.getByRole("button", { name: /All users/ })).toHaveCount(0);
+  await expect(rail.getByText(/Search to narrow the list/)).toBeVisible();
+  await expect(rail.getByText("Showing 50 of 62 users")).toBeVisible();
+  // 10 matches are too many to compare; one match can be shown side by side.
+  await rail.getByRole("searchbox").fill("User 05");
+  const compare = rail.getByRole("button", { name: /Matches side by side/ });
+  await expect(compare).toHaveCount(0);
+  await rail.getByRole("searchbox").fill("User 055");
+  await expect(compare).toContainText("1");
+  await compare.click();
+  await expect(page.getByRole("article")).toHaveCount(1);
+  await expect(
+    page.getByRole("article", { name: "User 055's simulated phone" }),
+  ).toBeVisible();
+
+  // The business number is picked by typing, from all 61 numbers.
+  await rail.getByRole("searchbox").fill("");
+  await rail.getByRole("button", { name: /User 001/ }).click();
+  const phone = page.getByRole("article", {
+    name: "User 001's simulated phone",
+  });
+  const business = phone.getByRole("combobox", {
+    name: "Business number for User 001",
+  });
+  await business.click();
+  await business.fill("0200007");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(phone.locator(".chat-header h2")).toHaveText("Seed WABA 007");
+
+  await phone.getByRole("button", { name: "Open chats for User 001" }).click();
+  const chats = phone.getByRole("group", { name: "Chats for User 001" });
+  await chats
+    .getByRole("searchbox", { name: "Search chats for User 001" })
+    .fill("WABA 033");
+  await expect(chats.locator(".whatsapp-chat-row")).toHaveCount(1);
+  await chats.locator(".whatsapp-chat-row").click();
+  await expect(phone.locator(".chat-header h2")).toHaveText("Seed WABA 033");
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+});
+
+test("many numbers on one account are filtered and managed one at a time", async ({
+  page,
+}) => {
+  const large = scaledSnapshot(60);
+  for (const phone of Object.values(large.data.phone_numbers))
+    phone.waba_id = "1000000000000101";
+  await useSnapshot(page, large);
+  await page.goto("/portal/wabas/1000000000000101/phones");
+  const filter = page.getByLabel("Filter business numbers");
+  await filter.fill("0200042");
+  const toggle = page.getByRole("button", {
+    name: "Manage Seed WABA 042 · +15550200042",
+  });
+  await expect(page.locator(".phone-table tbody tr")).toHaveCount(1);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(
+    page.getByRole("heading", { name: "Seed WABA 042 · +15550200042" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Deregister number" }),
+  ).toBeVisible();
+  await toggle.click();
+  await expect(
+    page.getByRole("button", { name: "Deregister number" }),
+  ).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await toggle.click();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+});
+
+test("the recovery notice keeps its message and button apart", async ({
+  page,
+}) => {
+  await useSnapshot(page, snapshot);
+  await page.goto("/portal/wabas/1000000000000101/media");
+  await page.evaluate((state) => {
+    window.dispatchEvent(
+      new CustomEvent("palomar:fixture-event", {
+        detail: JSON.stringify({
+          id: 2,
+          type: "snapshot",
+          data: { state, missed_events: 3 },
+        }),
+      }),
+    );
+  }, snapshot);
+  const notice = page
+    .getByRole("status")
+    .filter({ hasText: "Nothing was lost" });
+  const dismiss = notice.getByRole("button", {
+    name: "Dismiss recovery notice",
+  });
+  await expect(dismiss).toHaveText("Dismiss");
+  const text = await notice.locator("span").first().boundingBox();
+  const button = await dismiss.boundingBox();
+  const box = await notice.boundingBox();
+  // On a wide screen the button sits at the far end, clear of the message.
+  expect(button!.x - (text!.x + text!.width)).toBeGreaterThanOrEqual(12);
+  expect(box!.x + box!.width - (button!.x + button!.width)).toBeLessThan(24);
+  await notice.screenshot({ path: "../local/recovery-notice.png" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await notice.screenshot({ path: "../local/recovery-notice-mobile.png" });
+  await dismiss.click();
+  await expect(notice).toHaveCount(0);
 });

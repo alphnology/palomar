@@ -1127,3 +1127,54 @@ async fn upload_handles_survive_restart_but_open_sessions_do_not() {
         StatusCode::BAD_REQUEST
     );
 }
+
+#[tokio::test]
+async fn checkpoints_restore_hundreds_of_accounts_numbers_and_users() {
+    let workspace = Workspace::new();
+    let (app, state) = application(&[]);
+    for n in 0..200 {
+        let business = call(
+            &app,
+            Method::POST,
+            "/_palomar/businesses",
+            Some(json!({"name":format!("Business {n}")})),
+        )
+        .await;
+        assert_eq!(business.0, StatusCode::OK);
+        let waba = call(
+            &app,
+            Method::POST,
+            "/_palomar/wabas",
+            Some(json!({"name":format!("WABA {n}"),"business_id":business.1["data"]["id"]})),
+        )
+        .await;
+        assert_eq!(waba.0, StatusCode::OK);
+        let phone = call(
+            &app,
+            Method::POST,
+            "/_palomar/phone_numbers",
+            Some(json!({"waba_id":waba.1["data"]["id"],"display_phone_number":format!("1555777{n:04}"),"verified_name":"Seeded"})),
+        )
+        .await;
+        assert_eq!(phone.0, StatusCode::OK);
+        let user = call(
+            &app,
+            Method::POST,
+            "/_palomar/sessions",
+            Some(json!({"wa_id":format!("1555666{n:04}"),"name":format!("User {n}")})),
+        )
+        .await;
+        assert_eq!(user.0, StatusCode::OK);
+    }
+    state.save_checkpoint(&workspace.file()).unwrap();
+    let (restored_app, restored) = application(&[]);
+    restored.restore_checkpoint(&workspace.file()).unwrap();
+    let snapshot = call(&restored_app, Method::GET, "/_palomar/state", None)
+        .await
+        .1;
+    let data = &snapshot["data"];
+    assert_eq!(data["businesses"].as_object().unwrap().len(), 201);
+    assert_eq!(data["wabas"].as_object().unwrap().len(), 201);
+    assert_eq!(data["phone_numbers"].as_object().unwrap().len(), 201);
+    assert_eq!(data["sessions"].as_object().unwrap().len(), 202);
+}

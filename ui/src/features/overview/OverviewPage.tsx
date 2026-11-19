@@ -13,6 +13,9 @@ function Resource({ label, value }: { label: string; value: string }) {
     </div>
   );
 }
+/** The overview summarizes; the Phone numbers page lists and manages every number. */
+const OVERVIEW_PHONE_IDS = 3;
+const OVERVIEW_PHONE_ROWS = 10;
 export function OverviewPage({ model }: { model: LiveModel }) {
   const state = model.snapshot;
   if (!state)
@@ -38,9 +41,9 @@ export function OverviewPage({ model }: { model: LiveModel }) {
       : window.location.origin.includes(":5173")
         ? "http://127.0.0.1:4590"
         : window.location.origin;
-  const firstPhone = Object.values(state.data.phone_numbers).find(
-    (phone) => phone.waba_id === waba.id,
-  );
+  const phones = Object.values(state.data.phone_numbers);
+  const firstPhone = phones.find((phone) => phone.waba_id === waba.id);
+  const phonesHref = portalHref(waba.id, "phones");
   const recipient =
     Object.values(state.data.sessions)[0]?.wa_id ?? "15551230001";
   const token =
@@ -80,13 +83,18 @@ export function OverviewPage({ model }: { model: LiveModel }) {
           <Resource label="Base URL" value={`${origin}/v26.0`} />
           <Resource label="WABA ID" value={waba.id} />
           <Resource label="App ID" value={state.data.app_id} />
-          {Object.values(state.data.phone_numbers).map((phone) => (
+          {phones.slice(0, OVERVIEW_PHONE_IDS).map((phone) => (
             <Resource
               key={phone.id}
               label={`Phone number ID · ${phone.display_phone_number}`}
               value={phone.id}
             />
           ))}
+          {phones.length > OVERVIEW_PHONE_IDS && (
+            <Link className="card-link" href={phonesHref}>
+              View all {phones.length} phone number IDs →
+            </Link>
+          )}
           {firstPhone && (
             <div className="resource resource--snippet">
               <div>
@@ -156,7 +164,7 @@ export function OverviewPage({ model }: { model: LiveModel }) {
               </tr>
             </thead>
             <tbody>
-              {Object.values(state.data.phone_numbers).map((phone) => (
+              {phones.slice(0, OVERVIEW_PHONE_ROWS).map((phone) => (
                 <tr key={phone.id}>
                   <td>{phone.display_phone_number}</td>
                   <td>{phone.verified_name}</td>
@@ -169,8 +177,15 @@ export function OverviewPage({ model }: { model: LiveModel }) {
             </tbody>
           </table>
         </div>
-        <Link className="card-link" href={portalHref(waba.id, "phones")}>
-          Manage phone numbers →
+        {phones.length > OVERVIEW_PHONE_ROWS && (
+          <p className="table-footer muted">
+            Showing {OVERVIEW_PHONE_ROWS} of {phones.length} numbers
+          </p>
+        )}
+        <Link className="card-link" href={phonesHref}>
+          {phones.length > OVERVIEW_PHONE_ROWS
+            ? `Search and manage all ${phones.length} numbers →`
+            : "Manage phone numbers →"}
         </Link>
       </Card>
     </>

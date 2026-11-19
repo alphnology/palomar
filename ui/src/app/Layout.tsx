@@ -1,11 +1,14 @@
 import { DEFAULT_WABA } from "../state/accounts";
 import { WabaFinder } from "./WabaFinder";
-import { useRef, useState } from "react";
+import { LongSelect, LONG_SELECT_THRESHOLD } from "../components/ui/LongSelect";
+import { useMemo, useRef, useState } from "react";
+import type { Waba } from "../lib/protocol";
 import type { ReactNode } from "react";
 import { PortalNavigation } from "./PortalNavigation";
 import type { Route } from "./router";
 import { Link, useNavigation, portalHref } from "./router";
 import { useLive } from "../state/LiveProvider";
+import { Button } from "../components/ui/Primitives";
 export function Layout({
   route,
   children,
@@ -25,6 +28,28 @@ export function Layout({
   const { model, status, issue, retry } = useLive();
   const data = model.snapshot?.data;
   const active = data?.wabas[route.waba];
+  // Group by business so each option shows only the WABA itself; WABAs whose business
+  // is missing still need an option to stay selectable. One pass, redone only when
+  // accounts change, since this renders on every live event.
+  const groups = useMemo(() => {
+    const owned = new Map<string, Waba[]>();
+    const other: Waba[] = [];
+    for (const waba of Object.values(data?.wabas ?? {})) {
+      if (data?.businesses[waba.business_id]) {
+        const list = owned.get(waba.business_id);
+        if (list) list.push(waba);
+        else owned.set(waba.business_id, [waba]);
+      } else other.push(waba);
+    }
+    return [
+      ...Object.values(data?.businesses ?? {}).map((business) => ({
+        id: business.id,
+        label: business.name,
+        owned: owned.get(business.id) ?? [],
+      })),
+      { id: "", label: "Other", owned: other },
+    ];
+  }, [data?.wabas, data?.businesses]);
   const connected = status === "live";
   return (
     <div
@@ -81,48 +106,52 @@ export function Layout({
               <label className="sr-only" htmlFor="active-waba">
                 Active WABA
               </label>
-              <select
-                id="active-waba"
-                value={active?.id ?? ""}
-                disabled={!data}
-                onChange={(event) =>
-                  navigate(portalHref(event.target.value, route.page))
-                }
-              >
-                <option value="" disabled>
-                  Choose WABA
-                </option>
-                {/* Group by business so each option shows only the WABA itself; WABAs
-                    whose business is missing still need an option to stay selectable. */}
-                {[
-                  ...Object.values(data?.businesses ?? {}).map((business) => ({
-                    id: business.id,
-                    label: business.name,
-                    owned: Object.values(data?.wabas ?? {}).filter(
-                      (waba) => waba.business_id === business.id,
-                    ),
-                  })),
-                  {
-                    id: "",
-                    label: "Other",
-                    owned: Object.values(data?.wabas ?? {}).filter(
-                      (waba) => !data?.businesses[waba.business_id],
-                    ),
-                  },
-                ].map(({ id, label, owned }) =>
-                  owned.length === 0 ? null : (
-                    <optgroup key={id} label={label}>
-                      {owned.map((waba) => (
-                        <option key={waba.id} value={waba.id}>
-                          {waba.name} · {waba.id.slice(-4)}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ),
-                )}
-              </select>
-              {data && route.page && (
-                <WabaFinder data={data} page={route.page} />
+              {Object.keys(data?.wabas ?? {}).length > LONG_SELECT_THRESHOLD ? (
+                // Hundreds of WABAs: one searchable field replaces the select and Find.
+                <LongSelect
+                  id="active-waba"
+                  compactValue
+                  value={active?.id ?? ""}
+                  disabled={!data}
+                  placeholder="Choose WABA"
+                  onChange={(id) => navigate(portalHref(id, route.page))}
+                  options={groups.flatMap(({ label, owned }) =>
+                    owned.map((waba) => ({
+                      value: waba.id,
+                      label: `${waba.name} · ${waba.id.slice(-4)}`,
+                      detail: label,
+                    })),
+                  )}
+                />
+              ) : (
+                <>
+                  <select
+                    id="active-waba"
+                    value={active?.id ?? ""}
+                    disabled={!data}
+                    onChange={(event) =>
+                      navigate(portalHref(event.target.value, route.page))
+                    }
+                  >
+                    <option value="" disabled>
+                      Choose WABA
+                    </option>
+                    {groups.map(({ id, label, owned }) =>
+                      owned.length === 0 ? null : (
+                        <optgroup key={id} label={label}>
+                          {owned.map((waba) => (
+                            <option key={waba.id} value={waba.id}>
+                              {waba.name} · {waba.id.slice(-4)}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ),
+                    )}
+                  </select>
+                  {data && route.page && (
+                    <WabaFinder data={data} page={route.page} />
+                  )}
+                </>
               )}
             </>
           ) : (
@@ -161,36 +190,37 @@ export function Layout({
         <div className="workspace-content">
           <main id="workspace-content" ref={main} tabIndex={-1}>
             {status === "reconnecting" && (
-              <p role="status" className="notice">
-                Connection lost. Displayed data may be out of date; reconnecting
-                automatically.
+              <div role="status" className="notice notice-action">
+                <span>
+                  Connection lost. Displayed data may be out of date;
+                  reconnecting automatically.
+                </span>
                 {/* Backoff can reach 30 s; after restarting the server, skip the wait. */}
-                <button className="secondary" onClick={retry}>
-                  Retry now
-                </button>
-              </p>
+                <Button onClick={retry}>Retry now</Button>
+              </div>
             )}
             {issue && (
-              <p className="notice error" role="alert">
-                {issue}
+              <div className="notice error notice-action" role="alert">
+                <span>{issue}</span>
                 {status === "incompatible" && (
-                  <button className="secondary" onClick={retry}>
-                    Retry live connection
-                  </button>
+                  <Button onClick={retry}>Retry live connection</Button>
                 )}
-              </p>
+              </div>
             )}
             {model.missedEvents > 0 &&
               dismissedRecovery !== model.recoveryVersion && (
-                <p className="notice" role="status">
-                  Live history fell behind; restored a current snapshot.
-                  <button
-                    className="secondary"
+                <div className="notice notice-action" role="status">
+                  <span>
+                    Some live updates arrived faster than the page could follow,
+                    so it reloaded the current state. Nothing was lost.
+                  </span>
+                  <Button
+                    aria-label="Dismiss recovery notice"
                     onClick={() => setDismissedRecovery(model.recoveryVersion)}
                   >
-                    Dismiss recovery notice
-                  </button>
-                </p>
+                    Dismiss
+                  </Button>
+                </div>
               )}
             {children}
           </main>

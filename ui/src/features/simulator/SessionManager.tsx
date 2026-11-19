@@ -1,3 +1,4 @@
+import { LongSelect } from "../../components/ui/LongSelect";
 import { Button } from "../../components/ui/Primitives";
 import { Dialog } from "../../components/ui/Primitives";
 import { request as fetch } from "../../lib/api/client";
@@ -113,22 +114,20 @@ export function SessionManager({
         <div className="form-grid">
           <label>
             Existing user
-            <select
+            <LongSelect
               value={exists ? selected : ""}
-              onChange={(event) => {
-                setSelected(event.target.value);
-                setUpdatedName(
-                  state?.data.sessions[event.target.value]?.name ?? "",
-                );
+              placeholder="Choose a user"
+              onChange={(value) => {
+                setSelected(value);
+                setUpdatedName(state?.data.sessions[value]?.name ?? "");
               }}
-            >
-              <option value="">Choose a user</option>
-              {Object.values(state?.data.sessions ?? {}).map((session) => (
-                <option key={session.wa_id} value={session.wa_id}>
-                  {session.name} (+{session.wa_id})
-                </option>
-              ))}
-            </select>
+              options={Object.values(state?.data.sessions ?? {}).map(
+                (session) => ({
+                  value: session.wa_id,
+                  label: `${session.name} (+${session.wa_id})`,
+                }),
+              )}
+            />
           </label>
           <label>
             Updated name

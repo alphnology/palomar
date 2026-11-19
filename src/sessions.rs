@@ -8,7 +8,7 @@ use crate::{
     state::AppState,
 };
 
-pub(crate) const CAPACITY: usize = 128;
+pub(crate) const CAPACITY: usize = 1024;
 
 fn name(value: &str) -> Result<String, EngineError> {
     palomar_domain::validation::session_name(value).map_err(Into::into)

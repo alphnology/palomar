@@ -10,6 +10,9 @@ use crate::{
 };
 use std::collections::BTreeSet;
 
+/// Business numbers an instance holds, including the seeded one.
+pub(crate) const MAX_PHONES: usize = 1024;
+
 impl AppState {
     pub(crate) fn create_phone(&self, params: &Params) -> Result<PhoneNumber, EngineError> {
         let waba = params.string("waba_id")?.unwrap_or(crate::model::WABA_ID);
@@ -25,8 +28,10 @@ impl AppState {
             if !db.wabas.contains_key(waba) {
                 return Err(EngineError::Invalid("Unknown owning WABA."));
             }
-            if db.phone_numbers.len() >= 32 {
-                return Err(EngineError::Capacity("Business-number limit reached (32)."));
+            if db.phone_numbers.len() >= MAX_PHONES {
+                return Err(EngineError::Capacity(
+                    "Business-number limit reached (1024).",
+                ));
             }
             if db.phone_numbers.values().any(|phone| {
                 phone

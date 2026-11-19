@@ -667,7 +667,7 @@ async fn business_validation_capacity_and_reset_use_one_instance_budget() {
         .0,
         StatusCode::BAD_REQUEST
     );
-    for _ in 0..15 {
+    for _ in 0..1023 {
         business(&app, "Same name allowed").await;
     }
     assert_eq!(

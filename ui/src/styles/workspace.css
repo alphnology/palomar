@@ -27,6 +27,21 @@
   color: var(--navy);
   padding: 8px;
 }
+.account-context .long-select {
+  width: 280px;
+  max-width: 100%;
+}
+.account-context .long-select input {
+  border: 0;
+  background: transparent;
+  font-weight: 600;
+  color: var(--navy);
+  padding: 8px 28px 8px 8px;
+}
+.account-context .long-select input:focus {
+  background: #fff;
+  box-shadow: inset 0 0 0 1px var(--border);
+}
 .surface-link {
   white-space: nowrap;
   font-size: 13px;
@@ -258,6 +273,9 @@
   }
   .workspace-app .account-context select {
     max-width: calc(100vw - 150px);
+  }
+  .workspace-app .account-context .long-select {
+    width: calc(100vw - 150px);
   }
   .workspace-app .connection {
     font-size: 10px;

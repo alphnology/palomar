@@ -84,3 +84,33 @@ export const snapshot: Snapshot = {
   },
   requests: [],
 };
+
+/** The base snapshot plus `count` businesses, WABAs, registered numbers, and users. */
+export function scaledSnapshot(count: number): Snapshot {
+  const data = structuredClone(snapshot.data);
+  const settings = data.phone_settings["1000000000000201"]!;
+  for (let i = 1; i <= count; i += 1) {
+    const n = String(i).padStart(3, "0");
+    const business = `2000000000000${n}`;
+    const waba = `2000000000001${n}`;
+    const phone = `2000000000002${n}`;
+    data.businesses[business] = { id: business, name: `Seed Business ${n}` };
+    data.wabas[waba] = {
+      id: waba,
+      business_id: business,
+      name: `Seed WABA ${n}`,
+      catalog_id: null,
+    };
+    data.phone_numbers[phone] = {
+      id: phone,
+      waba_id: waba,
+      display_phone_number: `+1555020${String(i).padStart(4, "0")}`,
+      verified_name: `Seed WABA ${n}`,
+    };
+    data.blocked_users[phone] = [];
+    data.phone_settings[phone] = structuredClone(settings);
+    const user = `1555123${String(i + 100).padStart(4, "0")}`;
+    data.sessions[user] = { wa_id: user, name: `User ${n}`, online: true };
+  }
+  return { ...snapshot, data };
+}

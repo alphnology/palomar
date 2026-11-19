@@ -365,6 +365,28 @@
   overflow-y: auto;
   background: #fff;
 }
+.whatsapp-chat-list .chat-search {
+  display: block;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 8px 12px;
+  background: #fff;
+  border-bottom: 1px solid #eef0ef;
+}
+.whatsapp-chat-list .chat-search input {
+  width: 100%;
+  border-radius: 18px;
+  background: #f0f2f5;
+  border: 0;
+  padding: 8px 14px;
+  font-size: 13px;
+}
+.whatsapp-chat-list .show-more,
+.whatsapp-chat-list .empty {
+  padding: 10px 14px;
+  font-size: 12px;
+}
 .simulator-app .whatsapp-chat-row {
   display: flex;
   align-items: center;

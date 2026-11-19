@@ -102,6 +102,34 @@ export function Button({
   );
 }
 
+/** Long lists render this many rows at a time; a filter narrows them first. */
+export const PAGE_SIZE = 50;
+
+/** Reveals the next page of a long list and says how much is still hidden. */
+export function ShowMore({
+  shown,
+  total,
+  noun,
+  onMore,
+}: {
+  shown: number;
+  total: number;
+  noun: string;
+  onMore: () => void;
+}) {
+  if (shown >= total) return null;
+  return (
+    <div className="show-more">
+      <span className="muted">
+        Showing {shown} of {total} {noun}
+      </span>
+      <Button type="button" onClick={onMore}>
+        Show {Math.min(PAGE_SIZE, total - shown)} more
+      </Button>
+    </div>
+  );
+}
+
 export function CopyButton({
   value,
   label = "Copy",

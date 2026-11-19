@@ -3,7 +3,7 @@
 use super::{AccountName, BUSINESS_ID, Business, name};
 use crate::{engine::EngineError, events::EventKind, state::AppState};
 
-pub(crate) const MAX_BUSINESSES: usize = 16;
+pub(crate) const MAX_BUSINESSES: usize = 1024;
 
 impl AppState {
     pub(crate) fn create_business(&self, command: &AccountName) -> Result<Business, EngineError> {
@@ -11,7 +11,7 @@ impl AppState {
         self.mutate(|db, events| {
             self.ensure_running()?;
             if db.businesses.len() >= MAX_BUSINESSES {
-                return Err(EngineError::Capacity("Business limit reached (16)."));
+                return Err(EngineError::Capacity("Business limit reached (1024)."));
             }
             let business = Business {
                 id: self.numeric_id()?,

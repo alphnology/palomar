@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { PAGE_SIZE, ShowMore } from "../../components/ui/Primitives";
 import type {
   Message,
   PhoneNumber,
@@ -69,6 +71,8 @@ export function MessageMeta({
     </span>
   );
 }
+/** A search box helps once the chats no longer fit on one phone screen. */
+const CHAT_SEARCH_THRESHOLD = 8;
 export function ConversationList({
   state,
   session,
@@ -82,50 +86,90 @@ export function ConversationList({
   disabled: boolean;
   choose: (id: string) => void;
 }) {
+  const [search, setSearch] = useState("");
+  const [limit, setLimit] = useState(PAGE_SIZE);
+  const phones = Object.values(state.data.phone_numbers);
+  // One pass over the history: the last message this user can see from each number,
+  // and where it sits, so recent chats come first like WhatsApp's chat list.
+  const latest = new Map<string, { message: Message; order: number }>();
+  state.data.messages.forEach((message, order) => {
+    if (
+      message.wa_id === session.wa_id &&
+      message.rich?.type !== "reaction" &&
+      (message.direction === "inbound" ||
+        ["delivered", "read"].includes(message.status))
+    )
+      latest.set(message.phone_number_id, { message, order });
+  });
+  const searchable = phones.length > CHAT_SEARCH_THRESHOLD;
+  const query = searchable ? search.trim().toLowerCase() : "";
+  const listed = phones
+    .filter((phone) =>
+      `${phone.verified_name} ${phone.display_phone_number} ${state.data.wabas[phone.waba_id]?.name ?? ""}`
+        .toLowerCase()
+        .includes(query),
+    )
+    .map((phone, index) => ({ phone, index, last: latest.get(phone.id) }))
+    .sort(
+      (a, b) =>
+        (b.last?.order ?? -1) - (a.last?.order ?? -1) || a.index - b.index,
+    );
   return (
     <div
       role="group"
       className="whatsapp-chat-list"
       aria-label={`Chats for ${session.name}`}
     >
-      {Object.values(state.data.phone_numbers).map((phone) => {
-        const last = state.data.messages
-          .filter(
-            (message) =>
-              message.wa_id === session.wa_id &&
-              message.phone_number_id === phone.id &&
-              message.rich?.type !== "reaction" &&
-              (message.direction === "inbound" ||
-                ["delivered", "read"].includes(message.status)),
-          )
-          .at(-1);
-        return (
-          <button
-            className="whatsapp-chat-row"
-            key={phone.id}
+      {searchable && (
+        <label className="chat-search">
+          <span className="sr-only">Search chats for {session.name}</span>
+          <input
+            type="search"
+            placeholder="Search business or number"
+            value={search}
             disabled={disabled}
-            aria-current={phone.id === selected ? "true" : undefined}
-            onClick={() => choose(phone.id)}
-          >
-            <span className="avatar">
-              {phone.verified_name.slice(0, 2).toUpperCase()}
+            onChange={(event) => {
+              setSearch(event.target.value);
+              setLimit(PAGE_SIZE);
+            }}
+          />
+        </label>
+      )}
+      {listed.slice(0, limit).map(({ phone, last }) => (
+        <button
+          className="whatsapp-chat-row"
+          key={phone.id}
+          disabled={disabled}
+          aria-current={phone.id === selected ? "true" : undefined}
+          onClick={() => choose(phone.id)}
+        >
+          <span className="avatar">
+            {phone.verified_name.slice(0, 2).toUpperCase()}
+          </span>
+          <span>
+            <strong>{phone.verified_name}</strong>
+            <span className="chat-row-preview">
+              {last
+                ? last.message.body || last.message.media?.filename || "Message"
+                : "Start a conversation"}
             </span>
-            <span>
-              <strong>{phone.verified_name}</strong>
-              <span className="chat-row-preview">
-                {last
-                  ? last.body || last.media?.filename || "Message"
-                  : "Start a conversation"}
-              </span>
-              <small>
-                {state.data.wabas[phone.waba_id]?.name} ·{" "}
-                {phone.display_phone_number}
-              </small>
-            </span>
-          </button>
-        );
-      })}
-      {Object.keys(state.data.phone_numbers).length === 0 && (
+            <small>
+              {state.data.wabas[phone.waba_id]?.name} ·{" "}
+              {phone.display_phone_number}
+            </small>
+          </span>
+        </button>
+      ))}
+      <ShowMore
+        shown={Math.min(limit, listed.length)}
+        total={listed.length}
+        noun="chats"
+        onMore={() => setLimit(limit + PAGE_SIZE)}
+      />
+      {query && listed.length === 0 && (
+        <p className="empty">No chats match “{search.trim()}”.</p>
+      )}
+      {phones.length === 0 && (
         <p className="empty">
           Add a business number in the portal to start a chat.
         </p>

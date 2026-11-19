@@ -189,6 +189,23 @@
   margin-bottom: 20px;
 }
 
+/* A notice with one action: the message wraps, the button stays compact at the end. */
+.notice-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+  line-height: 1.5;
+}
+.notice-action > span {
+  flex: 1 1 280px;
+}
+.notice-action > .ui-button {
+  flex-shrink: 0;
+  padding: 6px 12px;
+  font-size: 12px;
+}
 .notice.error {
   background: #fff0ed;
   border-color: #f1c9bf;
@@ -526,4 +543,71 @@
 }
 .workspace-dialog:has(.flow-player) {
   width: min(30rem, calc(100vw - 2rem));
+}
+
+/* Long selects: a native-looking field that filters a bounded list as you type. */
+.long-select {
+  position: relative;
+  min-width: 0;
+}
+.long-select input {
+  width: 100%;
+  padding-right: 32px;
+  text-overflow: ellipsis;
+}
+.long-select-chevron {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  margin-top: -6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg);
+  pointer-events: none;
+  opacity: 0.6;
+}
+.long-select-list {
+  position: absolute;
+  z-index: 30;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  max-height: 320px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px #111b2122;
+  text-align: start;
+  font-size: 13px;
+  font-weight: 400;
+}
+.long-select-list [role="option"] {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.long-select-list [role="option"].active {
+  background: #f3f6f4;
+}
+.long-select-list [role="option"][aria-selected="true"] span {
+  font-weight: 650;
+}
+.long-select-list small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.long-select-note {
+  padding: 8px 10px;
+  color: var(--muted);
+  font-size: 12px;
 }

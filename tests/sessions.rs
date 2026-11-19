@@ -182,7 +182,7 @@ async fn deletion_requires_delivery_to_finish_and_clears_the_service_window() {
 #[tokio::test]
 async fn explicit_session_creation_obeys_capacity_and_shutdown() {
     let (app, state) = application(&[]);
-    for n in 0..126 {
+    for n in 0..1022 {
         let result = call(
             &app,
             Method::POST,

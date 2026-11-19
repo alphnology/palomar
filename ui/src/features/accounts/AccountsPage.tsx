@@ -1,6 +1,12 @@
-import { Button, DeleteButton } from "../../components/ui/Primitives";
+import { LongSelect } from "../../components/ui/LongSelect";
+import {
+  Button,
+  DeleteButton,
+  PAGE_SIZE,
+  ShowMore,
+} from "../../components/ui/Primitives";
 import { BusinessesPanel } from "./BusinessesPanel";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { Snapshot } from "../../lib/protocol";
 import { controlRequest } from "../../lib/api/client";
 import { Card, PageTitle } from "../../components/ui/Primitives";
@@ -19,7 +25,15 @@ export function AccountsPage({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const [limit, setLimit] = useState(PAGE_SIZE);
   const query = search.trim().toLowerCase();
+  // Count once per change of numbers, not once per row on every render.
+  const phoneCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const phone of Object.values(state?.data.phone_numbers ?? {}))
+      counts.set(phone.waba_id, (counts.get(phone.waba_id) ?? 0) + 1);
+    return counts;
+  }, [state?.data.phone_numbers]);
   const wabas = Object.values(state?.data.wabas ?? {});
   const listed = wabas.filter((waba) =>
     `${waba.name} ${waba.id} ${state?.data.businesses[waba.business_id]?.name ?? ""}`
@@ -82,21 +96,19 @@ export function AccountsPage({
           >
             <label>
               Owning business
-              <select
+              <LongSelect
                 value={owner}
-                onChange={(event) => setBusinessId(event.target.value)}
+                onChange={setBusinessId}
                 disabled={busy || !connected}
                 required
-              >
-                <option value="" disabled>
-                  Choose a business
-                </option>
-                {Object.values(state?.data.businesses ?? {}).map((business) => (
-                  <option key={business.id} value={business.id}>
-                    {business.name} · {business.id.slice(-4)}
-                  </option>
-                ))}
-              </select>
+                placeholder="Choose a business"
+                options={Object.values(state?.data.businesses ?? {}).map(
+                  (business) => ({
+                    value: business.id,
+                    label: `${business.name} · ${business.id.slice(-4)}`,
+                  }),
+                )}
+              />
             </label>
             {!owner && state && (
               <p className="notice" role="status">
@@ -127,7 +139,10 @@ export function AccountsPage({
               type="search"
               placeholder="Name, ID, or business"
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setLimit(PAGE_SIZE);
+              }}
             />
           </label>
           <div className="table-scroll">
@@ -142,7 +157,7 @@ export function AccountsPage({
                 </tr>
               </thead>
               <tbody>
-                {listed.map((waba) => (
+                {listed.slice(0, limit).map((waba) => (
                   <Account
                     key={waba.id}
                     id={waba.id}
@@ -151,11 +166,7 @@ export function AccountsPage({
                       state?.data.businesses[waba.business_id]?.name ??
                       waba.business_id
                     }
-                    phones={
-                      Object.values(state?.data.phone_numbers ?? {}).filter(
-                        (phone) => phone.waba_id === waba.id,
-                      ).length
-                    }
+                    phones={phoneCounts.get(waba.id) ?? 0}
                     busy={busy || !connected}
                     action={action}
                   />
@@ -163,6 +174,12 @@ export function AccountsPage({
               </tbody>
             </table>
           </div>
+          <ShowMore
+            shown={Math.min(limit, listed.length)}
+            total={listed.length}
+            noun="WABAs"
+            onMore={() => setLimit(limit + PAGE_SIZE)}
+          />
           {wabas.length > 0 && listed.length === 0 && (
             <p className="empty">No WABAs match “{search.trim()}”.</p>
           )}

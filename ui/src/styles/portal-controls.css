@@ -92,6 +92,14 @@
   margin-top: 16px;
 }
 
+.show-more {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 12px 0 0;
+}
 .portal-app .table-footer {
   margin: 12px 0 0;
 }
@@ -309,4 +317,14 @@
   display: block;
   color: var(--muted);
   font-size: 11px;
+}
+
+/* Phone numbers: an opened row holds the full number card, which wraps like a page. */
+.portal-app .phone-table tr.request-detail td {
+  white-space: normal;
+  font-size: 14px;
+  padding: 4px 10px 20px;
+}
+.portal-app .phone-table tr.request-detail td > * {
+  max-width: 100%;
 }
