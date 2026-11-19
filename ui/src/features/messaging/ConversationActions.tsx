@@ -162,7 +162,7 @@ export function ReactionPanel({
 }) {
   const [selected, setSelected] = useState("");
   const [emoji, setEmoji] = useState("👍");
-  const [token, setToken] = useCredential(state?.data.waba_id);
+  const [token] = useCredential(state?.data.waba_id);
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ text: string; id?: string } | null>(
@@ -183,10 +183,10 @@ export function ReactionPanel({
   const target = eligible.find((message) => message.id === selected);
   return (
     <section className="panel quick-send">
-      <h2>Business reactions</h2>
+      <h2>React to a message</h2>
       <p className="muted">
-        React to a delivered conversation message within 30 days. The empty
-        option removes the business's current reaction.
+        React as the business to a message delivered in the last 30 days. Choose
+        “Remove reaction” to take yours back.
       </p>
       <form
         onSubmit={(event) => {
@@ -246,16 +246,6 @@ export function ReactionPanel({
                 <option key={emoji}>{emoji}</option>
               ))}
             </select>
-          </label>
-          <label>
-            Reaction access token
-            <input
-              type="password"
-              autoComplete="off"
-              value={token}
-              onChange={(event) => setToken(event.target.value)}
-              disabled={busy || !connected}
-            />
           </label>
         </div>
         <div className="form-actions">

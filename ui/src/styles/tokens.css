@@ -20,16 +20,38 @@
     BlinkMacSystemFont,
     "Segoe UI",
     sans-serif;
-  color: #18181b;
-  background: #f4f4f3;
+  color: var(--ink);
+  background: var(--canvas);
   font-synthesis: none;
   font-weight: 400;
   line-height: 1.5;
-  --navy: #18181b;
-  --coral: #18181b;
+  /* Ink and surfaces. */
+  --ink: #18181b;
+  --navy: var(--ink);
   --muted: #6b6b70;
+  --canvas: #f4f4f3;
+  --surface: #ffffff;
+  --surface-muted: #fafaf9;
+  /* Palomar coral, darkened from the logo so white labels and coral text pass 4.5:1. */
+  --accent: #c53d2b;
+  --accent-hover: #a93424;
+  --accent-soft: #fdeee9;
+  --accent-border: #f2c4b8;
+  --coral: var(--accent);
+  --focus: var(--accent);
+  /* Type steps; nothing in the portal goes below 12px. */
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-lg: 17px;
+  --text-xl: 22px;
   /* Lighter than muted hints, still 4.7:1 on white. */
   --placeholder: #737378;
   --error-text: #9f1d1d;
   --border: #e6e6e3;
+}
+
+::selection {
+  background: var(--accent-soft);
+  color: var(--ink);
 }

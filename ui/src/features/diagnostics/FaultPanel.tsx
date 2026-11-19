@@ -3,6 +3,22 @@ import { useState } from "react";
 import type { Snapshot } from "../../protocol";
 import { controlRequest } from "../../lib/api/client";
 
+/** What common Cloud API error codes mean, summarized from Meta's error code reference. */
+const ERROR_MEANINGS: Record<number, string> = {
+  131026: "Message undeliverable, e.g. not a WhatsApp number",
+  131047: "More than 24 hours since the user last replied",
+  131049: "Not delivered to keep ecosystem engagement healthy",
+  131051: "Unsupported message type",
+  131056: "Too many messages to the same user too quickly",
+  130429: "Throughput limit reached",
+  131000: "Failed for an unknown reason",
+  131053: "Media could not be uploaded",
+  132001: "Template doesn't exist in that language or isn't approved",
+  132015: "Template paused for low quality",
+  132016: "Template permanently disabled for low quality",
+  133010: "Phone number not registered",
+};
+
 export function FaultPanel({
   state,
   connected,
@@ -35,14 +51,14 @@ export function FaultPanel({
   const disabled = busy || !connected;
   return (
     <section className="panel quick-send">
-      <h2>Fault injection</h2>
+      <h2>Fault rules</h2>
       <p className="muted">
         {owner
-          ? "These rules apply to the selected WABA. Instance-wide rules may also apply."
-          : "Instance-wide controls: unscoped rules affect every WABA, and clear removes every rule."}{" "}
-        Rules match outbound message types in insertion order. Synchronous
-        faults reject acceptance; asynchronous faults emit failed status
-        webhooks. Exhausted rules remain visible until removed.
+          ? "Make the next few messages from this WABA fail, to test how your app copes. Rules for all WABAs may apply too."
+          : "Rules here apply to every WABA, and clearing removes every rule."}{" "}
+        Rules run in the order you add them. An immediate failure rejects the
+        send request; a delivery failure sends a “failed” status webhook
+        instead. Used-up rules stay listed until you remove them.
       </p>
       <form
         onSubmit={(event) => {
@@ -92,29 +108,42 @@ export function FaultPanel({
             </select>
           </label>
           <label>
-            Failure mode
+            When it fails
             <select
               value={mode}
               onChange={(event) => setMode(event.target.value)}
               disabled={disabled}
             >
-              <option value="async">Asynchronous</option>
-              <option value="sync">Synchronous</option>
+              <option value="async">On delivery (failed status webhook)</option>
+              <option value="sync">Immediately (send request rejected)</option>
             </select>
           </label>
-          <label>
-            Error code
-            <input
-              type="number"
-              min={1}
-              max={999999}
-              step={1}
-              required
-              value={code}
-              onChange={(event) => setCode(event.target.valueAsNumber)}
-              disabled={disabled}
-            />
-          </label>
+          <div className="field">
+            <label>
+              <span className="field-label">Error code</span>
+              <input
+                type="number"
+                min={1}
+                max={999999}
+                step={1}
+                required
+                list="fault-codes"
+                value={code}
+                onChange={(event) => setCode(event.target.valueAsNumber)}
+                disabled={disabled}
+              />
+            </label>
+            <datalist id="fault-codes">
+              {Object.entries(ERROR_MEANINGS).map(([value, meaning]) => (
+                <option key={value} value={value}>
+                  {meaning}
+                </option>
+              ))}
+            </datalist>
+            <small className="field-hint">
+              {ERROR_MEANINGS[code] ?? "Any Graph error code."}
+            </small>
+          </div>
           <label>
             Matching sends
             <input

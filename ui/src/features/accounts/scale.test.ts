@@ -12,8 +12,12 @@ it("shows accounts and businesses a page at a time", () => {
   const html = renderToStaticMarkup(
     createElement(AccountsPage, { state: large, connected: true }),
   );
-  // 61 WABAs and 61 businesses: the first 50 of each, then a way to see more.
-  expect(html.match(/<tr>/g)?.length).toBe(1 + 50);
+  // 61 WABAs and 61 businesses, each a table: a header and the first 50 rows.
+  expect(html.match(/<tr>/g)?.length).toBe(2 * (1 + 50));
+  // Names sort as people read them, so Seed WABA 002 comes before 010.
+  expect(html.indexOf("Seed WABA 002")).toBeLessThan(
+    html.indexOf("Seed WABA 010"),
+  );
   expect(html).toContain("Showing 50 of 61 WABAs");
   expect(html).toContain("Showing 50 of 61 businesses");
   expect(html).toContain("Show 11 more");

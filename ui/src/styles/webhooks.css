@@ -23,7 +23,7 @@
 
 .webhook-headers,
 .webhook-body {
-  font-size: 10px;
+  font-size: 12px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   background: #f7f8fa;

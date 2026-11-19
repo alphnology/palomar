@@ -1,5 +1,5 @@
 import { resultId } from "../../lib/api/messages";
-import { PhonePicker, resolvePhone } from "../phones/PhonePicker";
+import type { SendTarget } from "./QuickSend";
 import { Button, ResultNotice } from "../../components/ui/Primitives";
 import { useCredential } from "../../state/credentials";
 import { InteractiveComposer } from "./InteractiveMessage";
@@ -178,19 +178,18 @@ export function StructuredComposer({
 export function StructuredPanel({
   state,
   connected,
+  target: { phone, to },
 }: {
   state: Snapshot | null;
   connected: boolean;
+  target: SendTarget;
 }) {
-  const [phoneId, setPhoneId] = useState<string | null>(null);
-  const [to, setTo] = useState("15551230001");
-  const [token, setToken] = useCredential(state?.data.waba_id);
+  const [token] = useCredential(state?.data.waba_id);
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ text: string; id?: string } | null>(
     null,
   );
-  const phone = resolvePhone(state?.data.phone_numbers ?? {}, phoneId);
   async function send(body: object) {
     if (!phone) return;
     setBusy(true);
@@ -219,35 +218,10 @@ export function StructuredPanel({
   }
   return (
     <section className="panel quick-send">
-      <h2>Locations and contacts</h2>
-      <div className="form-grid">
-        <PhonePicker
-          label="Structured sending number"
-          phones={Object.values(state?.data.phone_numbers ?? {})}
-          value={phoneId ?? phone?.id}
-          onChange={setPhoneId}
-          disabled={busy || !connected}
-        />
-        <label>
-          Structured recipient
-          <input
-            required
-            value={to}
-            onChange={(event) => setTo(event.target.value)}
-            disabled={busy || !connected}
-          />
-        </label>
-        <label>
-          Structured access token
-          <input
-            type="password"
-            autoComplete="off"
-            value={token}
-            onChange={(event) => setToken(event.target.value)}
-            disabled={busy || !connected}
-          />
-        </label>
-      </div>
+      <h2>Buttons, lists, locations, and contacts</h2>
+      <p className="muted">
+        Send richer messages from the same number to the same person.
+      </p>
       <InteractiveComposer
         disabled={busy || !connected || !phone}
         send={send}

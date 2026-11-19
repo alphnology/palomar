@@ -11,6 +11,7 @@ import type { Snapshot } from "../../lib/protocol";
 import { controlRequest } from "../../lib/api/client";
 import { Card, PageTitle } from "../../components/ui/Primitives";
 import { Link, portalHref } from "../../app/router";
+import { byName } from "./sort";
 export function AccountsPage({
   state,
   connected,
@@ -35,11 +36,13 @@ export function AccountsPage({
     return counts;
   }, [state?.data.phone_numbers]);
   const wabas = Object.values(state?.data.wabas ?? {});
-  const listed = wabas.filter((waba) =>
-    `${waba.name} ${waba.id} ${state?.data.businesses[waba.business_id]?.name ?? ""}`
-      .toLowerCase()
-      .includes(query),
-  );
+  const listed = wabas
+    .filter((waba) =>
+      `${waba.name} ${waba.id} ${state?.data.businesses[waba.business_id]?.name ?? ""}`
+        .toLowerCase()
+        .includes(query),
+    )
+    .sort((a, b) => byName(a.name, b.name));
   async function action(work: () => Promise<unknown>, message: string) {
     setBusy(true);
     setError(null);
@@ -71,68 +74,66 @@ export function AccountsPage({
           {notice}
         </p>
       )}
-      <div className="accounts-layout">
-        <BusinessesPanel
-          state={state}
-          busy={busy || !connected}
-          action={action}
-        />
+      <div className="accounts-stack">
         <Card
           title="WhatsApp Business Accounts"
-          detail="Accounts share an emulator app; phones, templates, subscriptions, and activity have explicit owners."
+          detail="Each WABA has its own phone numbers, templates, webhooks, and activity. Open one to work in it."
         >
-          <form
-            className="inline-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void action(async () => {
-                await controlRequest("/_palomar/wabas", "POST", {
-                  name,
-                  business_id: owner,
-                });
-                setName("");
-              }, "WABA created.");
-            }}
-          >
-            <label>
-              Owning business
-              <LongSelect
-                value={owner}
-                onChange={setBusinessId}
-                disabled={busy || !connected}
-                required
-                placeholder="Choose a business"
-                options={Object.values(state?.data.businesses ?? {}).map(
-                  (business) => ({
-                    value: business.id,
-                    label: `${business.name} · ${business.id.slice(-4)}`,
-                  }),
-                )}
-              />
-            </label>
-            {!owner && state && (
-              <p className="notice" role="status">
-                The selected business is unavailable. Choose an owner before
-                creating a WABA.
-              </p>
-            )}
-            <label>
-              New WABA name
-              <input
-                required
-                maxLength={100}
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                disabled={busy || !connected}
-              />
-            </label>
-            <Button
-              variant="primary"
-              disabled={busy || !connected || !state || !owner}
+          <details className="disclosure">
+            <summary>Add a WABA</summary>
+            <form
+              className="inline-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void action(async () => {
+                  await controlRequest("/_palomar/wabas", "POST", {
+                    name,
+                    business_id: owner,
+                  });
+                  setName("");
+                }, "WABA created.");
+              }}
             >
-              Create WABA
-            </Button>
-          </form>
+              <label>
+                Owning business
+                <LongSelect
+                  value={owner}
+                  onChange={setBusinessId}
+                  disabled={busy || !connected}
+                  required
+                  placeholder="Choose a business"
+                  options={Object.values(state?.data.businesses ?? {}).map(
+                    (business) => ({
+                      value: business.id,
+                      label: `${business.name} · ${business.id.slice(-4)}`,
+                    }),
+                  )}
+                />
+              </label>
+              {!owner && state && (
+                <p className="notice" role="status">
+                  The selected business is unavailable. Choose an owner before
+                  creating a WABA.
+                </p>
+              )}
+              <label>
+                New WABA name
+                <input
+                  required
+                  maxLength={100}
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  disabled={busy || !connected}
+                />
+              </label>
+              <Button
+                variant="primary"
+                disabled={busy || !connected || !state || !owner}
+              >
+                Create WABA
+              </Button>
+            </form>
+          </details>
           <label className="account-search">
             Filter WABAs
             <input
@@ -189,6 +190,11 @@ export function AccountsPage({
               : `${listed.length} of ${wabas.length} WABAs`}
           </p>
         </Card>
+        <BusinessesPanel
+          state={state}
+          busy={busy || !connected}
+          action={action}
+        />
       </div>
     </>
   );

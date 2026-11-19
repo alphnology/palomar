@@ -26,7 +26,7 @@
 }
 
 .brand > span {
-  font-size: 9px;
+  font-size: 12px;
   letter-spacing: 1.4px;
   color: var(--muted);
   border-left: 1px solid #d8dce3;
@@ -110,7 +110,7 @@ main {
 }
 
 .metric .muted {
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .workspace-grid {
@@ -147,7 +147,7 @@ footer {
   display: flex;
   justify-content: space-between;
   gap: 20px;
-  font-size: 10px;
+  font-size: 12px;
   color: #5f6672;
   background: #fff;
 }
@@ -182,7 +182,7 @@ footer {
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--surface-muted, #f6f6f4);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -197,7 +197,7 @@ footer {
   margin-top: 14px;
   font-size: 13px;
   font-weight: 600;
-  color: #027eb5;
+  color: var(--accent);
   text-decoration: none;
 }
 

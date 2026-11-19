@@ -63,7 +63,7 @@
 }
 
 .session-choice small {
-  font-size: 9px;
+  font-size: 11px;
   color: var(--muted);
   margin-top: 2px;
 }
@@ -81,7 +81,7 @@
 }
 
 .rail-note {
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.8;
   color: var(--muted);
   border-top: 1px solid var(--border);
@@ -115,7 +115,7 @@
   align-items: center;
   justify-content: space-between;
   background: #fff;
-  font-size: 7px;
+  font-size: 11px;
   letter-spacing: 1.5px;
   color: var(--muted);
 }
@@ -134,7 +134,7 @@
 }
 
 .chat-header p {
-  font-size: 9px;
+  font-size: 11px;
   color: var(--muted);
 }
 
@@ -147,7 +147,7 @@
 
 .chat-date {
   text-align: center;
-  font-size: 7px;
+  font-size: 11px;
   letter-spacing: 0.8px;
   color: #817a6f;
   padding: 7px;
@@ -167,7 +167,7 @@
 }
 
 .chat-welcome p {
-  font-size: 10px;
+  font-size: 11px;
   color: #776f63;
   line-height: 1.9;
   margin-top: 10px;
@@ -179,7 +179,7 @@
   justify-content: space-between;
   padding: 12px;
   background: #f8f7f4;
-  font-size: 9px;
+  font-size: 11px;
   color: #88837b;
 }
 
@@ -209,7 +209,7 @@
   background: #f1f3f6;
   color: var(--navy);
   border-radius: 5px;
-  font-size: 10px;
+  font-size: 11px;
   padding: 6px 10px;
 }
 
@@ -235,7 +235,7 @@
 .message-status {
   display: block;
   text-align: right;
-  font-size: 8px;
+  font-size: 11px;
   color: var(--muted);
   margin-top: 6px;
 }
@@ -271,11 +271,11 @@
   padding: 8px 12px;
   background: #fff0ed;
   color: #a53628;
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .composer textarea:focus-visible {
-  outline: 2px solid var(--coral);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -310,7 +310,7 @@
 }
 
 .template-message-label {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--muted);
   margin-bottom: 0.4rem;
 }
@@ -331,7 +331,8 @@
 .reply-selection {
   margin: 0 0 8px;
   padding: 8px 10px;
-  border-left: 3px solid var(--accent, #3e6b55);
+  /* WhatsApp marks quoted replies with a green bar; keep it, not the portal accent. */
+  border-left: 3px solid #3e6b55;
   background: #edf4ed;
   border-radius: 6px;
   overflow-wrap: anywhere;

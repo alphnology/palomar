@@ -212,7 +212,7 @@
 }
 .portal-app .result-id .ui-button {
   padding: 2px 8px;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 /* Webhook journal: rows name the field and event; the inspector offers copy actions. */
@@ -232,7 +232,7 @@
 }
 .portal-app .row-select .capture-id {
   color: #646a73;
-  font-size: 10px;
+  font-size: 12px;
 }
 .portal-app .delivery-details tr.new-attempt td {
   background: #f1f7ee;
@@ -243,7 +243,7 @@
   border-radius: 999px;
   background: #dcebd5;
   color: #24481a;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
 }
 .portal-app .copy-fallback {
@@ -316,7 +316,7 @@
 .waba-finder-panel small {
   display: block;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 /* Phone numbers: an opened row holds the full number card, which wraps like a page. */

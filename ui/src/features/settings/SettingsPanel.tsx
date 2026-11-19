@@ -37,10 +37,11 @@ export function SettingsPanel({
     <section className="panel quick-send">
       <h2>Runtime settings</h2>
       <p className="muted">
-        Changes apply to future scheduling and validation. Existing deadlines
-        and active webhook retry runs retain their settings. Disabling automatic
-        review or automatic reads does not cancel already scheduled work. Reset
-        preserves these preferences; restart restores CLI/environment defaults.
+        How fast messages move through their statuses, how webhooks retry, and
+        what Palomar does for you automatically. Changes apply to new work;
+        anything already scheduled keeps its timing. Resetting the instance
+        keeps these settings, and restarting Palomar returns to its startup
+        defaults.
       </p>
       {current && (
         <form
@@ -79,8 +80,8 @@ export function SettingsPanel({
             </select>
           </label>
           <p className="muted">
-            Strict mode accepts the configured admin token and active scoped
-            credentials. Local instance controls remain administrative tools.
+            Lenient accepts any token. Strict accepts only the admin token and
+            the scoped tokens issued below, like the real Graph API would.
           </p>
           <div className="send-fields">
             {delays.map(([key, label, min, max]) => (
@@ -116,6 +117,7 @@ export function SettingsPanel({
             </label>
           ))}
           <Button
+            variant="primary"
             disabled={busy || !connected || Object.keys(draft).length === 0}
           >
             Save runtime settings

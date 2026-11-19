@@ -1,5 +1,6 @@
+import { TokenField } from "../../components/ui/TokenField";
 import { useEffect, useMemo, useState } from "react";
-import { Button, Dialog, Field } from "../../components/ui/Primitives";
+import { Button, Dialog } from "../../components/ui/Primitives";
 import { request, readJson } from "../../lib/api/client";
 import { resultId } from "../../lib/api/messages";
 import { useCredential } from "../../state/credentials";
@@ -18,7 +19,7 @@ export function FlowPanel({
   connected: boolean;
 }) {
   const waba = state.data.waba_id;
-  const [token, setToken] = useCredential(waba);
+  const [token] = useCredential(waba);
   const [selected, setSelected] = useState("new"),
     [asset, setAsset] = useState<string | null>(null),
     [loading, setLoading] = useState(false),
@@ -193,20 +194,13 @@ export function FlowPanel({
       <section className="panel">
         <h2>WhatsApp Flows</h2>
         <p className="muted">
-          Manage forms in this account. Endpoint Flows use signed, encrypted
-          exchange with your configured endpoint.
+          Flows are forms people fill in inside the chat. Build one here, try it
+          in the simulator, then publish it. Flows with an endpoint talk to your
+          server over an encrypted exchange.
         </p>
-        <Field label="Flow access token">
-          <input
-            type="password"
-            autoComplete="off"
-            value={token}
-            disabled={pending}
-            onChange={(e) => setToken(e.target.value)}
-          />
-        </Field>
+        <TokenField waba={waba} disabled={pending} />
         <label>
-          Selected Flow
+          Flow to edit
           <select
             value={selected}
             disabled={disabled}
@@ -217,7 +211,9 @@ export function FlowPanel({
               setOrigin("panel");
             }}
           >
-            <option value="new">Create a new Flow</option>
+            <option value="new">
+              {flows.length === 0 ? "New Flow (none yet)" : "New Flow"}
+            </option>
             {flows.map((f) => (
               <option key={f.id} value={f.id}>
                 {f.name} · {f.status}

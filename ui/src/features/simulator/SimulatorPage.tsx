@@ -71,7 +71,6 @@ export function Simulator({
     <>
       <div className="section-title">
         <div>
-          <p className="eyebrow">THE OTHER SIDE OF THE CONVERSATION</p>
           <h1>User simulator</h1>
           <p className="subtitle">
             Test your business conversations from the user’s side.
@@ -99,7 +98,7 @@ export function Simulator({
               <span className="sr-only">Search simulated users</span>
               <input
                 type="search"
-                placeholder="Search name or number"
+                placeholder="Search users"
                 value={search}
                 onChange={(event) => {
                   setSearch(event.target.value);

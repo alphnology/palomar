@@ -65,8 +65,8 @@ export function WebhookFieldTable({
                     {field.live
                       ? "Live events"
                       : field.scenarios.length
-                        ? "Synthetic test only"
-                        : "Not implemented"}
+                        ? "Test events only"
+                        : "Not supported yet"}
                   </span>
                 </td>
                 <td>
@@ -132,8 +132,8 @@ export function WebhookFieldTable({
             onClick={() => setExpanded((value) => !value)}
           >
             {expanded
-              ? "Hide unsupported fields"
-              : `Show ${hidden.length} unsupported ${hidden.length === 1 ? "field" : "fields"}`}
+              ? "Hide fields not supported yet"
+              : `Show ${hidden.length} ${hidden.length === 1 ? "field" : "fields"} not supported yet`}
           </Button>
           <small className="field-hint">
             These fields can be subscribed, but Palomar does not emit their

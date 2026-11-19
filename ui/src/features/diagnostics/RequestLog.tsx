@@ -102,16 +102,15 @@ export function RequestTable({ model }: { model: LiveModel }) {
     <section className="panel request-panel">
       <div className="panel-heading">
         <div>
-          <h2>API activity</h2>
+          <h2>Requests</h2>
           <p className="muted">
             Completed requests · newest first · credentials omitted
           </p>
         </div>
-        <span className="tag">LIVE FEED</span>
       </div>
       <div className="form-grid">
         <label>
-          Filter API activity
+          Filter requests
           <input
             value={filter}
             onChange={(event) => setFilter(event.target.value)}

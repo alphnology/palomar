@@ -110,7 +110,6 @@ export function CallbackSettings({
     <section className="panel quick-send callback-settings">
       <div className="panel-heading">
         <h2>Webhook callbacks</h2>
-        <span className="tag">VERIFIED DELIVERY</span>
       </div>
       <p className="muted">
         For message webhooks, phone overrides WABA and WABA overrides app.

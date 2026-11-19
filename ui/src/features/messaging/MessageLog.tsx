@@ -47,7 +47,6 @@ export function MessageLog({ state }: { state: Snapshot }) {
             Messages sent and received by this account · newest first
           </p>
         </div>
-        <span className="tag">LIVE FEED</span>
       </div>
       <div className="form-grid">
         <label>

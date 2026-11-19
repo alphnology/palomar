@@ -1,3 +1,5 @@
+import { TokenField } from "../../components/ui/TokenField";
+import { registrationLabel } from "./labels";
 import { Button, PAGE_SIZE, ShowMore } from "../../components/ui/Primitives";
 import { useCredential } from "../../state/credentials";
 import { request as fetch } from "../../lib/api/client";
@@ -81,7 +83,6 @@ export function PhonePanel({
     <section className="panel quick-send">
       <div className="panel-heading">
         <h2>Business numbers</h2>
-        <span className="tag">PHONE SETTINGS</span>
       </div>
       <AddBusinessNumber connected={connected} wabaId={state?.data.waba_id} />
       {!state ? (
@@ -172,10 +173,7 @@ function PhoneTable({
                     </td>
                     <td>{phone.display_phone_number}</td>
                     <td>{phone.verified_name}</td>
-                    <td>
-                      {settings?.registration ?? "—"}
-                      {settings?.two_step_enabled ? " · two-step" : ""}
-                    </td>
+                    <td>{registrationLabel(settings)}</td>
                     <td className="muted">
                       <code>{phone.id}</code>
                     </td>
@@ -217,7 +215,7 @@ function PhoneCard({
   settings: PhoneSettings;
   connected: boolean;
 }) {
-  const [token, setToken] = useCredential(phone.waba_id);
+  const [token] = useCredential(phone.waba_id);
   const [pin, setPin] = useState("");
   const [code, setCode] = useState("123456");
   const [pending, setPending] = useState(false);
@@ -279,18 +277,8 @@ function PhoneCard({
         Deregistering stops new messaging actions. Previously accepted
         deliveries continue.
       </p>
+      <TokenField waba={phone.waba_id} disabled={disabled} />
       <div className="send-fields">
-        <label>
-          Phone access token
-          <input
-            type="password"
-            autoComplete="off"
-            required
-            value={token}
-            onChange={(event) => setToken(event.target.value)}
-            disabled={disabled}
-          />
-        </label>
         <label>
           Six-digit PIN
           <input

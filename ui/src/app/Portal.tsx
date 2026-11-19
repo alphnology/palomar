@@ -13,10 +13,7 @@ import { TemplatePanel } from "../features/templates/TemplatePanel";
 import { MediaPanel } from "../features/media/MediaPanel";
 import { CallbackSettings } from "../features/webhooks/CallbackSettings";
 import { WebhookJournal } from "../features/webhooks/WebhookJournal";
-import { QuickSend } from "../features/messaging/QuickSend";
-import { StructuredPanel } from "../features/messaging/StructuredMessages";
-import { ReactionPanel } from "../features/messaging/ConversationActions";
-import { MessageLog } from "../features/messaging/MessageLog";
+import { MessagesPage } from "../features/messaging/MessagesPage";
 import { FaultPanel } from "../features/diagnostics/FaultPanel";
 import { RequestTable } from "../features/diagnostics/RequestLog";
 import { SettingsPanel } from "../features/settings/SettingsPanel";
@@ -82,11 +79,11 @@ export function Portal({
             phones: "Phone numbers",
             templates: "Templates",
             flows: "Flows",
-            media: "Media library",
+            media: "Media",
             webhooks: "Webhooks",
             messages: "Messages",
-            "api-log": "API activity",
-            faults: "Fault injection",
+            "api-log": "API log",
+            faults: "Faults",
           }[page] ?? page
         }
         description={`${state.data.wabas[wabaId]!.name} · ${wabaId}`}
@@ -98,22 +95,15 @@ export function Portal({
       {page === "webhooks" && (
         <>
           <p className="notice">
-            App callback and subscribed fields are shared by this instance. WABA
-            activation and callback overrides apply to this account.
+            The callback URL and subscribed fields are shared by every account.
+            Turning webhooks on and the overrides below apply only to this one.
           </p>
           <CallbackSettings {...scope} />
           <WebhookFields key={wabaId} {...scope} />
           <WebhookJournal {...scope} />
         </>
       )}
-      {page === "messages" && (
-        <>
-          <QuickSend {...scope} />
-          <StructuredPanel {...scope} />
-          <ReactionPanel {...scope} />
-          <MessageLog state={state} />
-        </>
-      )}
+      {page === "messages" && <MessagesPage {...scope} />}
       {page === "faults" && <FaultPanel {...scope} />}
       {page === "api-log" && (
         <>

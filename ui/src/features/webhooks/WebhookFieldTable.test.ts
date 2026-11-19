@@ -36,7 +36,7 @@ it("shows versions, subscription state, support limits and accessible actions", 
   expect(html).toContain('aria-label="Version for messages"');
   expect(html).toContain('aria-label="Subscribe to messages" checked=""');
   expect(html).not.toContain("Test account_alerts");
-  expect(html).toContain("Show 1 unsupported field");
+  expect(html).toContain("Show 1 field not supported yet");
 });
 
 it("lists unsupported fields when filtered or already subscribed", () => {
@@ -74,9 +74,9 @@ it("lists unsupported fields when filtered or already subscribed", () => {
     );
   const filtered = render("alerts", []);
   expect(filtered).toContain('aria-label="Test account_alerts" disabled=""');
-  expect(filtered).toContain("Not implemented");
-  expect(filtered).not.toContain("unsupported field");
+  expect(filtered).toContain("Not supported yet");
+  expect(filtered).not.toMatch(/Show \d+ fields? not supported yet/);
   const subscribed = render("", ["account_alerts"]);
   expect(subscribed).toContain('aria-label="Subscribe to account_alerts"');
-  expect(subscribed).not.toContain("unsupported field");
+  expect(subscribed).not.toMatch(/Show \d+ fields? not supported yet/);
 });

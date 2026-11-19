@@ -1,3 +1,4 @@
+import { TokenField } from "../../components/ui/TokenField";
 import { PhonePicker, resolvePhone } from "../phones/PhonePicker";
 import {
   Button,
@@ -26,7 +27,7 @@ export function MediaPanel({
   state: Snapshot | null;
   connected: boolean;
 }) {
-  const [token, setToken] = useCredential(state?.data.waba_id);
+  const [token] = useCredential(state?.data.waba_id);
   const [file, setFile] = useState<File | null>(null);
   const [mime, setMime] = useState("");
   const [pending, setPending] = useState(false);
@@ -102,11 +103,10 @@ export function MediaPanel({
     <section className="panel request-panel">
       <div className="panel-heading">
         <h2>Media library</h2>
-        <span className="tag">GRAPH API</span>
       </div>
       <p className="muted">
-        Upload, download, delete, and send local files by media ID. Reset
-        removes all files.
+        Upload files to send in messages, by media ID. They stay here until you
+        delete them or reset the instance.
       </p>
       <form className="media-upload" onSubmit={upload}>
         <FormGrid>
@@ -117,16 +117,7 @@ export function MediaPanel({
             onChange={setPhoneId}
             disabled={disabled}
           />
-          <Field label="Media access token">
-            <input
-              type="password"
-              autoComplete="off"
-              value={token}
-              onChange={(event) => setToken(event.target.value)}
-              disabled={disabled}
-              required
-            />
-          </Field>
+          <TokenField waba={state?.data.waba_id} disabled={disabled} />
           <FileDropzone
             label="File"
             file={file}
@@ -143,7 +134,7 @@ export function MediaPanel({
             hint="Detected from the file. Edit it to store a different type."
           >
             <input
-              placeholder="text/plain"
+              placeholder="Detected from the file"
               value={mime}
               onChange={(event) => setMime(event.target.value)}
               disabled={disabled}

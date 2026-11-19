@@ -12,14 +12,6 @@
   box-shadow: 0 0 0 3px #29826612;
 }
 
-.eyebrow {
-  font-size: 10px;
-  letter-spacing: 2px;
-  font-weight: 650;
-  color: var(--muted);
-  margin-bottom: 12px;
-}
-
 .subtitle {
   color: var(--muted);
   font-size: 14px;
@@ -37,7 +29,7 @@
 }
 
 .label {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
   display: block;
 }
@@ -67,53 +59,23 @@
 }
 
 .tag {
-  font-size: 9px;
-  letter-spacing: 1px;
-  font-weight: 650;
-  color: #667488;
-  background: #f1f3f6;
-  border: 1px solid #e5e8ef;
-  border-radius: 4px;
-  padding: 4px 7px;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: #4f4f55;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 2px 9px;
   white-space: nowrap;
 }
 
 .copy {
-  font-size: 10px;
+  font-size: 12px;
   background: #f6f7f8;
   padding: 5px 9px;
   color: #576478;
   border: 1px solid var(--border);
   border-radius: 4px;
-}
-
-.next-step {
-  background: var(--navy);
-  color: #fff;
-  position: relative;
-  overflow: hidden;
-  border: none;
-  padding: 30px;
-}
-
-.step-number {
-  font-size: 9px;
-  letter-spacing: 1.5px;
-  color: #f3b2a7;
-}
-
-.next-step h2 {
-  font-size: 28px;
-  line-height: 1.3;
-  letter-spacing: -0.8px;
-  margin: 20px 0 12px;
-}
-
-.next-step p {
-  font-size: 12px;
-  color: #bfc7d6;
-  max-width: 360px;
-  line-height: 1.8;
 }
 
 .primary {
@@ -129,34 +91,13 @@
   font-weight: 650;
 }
 
-.mini-code {
-  border-top: 1px solid #ffffff20;
-  margin-top: 24px;
-  padding-top: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  overflow-wrap: anywhere;
-}
-
-.mini-code span {
-  font-size: 8px;
-  letter-spacing: 1.4px;
-  color: #a4b0c3;
-}
-
-.mini-code code {
-  font-size: 11px;
-  color: #e9edf3;
-}
-
 .table-scroll {
   overflow-x: auto;
 }
 
 .method {
   font-weight: 700;
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .http-status {
@@ -164,7 +105,7 @@
   background: #edf7f1;
   border-radius: 4px;
   padding: 3px 7px;
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .http-status.failure {
@@ -226,7 +167,7 @@
 }
 
 .business-chip {
-  font-size: 9px;
+  font-size: 12px;
   line-height: 1.8;
   color: #746b60;
   display: block;
@@ -261,7 +202,7 @@
 }
 
 .action-error {
-  font-size: 11px;
+  font-size: 12px;
   color: #a53628;
   margin-top: 10px;
 }
@@ -288,7 +229,7 @@
   display: grid;
   grid-template-columns: 130px 1fr;
   gap: 8px;
-  font-size: 11px;
+  font-size: 12px;
   margin: 20px 0;
   color: var(--muted);
 }
@@ -347,9 +288,9 @@
   background: #edf1ed;
 }
 .workspace-app .ui-button--primary {
-  background: #18181b;
+  background: var(--accent);
   color: #fff;
-  border-color: #18181b;
+  border-color: var(--accent);
 }
 .workspace-app .ui-button--danger {
   background: #fff1ef;
@@ -360,6 +301,7 @@
   background: #f9ddd8;
 }
 .workspace-app .checkbox-row {
+  font-size: var(--text-base);
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -384,7 +326,8 @@
 }
 
 .workspace-app .ui-button--primary:hover:not(:disabled) {
-  background: #303036;
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
   color: #fff;
 }
 
@@ -429,7 +372,7 @@
   padding: 6px 8px;
   border-top: 1px solid rgb(0 0 0 / 8%);
   text-align: center;
-  color: #027eb5;
+  color: var(--accent);
 }
 
 .template-preview-buttons {
@@ -460,7 +403,7 @@
   padding: 6px 8px;
   border-top: 1px solid rgb(0 0 0 / 8%);
   text-align: center;
-  color: #027eb5;
+  color: var(--accent);
 }
 
 .share-location {
@@ -522,6 +465,7 @@
 .template-buttons-editor legend,
 .flow-player legend {
   padding: 0 0.25rem;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 .checkbox {
@@ -604,10 +548,65 @@
 }
 .long-select-list small {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 .long-select-note {
   padding: 8px 10px;
   color: var(--muted);
   font-size: 12px;
+}
+
+/* Disabled primary actions go neutral; a faded accent reads as pink, not unavailable. */
+.workspace-app .ui-button--primary:disabled {
+  background: #e7e7e4;
+  border-color: #e7e7e4;
+  color: #77777c;
+  opacity: 1;
+}
+
+/* Shared access token: a quiet line naming the token in use, with a way to change it. */
+.token-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 4px 0 16px;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+.token-edit {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+}
+.token-edit label {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+.link-button {
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 3px;
+}
+.link-button:hover:not(:disabled) {
+  text-decoration-color: currentColor;
+}
+.send-bar .send-fields {
+  margin-bottom: 4px;
+}
+
+/* Links inside empty states and notes lead somewhere, so they look like links. */
+.empty a,
+.muted a {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }

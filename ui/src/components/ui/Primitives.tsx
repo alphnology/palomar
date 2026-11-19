@@ -47,7 +47,6 @@ export function PageTitle({
   return (
     <div className="section-title">
       <div>
-        <p className="eyebrow">PALOMAR WORKSPACE</p>
         <h1>{title}</h1>
         <p className="subtitle">{description}</p>
       </div>

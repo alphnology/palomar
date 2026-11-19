@@ -103,7 +103,6 @@ export function WebhookFields({
             account selected above.
           </p>
         </div>
-        <span className="tag">APP-WIDE</span>
       </div>
       <label>
         Filter webhook fields
@@ -166,8 +165,9 @@ export function WebhookFields({
         </Button>
       </div>
       <p className="muted">
-        Only tested payload versions are offered. Fields marked Not implemented
-        can be subscribed, but produce no events or tests yet.
+        Only payload versions Palomar has tested are offered. You can subscribe
+        to fields marked “Not supported yet”, but they don’t send events or
+        tests yet.
       </p>
       {test && state && (
         <WebhookTestDialog

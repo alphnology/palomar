@@ -44,10 +44,8 @@
 }
 .navigation-label {
   margin: 0 12px 6px;
-  font-size: 10px;
-  font-weight: 650;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
+  font-size: var(--text-xs);
+  font-weight: 600;
   color: var(--muted);
 }
 .portal-navigation a {
@@ -71,10 +69,13 @@
   color: var(--navy);
 }
 .portal-navigation a[aria-current="page"] {
-  background: #e9ece8;
-  border-color: #dce1da;
-  color: #243329;
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--ink);
   font-weight: 650;
+}
+.portal-navigation a[aria-current="page"] svg {
+  color: var(--accent);
 }
 .workspace-app .portal-menu-toggle {
   display: none;

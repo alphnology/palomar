@@ -1,4 +1,5 @@
-import { Field, ResultNotice } from "../../components/ui/Primitives";
+import { TokenField } from "../../components/ui/TokenField";
+import { ResultNotice } from "../../components/ui/Primitives";
 import { useCredential } from "../../state/credentials";
 import { request as fetch, readJson } from "../../lib/api/client";
 import { resultId } from "../../lib/api/messages";
@@ -38,7 +39,7 @@ export function TemplatePanel({
   state: Snapshot | null;
   connected: boolean;
 }) {
-  const [token, setToken] = useCredential(state?.data.waba_id);
+  const [token] = useCredential(state?.data.waba_id);
   const [selected, setSelected] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const [status, setStatus] = useState("");
@@ -122,7 +123,9 @@ export function TemplatePanel({
       {notice && <ResultNotice className="notice success" {...notice} />}
     </>
   );
-  const templates = Object.values(state?.data.templates ?? {}).filter(
+  const all = Object.values(state?.data.templates ?? {});
+  const filtered = filter.trim() !== "" || status !== "";
+  const templates = all.filter(
     (template) =>
       template.name.includes(filter) && (!status || template.status === status),
   );
@@ -130,26 +133,13 @@ export function TemplatePanel({
     <section className="panel quick-send template-panel">
       <div className="panel-heading">
         <h2>Message templates</h2>
-        <span className="tag">TEMPLATE MANAGEMENT</span>
       </div>
       <p className="muted">
-        Create, review, and send approved templates locally, with text, media,
-        or location headers and buttons. Authentication templates are not yet
-        supported.
+        Create templates, approve or reject them the way Meta’s review would,
+        and send the approved ones. Headers can hold text, media, or a location.
+        Authentication templates aren’t supported yet.
       </p>
-      <Field
-        label="Template access token"
-        className="credential-field"
-        hint="Sent as the bearer token when creating, editing, and sending templates."
-      >
-        <input
-          type="password"
-          autoComplete="off"
-          value={token}
-          onChange={(event) => setToken(event.target.value)}
-          disabled={disabled}
-        />
-      </Field>
+      <TokenField waba={state?.data.waba_id} disabled={disabled} />
       {/* Open the main action while this WABA has no templates yet. Keyed by WABA so the
           choice is made once per account, not reapplied when the first template lands. */}
       <StartsOpen
@@ -174,77 +164,104 @@ export function TemplatePanel({
       </StartsOpen>
       <TemplateSender state={state} disabled={disabled} run={run} />
       {origin === "send" && feedback}
-      <div className="send-fields">
-        <label>
-          Filter template names
-          <input
-            value={filter}
-            onChange={(event) => setFilter(event.target.value)}
-          />
-        </label>
-        <label>
-          Review status
-          <select
-            value={status}
-            onChange={(event) => setStatus(event.target.value)}
-          >
-            <option value="">All statuses</option>
-            {["PENDING", "APPROVED", "REJECTED", "PAUSED", "DISABLED"].map(
-              (value) => (
-                <option key={value}>{value}</option>
-              ),
-            )}
-          </select>
-        </label>
-      </div>
-      <div className="template-workspace">
-        <aside className="template-list" aria-label="Templates in this WABA">
-          {templates.map((template) => (
-            <button
-              key={template.id}
-              disabled={pending}
-              className={
-                selected === template.id ||
-                (!selected && template.id === templates[0]?.id)
-                  ? "selected"
-                  : ""
-              }
-              aria-pressed={
-                selected === template.id ||
-                (!selected && template.id === templates[0]?.id)
-              }
-              onClick={() => setSelected(template.id)}
-            >
-              <strong>{template.name}</strong>
-              <small>
-                {template.language} · {template.status}
-              </small>
-            </button>
-          ))}
-        </aside>
-        <div>
-          {(() => {
-            const template = selected
-              ? templates.find((template) => template.id === selected)
-              : templates[0];
-            return template ? (
-              <TemplateCard
-                key={template.id}
-                template={template}
-                waba={state?.data.waba_id ?? ""}
-                disabled={disabled}
-                run={run}
-                upload={upload}
+      {all.length === 0 ? (
+        <p className="empty">
+          No templates yet. Create one above; once it’s approved you can send it
+          here or from your app.
+        </p>
+      ) : (
+        <>
+          <div className="send-fields">
+            <label>
+              Filter template names
+              <input
+                value={filter}
+                onChange={(event) => setFilter(event.target.value)}
               />
-            ) : templates.length > 0 ? (
-              <p className="empty">Choose a template from this view.</p>
-            ) : null;
-          })()}
-          {origin === "manage" && feedback}
-        </div>
-      </div>
-      {templates.length === 0 && (
-        <p className="empty">No templates match this view.</p>
+            </label>
+            <label>
+              Review status
+              <select
+                value={status}
+                onChange={(event) => setStatus(event.target.value)}
+              >
+                <option value="">All statuses</option>
+                {["PENDING", "APPROVED", "REJECTED", "PAUSED", "DISABLED"].map(
+                  (value) => (
+                    <option key={value} value={value}>
+                      {value[0]}
+                      {value.slice(1).toLowerCase()}
+                    </option>
+                  ),
+                )}
+              </select>
+            </label>
+          </div>
+          <div className="template-workspace">
+            <aside
+              className="template-list"
+              aria-label="Templates in this WABA"
+            >
+              {templates.map((template) => (
+                <button
+                  key={template.id}
+                  disabled={pending}
+                  className={
+                    selected === template.id ||
+                    (!selected && template.id === templates[0]?.id)
+                      ? "selected"
+                      : ""
+                  }
+                  aria-pressed={
+                    selected === template.id ||
+                    (!selected && template.id === templates[0]?.id)
+                  }
+                  onClick={() => setSelected(template.id)}
+                >
+                  <strong>{template.name}</strong>
+                  <small>
+                    {template.language} · {template.status}
+                  </small>
+                </button>
+              ))}
+            </aside>
+            <div>
+              {(() => {
+                const template = selected
+                  ? templates.find((template) => template.id === selected)
+                  : templates[0];
+                return template ? (
+                  <TemplateCard
+                    key={template.id}
+                    template={template}
+                    waba={state?.data.waba_id ?? ""}
+                    disabled={disabled}
+                    run={run}
+                    upload={upload}
+                  />
+                ) : templates.length > 0 ? (
+                  <p className="empty">Choose a template from this view.</p>
+                ) : null;
+              })()}
+              {origin === "manage" && feedback}
+            </div>
+          </div>
+          {templates.length === 0 && filtered && (
+            <p className="empty">
+              No templates match these filters.{" "}
+              <button
+                type="button"
+                className="link-button"
+                onClick={() => {
+                  setFilter("");
+                  setStatus("");
+                }}
+              >
+                Clear filters
+              </button>
+            </p>
+          )}
+        </>
       )}
     </section>
   );

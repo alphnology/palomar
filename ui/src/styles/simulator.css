@@ -162,7 +162,7 @@
   justify-content: space-between;
 }
 .chat-local-label {
-  font-size: 10px;
+  font-size: 11px;
   color: #d5e8e1;
 }
 .simulator-app .chat-body {
@@ -262,7 +262,7 @@
   align-items: center;
   gap: 5px;
   margin-top: 4px;
-  font-size: 10px;
+  font-size: 11px;
   /* #54656f keeps 4.5:1 on the outgoing green bubble as well as on white. */
   color: #54656f;
   line-height: 14px;
@@ -272,12 +272,12 @@
 }
 .simulator-app .message-actions {
   margin-top: 2px;
-  font-size: 10px;
+  font-size: 11px;
   color: #667781;
 }
 .simulator-app .message-actions summary {
   cursor: pointer;
-  font-size: 9px;
+  font-size: 11px;
   text-align: right;
 }
 .simulator-app .message-actions button,
@@ -430,7 +430,7 @@
 .whatsapp-chat-row small {
   display: block;
   color: #54656f;
-  font-size: 10px;
+  font-size: 11px;
   overflow-wrap: anywhere;
 }
 .phones.is-focused .simulator-phone-frame {

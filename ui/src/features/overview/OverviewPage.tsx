@@ -1,3 +1,4 @@
+import { registrationLabel } from "../phones/labels";
 import type { LiveModel } from "../../state/model";
 import { Card, PageTitle, CopyButton } from "../../components/ui/Primitives";
 import { Link, portalHref } from "../../app/router";
@@ -71,7 +72,6 @@ export function OverviewPage({ model }: { model: LiveModel }) {
           <div className="metric" key={label}>
             <span className="label">{label}</span>
             <strong>{value}</strong>
-            <span className="muted">This account</span>
           </div>
         ))}
       </div>
@@ -107,17 +107,19 @@ export function OverviewPage({ model }: { model: LiveModel }) {
             </div>
           )}
           <p className="muted connect-note">
-            Graph authentication: {state.settings.auth_mode}.{" "}
             {state.settings.auth_mode === "lenient" ? (
-              "Any nonempty token is accepted."
+              <>
+                Any token works right now (lenient authentication). Switch to
+                strict in Settings to test real tokens.
+              </>
             ) : (
               <>
-                Use the configured admin token or an issued scoped credential.
-                Run <code>export TOKEN=&lt;token&gt;</code> before the example.
+                Authentication is strict: use the admin token or a scoped token
+                from Settings. Run <code>export TOKEN=&lt;token&gt;</code>{" "}
+                before the example.
               </>
             )}{" "}
-            Credentials are entered in send forms and are not returned by the
-            state API.
+            Your token stays in this browser; Palomar never sends it back.
           </p>
         </Card>
         <Card
@@ -126,7 +128,12 @@ export function OverviewPage({ model }: { model: LiveModel }) {
         >
           {state.data.messages.length === 0 ? (
             <p className="empty">
-              No messages yet. Send a message or reply in the simulator.
+              No messages yet.{" "}
+              <Link href={portalHref(waba.id, "messages")}>
+                Send one from Messages
+              </Link>{" "}
+              or <Link href="/simulator">write as a user in the simulator</Link>
+              .
             </p>
           ) : (
             <ul className="activity-list">
@@ -171,7 +178,9 @@ export function OverviewPage({ model }: { model: LiveModel }) {
                   <td>
                     <code>{phone.id}</code>
                   </td>
-                  <td>{state.data.phone_settings[phone.id]?.registration}</td>
+                  <td>
+                    {registrationLabel(state.data.phone_settings[phone.id])}
+                  </td>
                 </tr>
               ))}
             </tbody>

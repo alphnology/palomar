@@ -879,7 +879,7 @@ test("updates runtime settings and adds a scoped failure rule", async ({
   ).toBeVisible();
   await page.getByRole("link", { name: "Faults", exact: true }).click();
   const fault = page.locator("section").filter({
-    has: page.getByRole("heading", { name: "Fault injection", exact: true }),
+    has: page.getByRole("heading", { name: "Fault rules", exact: true }),
   });
   await fault
     .getByLabel("Recipient (optional)", { exact: true })
@@ -1303,6 +1303,7 @@ test("creates a WABA from a live event and renders an empty scoped account", asy
     );
   });
   await page.goto("/portal/accounts");
+  await page.getByText("Add a WABA", { exact: true }).click();
   await page.getByLabel("New WABA name", { exact: true }).fill(waba.name);
   await page.getByRole("button", { name: "Create WABA", exact: true }).click();
   await expect(page.getByText("WABA created.", { exact: true })).toBeVisible();
@@ -1311,10 +1312,7 @@ test("creates a WABA from a live event and renders an empty scoped account", asy
     page.getByRole("heading", { name: waba.name, level: 1 }),
   ).toBeVisible();
   await expect(
-    page.getByText(
-      "No messages yet. Send a message or reply in the simulator.",
-      { exact: true },
-    ),
+    page.getByRole("link", { name: "Send one from Messages" }),
   ).toBeVisible();
   await page.screenshot({
     path: "../local/multi-waba-overview.png",
@@ -1454,6 +1452,8 @@ test("creates a business and provisions a WABA with that explicit owner", async 
     );
   });
   await page.goto("/portal/accounts");
+  await page.getByText("Add a business", { exact: true }).click();
+  await page.getByText("Add a WABA", { exact: true }).click();
   await page
     .getByLabel("New business name", { exact: true })
     .fill(business.name);
@@ -1488,6 +1488,7 @@ test("a deleted selected business must be replaced explicitly before WABA creati
     },
   });
   await page.goto("/portal/accounts");
+  await page.getByText("Add a WABA", { exact: true }).click();
   await page
     .getByRole("combobox", { name: "Owning business", exact: true })
     .selectOption(business.id);
@@ -1758,16 +1759,25 @@ test("text sender uses the chosen owned number and retains its credential on nav
       exact: true,
     }),
   });
-  await panel
+  const bar = page.locator("section.send-bar");
+  // The token is shared and named; it opens for editing only on request.
+  await expect(bar.getByText("Using your default access token.")).toBeVisible();
+  await bar.getByRole("button", { name: "Change token" }).click();
+  await bar
     .getByLabel("Access token", { exact: true })
     .fill("local-custom-token");
+  await bar.getByRole("button", { name: "Done" }).click();
+  await expect(
+    bar.getByText("Using a different access token for this account."),
+  ).toBeVisible();
   await page.getByRole("link", { name: "Overview", exact: true }).click();
   await page.getByRole("link", { name: "Messages", exact: true }).click();
-  await expect(panel.getByLabel("Access token", { exact: true })).toHaveValue(
+  await bar.getByRole("button", { name: "Change token" }).click();
+  await expect(bar.getByLabel("Access token", { exact: true })).toHaveValue(
     "local-custom-token",
   );
-  await panel
-    .getByRole("group", { name: "Business number", exact: true })
+  await bar
+    .getByRole("group", { name: "From", exact: true })
     .getByRole("radio", { name: /\+15550100999/ })
     .check();
   await panel.getByLabel("Message", { exact: true }).fill("Selected sender");
@@ -1990,7 +2000,7 @@ test("webhook fields save subscriptions and versions independently of callback v
     page.getByRole("button", { name: "Test account_alerts", exact: true }),
   ).toHaveCount(0);
   await page
-    .getByRole("button", { name: /^Show \d+ unsupported fields$/ })
+    .getByRole("button", { name: /^Show \d+ fields not supported yet$/ })
     .click();
   await expect(
     page.getByRole("button", { name: "Test account_alerts", exact: true }),
@@ -2152,8 +2162,8 @@ for (const replacement of ["state_reset", "snapshot"] as const) {
         exact: true,
       }),
     });
-    const picker = panel.getByRole("group", {
-      name: "Business number",
+    const picker = page.locator("section.send-bar").getByRole("group", {
+      name: "From",
       exact: true,
     });
     // The textarea's text joins its label's content after typing; use the accessible name.
@@ -2738,7 +2748,7 @@ test("Flow portal saves authenticated JSON assets and manages lifecycle", async 
     await route.fulfill({ status: 200, json: { success: true } });
   });
   await page.goto("/portal/wabas/1000000000000101/flows");
-  await page.getByLabel("Selected Flow").selectOption(id);
+  await page.getByLabel("Flow to edit").selectOption(id);
   await expect(page.getByLabel("Flow JSON definition")).toHaveValue(flowSample);
   await page.getByLabel("Flow name", { exact: true }).fill("Updated survey");
   await page.getByLabel("Flow JSON definition").fill(flowSample + "\n");

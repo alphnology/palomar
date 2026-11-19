@@ -80,9 +80,8 @@ export function CredentialsPanel({
       </p>
       {state?.settings.auth_mode === "lenient" && (
         <p className="notice">
-          Lenient mode still accepts arbitrary nonreserved tokens with admin
-          access. Enable strict authentication in runtime settings to require
-          configured or issued credentials.
+          Any token works while authentication is lenient. Switch to strict in
+          Runtime settings above to test with these tokens only.
         </p>
       )}
       <form

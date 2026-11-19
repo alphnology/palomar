@@ -132,8 +132,8 @@ export function TemplateEditor({
               change("category", event.target.value as Fields["category"])
             }
           >
-            <option>UTILITY</option>
-            <option>MARKETING</option>
+            <option value="UTILITY">Utility</option>
+            <option value="MARKETING">Marketing</option>
           </select>
         </label>
         <label>

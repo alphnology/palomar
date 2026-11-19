@@ -57,6 +57,10 @@ export function useCredential(waba?: string, initial = "EMULATOR_TOKEN") {
       waba ? context.setAccount(waba, value) : context.setBase(value),
   ] as const;
 }
+/** The instance-wide default token, set under Settings. */
+export function useDefaultToken(): string {
+  return useContext(Context)?.base ?? "EMULATOR_TOKEN";
+}
 export function DefaultCredential() {
   const [token, setToken] = useCredential();
   return (

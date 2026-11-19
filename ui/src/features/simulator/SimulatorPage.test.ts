@@ -28,13 +28,13 @@ it("shows a few users side by side and focuses the first of many", () => {
     createElement(Simulator, { model: withUsers(2), connected: true }),
   );
   expect(phones(few)).toBe(2);
-  expect(few).not.toContain("Search name or number");
+  expect(few).not.toContain("Search users");
   const many = renderToStaticMarkup(
     createElement(Simulator, { model: withUsers(10), connected: true }),
   );
   expect(phones(many)).toBe(1);
   expect(many).toContain("Contact 0&#x27;s simulated phone");
-  expect(many).toContain("Search name or number");
+  expect(many).toContain("Search users");
   expect(many).not.toContain("Close attachment preview");
 });
 

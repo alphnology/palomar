@@ -62,7 +62,9 @@ it("renders escaped filenames and disables media actions while disconnected", ()
   expect(html).toContain("Download");
   expect(html).toContain("Delete");
   expect(html).toContain("disabled");
-  expect(html).toContain('type="password"');
+  // The shared token is named, not re-entered, on every form.
+  expect(html).toContain("Using your default access token.");
+  expect(html).not.toContain('type="password"');
   expect(html).not.toContain('src="data:');
 });
 

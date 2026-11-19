@@ -211,9 +211,10 @@ it("renders session management, runtime settings, faults, and structured compose
     "Add business number",
     "Runtime settings",
     "Save runtime settings",
-    "Fault injection",
+    "Fault rules",
     "Add fault rule",
-    "Locations and contacts",
+    "Buttons, lists, locations, and contacts",
+    "From and to",
   ])
     expect(portal).toContain(text);
   const simulator = renderToStaticMarkup(
