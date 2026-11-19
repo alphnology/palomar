@@ -43,6 +43,18 @@ curl -H 'Authorization: Bearer EMULATOR_TOKEN' \
   http://127.0.0.1:4590/v26.0/1000000000000101/phone_numbers
 ```
 
+## Using Palomar from an AI agent
+
+[`skills/palomar/`](skills/palomar/SKILL.md) is an agent skill that teaches a coding
+agent to start Palomar, point a bot at it, drive simulated users, check signed
+webhooks and write tests against it. Copy the directory into a project's
+`.agents/skills/` (Codex), `.claude/skills/` (Claude Code), or `~/.claude/skills/` to
+use it everywhere:
+
+```sh
+cp -R skills/palomar ~/.claude/skills/
+```
+
 ## Local browser access
 
 Requests require a loopback Host/authority or the exact configured listener/public
