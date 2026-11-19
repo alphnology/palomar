@@ -3,8 +3,7 @@
 ## Current status
 
 Palomar has an initial Rust server and HTTP contract suite. Read [AGENTS.md](AGENTS.md)
-for repository rules, [README.md](README.md) for implemented features and the plan,
-and [DESIGN.md](DESIGN.md) for the target API. Rust/toolchain configuration, preflight,
+for repository rules and [README.md](README.md) for implemented features. Rust/toolchain configuration, preflight,
 and CI workflows are present. The SSE UIs support text send/reply/read, offline
 delivery, verified webhook callbacks, retries/redelivery, and fault injection.
 WebSocket, OpenUI adoption, Git hooks, and release automation are pending.
@@ -23,8 +22,7 @@ WebSocket, OpenUI adoption, Git hooks, and release automation are pending.
 - Document clean-checkout setup, configuration defaults, and the shortest command
   that starts a usable emulator. Use port `4590` and the `PALOMAR_*` environment prefix.
 - Use `/_palomar/*` for local control routes and SSE in code, examples, tests, and
-  probes. See the [control API migration](docs/api-path-migration.md) when upgrading
-  scripts written for the previous namespace.
+  probes.
 - Run `npm run dev --prefix ui` alongside `cargo run --locked` for hot reload.
   Vite proxies emulator controls/events to port 4590. Plain Rust checks need no
   frontend bundle. Use `sh scripts/build.sh` for a distribution with embedded UIs.
@@ -111,9 +109,7 @@ delegating version and changelog updates to it.
 ## Client compatibility
 
 Run `cargo test --locked --test client_compatibility` for captured Paloma producer
-contracts. UI-enabled preflight also checks the Node harness safety rules. See
-[the versioned client matrix](docs/plans/sdk-compatibility.md) before extending SDK
-claims. Refresh fixtures with a real client binary and review producer/version
+contracts. UI-enabled preflight also checks the Node harness safety rules. Refresh fixtures with a real client binary and review producer/version
 changes; do not synthesize third-party request bodies to make tests pass.
 
 `PALOMAR_PALOMA_BIN=/path/to/paloma sh scripts/verify-release.sh` opts into request
@@ -279,24 +275,4 @@ must not acquire transport status codes or reference AppState.
 Keep small compatibility facades while extracting consumers incrementally. Do not
 move runtime aggregates into the domain solely to relocate files: Db and retained
 messages still include server scheduling/subscription concerns. Do not expose
-`AppState.inner` publicly or introduce reverse dependencies. See
-[the extraction plan](docs/plans/domain-workspace.md) for scope and deferred boundaries.
-
-## Palomar development skill
-
-Keep the project-local Codex skill in `.agents/skills/palomar-development/`, including
-its `SKILL.md`, backend/UI references, and optional `agents/openai.yaml` metadata.
-Codex discovers this directory directly; no global installation is required.
-
-If the skill is still staged under `skills/palomar-development/`, relocate it once
-from a terminal with write access to `.agents`:
-
-```sh
-python3 scripts/install-project-skill.py
-python3 scripts/install-project-skill.py --check
-```
-
-The helper moves the directory into the repository-local discovery path and preserves
-existing destination files. It can be rerun after a completed move. Invoke
-`$palomar-development` for repository implementation/review tasks; restart Codex only
-if the newly discovered skill does not appear. Repository guidelines remain authoritative.
+`AppState.inner` publicly or introduce reverse dependencies.

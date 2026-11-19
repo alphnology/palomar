@@ -19,5 +19,4 @@ cargo clippy -p palomar-domain --all-targets -- -D warnings
 
 Callers own IDs, locks, atomic commits, scheduling, persistence, events, and protocol
 error mapping. Public serialization excludes PINs; explicit PIN access is reserved
-for the application's private checkpoint writer. See
-[the extraction plan](../../docs/plans/domain-workspace.md) for remaining boundaries.
+for the application's private checkpoint writer.

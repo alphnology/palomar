@@ -9,4 +9,10 @@
 /ui/test-results/
 /ui/playwright-report/
 
-CLAUDE.md
+# Local agent configuration and private notes
+/CLAUDE.md
+/CLAUDE.local.md
+/.agents/
+/.claude/
+/.codex/
+/.impeccable/

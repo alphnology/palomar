@@ -2,7 +2,7 @@
 
 ## Project Structure & Module Organization
 
-Palomar is a local WhatsApp Cloud API emulator with a Rust server and embedded React UI shells. [README.md](README.md) tracks implemented behavior and milestones; [DESIGN.md](DESIGN.md) defines the target API. [CONTRIBUTING.md](CONTRIBUTING.md) defines engineering standards adapted from Paloma.
+Palomar is a local WhatsApp Cloud API emulator with a Rust server and embedded React UI shells. [README.md](README.md) tracks implemented behavior. [CONTRIBUTING.md](CONTRIBUTING.md) defines engineering standards adapted from Paloma.
 
 Use the layout: `src/` for server/domain modules, `src/graph/` for resource handlers, `ui/` for portal/simulator, `assets/` for samples, and `tests/` for integration contracts. Keep `main.rs` thin; expose testable application assembly through `lib.rs`. Extract crates when dependency boundaries justify them.
 

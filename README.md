@@ -9,7 +9,6 @@ binary with a developer portal and multi-user simulator. The API is at an early
 stage: **text/media/location/contact messaging, reply buttons/lists, positional text
 templates, verified webhooks, multi-WABA accounts, multi-number controls, runtime settings, and opt-in
 checkpoints are implemented**.
-See the implementation plan below for remaining compatibility and UI work.
 
 ## Run locally
 
@@ -111,8 +110,7 @@ reused within a process, including across resets.
 
 ## Implemented API
 
-Local administration and SSE use `/_palomar/*`. Scripts written for the former
-`/_emulator/*` paths need the [migration guide](docs/api-path-migration.md).
+Local administration and SSE use `/_palomar/*`.
 
 - `GET /health` and `GET /_palomar/health`: service health/version.
 - `GET /`: redirects to the developer portal (`/portal`).
@@ -647,7 +645,7 @@ The renderer still supports the documented component subset and exact references
 Conditional visibility, component-level on-select exchange, arbitrary expressions,
 additional data API versions and full JSON Schema validation remain pending. Local
 preview uses example data; encrypted endpoint steps run from saved simulator
-invitations. See the [Flows plan](docs/plans/flows.md) for details.
+invitations.
 
 ## Template management
 
@@ -1569,48 +1567,9 @@ Container CI builds and verifies health, embedded assets, and authenticated Grap
 The manual **Distribution artifacts** workflow builds validated embedded binaries for
 Linux, macOS, and Windows and uploads workflow artifacts; it does not publish releases.
 
-## Implementation plan
-
-The [design](DESIGN.md) describes the target API, not current implementation coverage.
-The [multi-WABA and UI restructuring plan](docs/plans/multi-waba-ui.md) records the
-ownership model, implemented phases, and remaining validation limits.
-Build features in independently verifiable increments:
-
-| Increment | Scope and acceptance | Status |
-|---|---|---|
-| M1a: foundation | Pinned Rust, preflight/CI configuration, config, deterministic state, auth, bounded params/logs, Graph dispatch/errors, seed reads, health/reset; HTTP contract tests | Implemented locally |
-| M1b: live shell | Bounded event bus, reconnect/lag recovery, embedded portal/simulator shell, UI dev/build workflow | Implemented with SSE; WebSocket pending |
-| M2a: text round trip | Text send/reply/read, monotonic delivery states, offline queue, optional service window, signed local webhook capture | Implemented locally |
-| M2b: webhook reliability | Subscription verification, callback precedence, bounded HTTP retries/timeouts, redelivery, fault injection | Implemented locally |
-| M3a: media | Upload/download/delete round trips with size and MIME checks; portal library | Implemented locally; codec/dimension checks pending |
-| M3b: phone/WABA | Registration, verification/PIN, profiles, blocking, QR management | Implemented locally; QR images pending |
-| M3c: media messages | Uploaded-ID image/document/audio/video/sticker sends, portal controls, authenticated on-demand simulator previews | Implemented locally in both directions, including sends by link |
-| M4a: template management | Text-template CRUD, filters/paging, review simulation, signed status webhooks, portal editor | Implemented locally |
-| M4b: template messages | Send approved text templates, validate parameters, render into conversations | Positional and named templates with text, media, or location headers, buttons, and currency/date-time parameters implemented locally ([plan](docs/plans/template-components.md)) |
-| M2c: structured messages | Typed location/contact messages in both directions, signed inbound payloads, portal/simulator forms | Implemented locally |
-| M2d: interactive messages | Reply-button/list sends, choice validation, signed replies, simulator controls | Implemented locally |
-| M5a: simulator management | Bounded user create/rename/delete, multi-number conversations, inbound attachments | Implemented locally |
-| M6d: scoped credentials | Ephemeral issue/revoke, WABA read/write permissions, media authorization, settings UI | Implemented locally; browser execution restricted |
-| M6c: business owners | Bounded business CRUD, explicit WABA owners, live UI, restart/isolation contracts | Implemented locally; browser execution restricted |
-| M6b: account workspace | Multi-WABA ownership, scoped subscriptions/resources, v1 migration, routed feature UI | Implemented locally; browser execution restricted |
-| M6a: portal controls | Add business numbers, runtime settings, fault-rule management | Implemented locally |
-| M5c: chat activity | Graph typing indicators, simulator typing bubbles, opt-in delayed read receipts | Implemented locally |
-| M5b: conversation actions | Quoted text replies, inbound/outbound reactions, replacement/removal badges | Implemented locally; browser execution restricted |
-| M5–M6: full UIs | CTA URL and location request messages implemented locally; product and call-permission interactive families, dynamic Flow exchange and OpenUI adoption remain | Remaining |
-| M7a: Flow management | Account-owned CRUD/cloning, static JSON assets, lifecycle, checkpoints and SDK contracts | Implemented locally; structural validation subset |
-| M7b: static Flows | Portal editor/preview, Flow sends, simulator forms and nfm_reply | Implemented locally; bounded static subset |
-| M7c: encrypted endpoint foundation | Phone public keys, signed/encrypted endpoint diagnostics, checkpoints and independent crypto fixtures | Implemented locally; API 3.0 subset |
-| M7d: endpoint forms | Frozen endpoint sends, revisioned simulator forms, encrypted INIT/BACK/data_exchange and normal completion webhooks | Implemented locally; common component subset |
-| M7e: richer Flow choices | Descriptions, metadata and disabled selections across shared forms, server validation and SDK fixtures | Implemented locally; text-only rows |
-| M7–M8: advanced API | Broader Flow schema/components, commerce and call signaling | Planned |
-| M9a: persistence | Versioned atomic manifest, media checkpoints, exclusive process lease, conservative restart semantics | Implemented locally |
-| M9b: distribution | Container build/smoke CI and manual cross-platform artifact workflow | Added; container execution requires Docker access |
-| M9c: SDK compatibility | Versioned client integration matrix | Paloma 0.1.0 captured requests and live runner pass; other SDKs pending |
-
 ## Client compatibility
 
-The [client/SDK matrix](docs/plans/sdk-compatibility.md) tracks tested subsets and
-producer versions. Ordinary Rust tests replay nine requests emitted by Paloma 0.1.0;
+Ordinary Rust tests replay nine requests emitted by Paloma 0.1.0;
 no sibling checkout or client install is needed. An opt-in live runner executes the
 actual Paloma HTTP, multipart, response/error, and webhook flows against a fresh
 strict-mode instance. Run it with:
@@ -1627,7 +1586,7 @@ once both projects are on GitHub. A second gate for **Pywa 4.5.0** runs with
 real SDK over loopback HTTP against a fresh Palomar process, and Pywa's own handlers
 verify, check signatures on, and parse the webhooks it receives. The gate passes
 locally and is part of `scripts/verify-release.sh`. Meta's archived Node SDK is not
-claimed as tested. See the matrix for supported subsets and release-gate commands.
+claimed as tested.
 
 ## Release validation
 
@@ -1635,8 +1594,6 @@ Run `sh scripts/verify-release.sh` in a normal developer terminal with Docker an
 `cargo-deny` installed. It runs UI/dependency preflight, browser tests, real HTTP
 transport tests, embedded and container builds, and expanded container smoke checks.
 Review `ui/playwright-report/` and screenshots before creating a signed checkpoint.
-See [the release validation record](docs/validation/release-gate.md) for current
-results, prerequisites, and environment-dependent checks that remain outstanding.
 
 ## Rust workspace
 
@@ -1654,7 +1611,7 @@ application-state, or UI dependency. Phone transitions take explicit time and pr
 private state behind commands. Domain validation maps to the same Graph errors and
 wire contracts as before. Root commands and `embed-ui` remain unchanged. Use
 `cargo test -p palomar-domain` for isolated domain feedback and the existing workspace
-preflight for full integration checks. See [the extraction plan](docs/plans/domain-workspace.md).
+preflight for full integration checks.
 
 ## Development
 
@@ -1702,7 +1659,7 @@ Supply-chain checks run separately in CI; locally, install `cargo-deny` and run
 `PALOMAR_CHECK_DEPS=1 sh scripts/preflight.sh` to include them. Keep `Cargo.lock`
 committed. See [CONTRIBUTING.md](CONTRIBUTING.md) for implementation and review rules.
 
-## Review remediation contracts
+## Upload authentication, sessions and recovery
 
 Media and Flow asset uploads authenticate Bearer/query credentials before reading
 bodies or reserving normal upload slots. Body-only `access_token` must occur in a scalar multipart
