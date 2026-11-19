@@ -4,6 +4,7 @@
 //! Callers supply time explicitly and own locking, atomic commits, persistence, and events.
 
 pub mod accounts;
+pub mod automation;
 pub mod bsuid;
 pub mod error_codes;
 pub mod flows;

@@ -3,6 +3,7 @@
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize, Serializer};
 
+use crate::automation::{AutomationPatch, ConversationalAutomation};
 use crate::validation::ValidationError;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,6 +113,7 @@ pub struct ManagedPhone {
     search_visibility: SearchVisibility,
     name_change: Option<NameChange>,
     pin: Option<SecretString>,
+    conversational_automation: ConversationalAutomation,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -123,6 +125,7 @@ pub struct PhoneView {
     pub profile: BusinessProfile,
     pub search_visibility: SearchVisibility,
     pub name_change: Option<NameChange>,
+    pub conversational_automation: ConversationalAutomation,
 }
 
 // Persisted/public state has one serialization path; secrets cannot leak via Db serialization.
@@ -136,6 +139,7 @@ impl Serialize for ManagedPhone {
             profile: &'a BusinessProfile,
             search_visibility: SearchVisibility,
             name_change: &'a Option<NameChange>,
+            conversational_automation: &'a ConversationalAutomation,
         }
         Public {
             registration: self.registration,
@@ -144,6 +148,7 @@ impl Serialize for ManagedPhone {
             profile: &self.profile,
             search_visibility: self.search_visibility,
             name_change: &self.name_change,
+            conversational_automation: &self.conversational_automation,
         }
         .serialize(serializer)
     }
@@ -161,6 +166,9 @@ impl<'de> Deserialize<'de> for ManagedPhone {
             search_visibility: SearchVisibility,
             #[serde(default)]
             name_change: Option<NameChange>,
+            // Checkpoints written before conversational automation existed omit it.
+            #[serde(default)]
+            conversational_automation: ConversationalAutomation,
         }
         let value = Public::deserialize(deserializer)?;
         Ok(Self {
@@ -170,6 +178,7 @@ impl<'de> Deserialize<'de> for ManagedPhone {
             search_visibility: value.search_visibility,
             name_change: value.name_change,
             pin: None,
+            conversational_automation: value.conversational_automation,
         })
     }
 }
@@ -183,6 +192,7 @@ impl Default for ManagedPhone {
             search_visibility: SearchVisibility::Visible,
             name_change: None,
             pin: None,
+            conversational_automation: ConversationalAutomation::default(),
         }
     }
 }
@@ -212,6 +222,11 @@ impl ManagedPhone {
     #[must_use]
     pub const fn search_visibility(&self) -> SearchVisibility {
         self.search_visibility
+    }
+    /// Read the welcome-message toggle, ice breakers, and commands.
+    #[must_use]
+    pub const fn conversational_automation(&self) -> &ConversationalAutomation {
+        &self.conversational_automation
     }
 
     /// Expose the PIN only for a private checkpoint writer; never include it in diagnostics.
@@ -246,6 +261,7 @@ impl ManagedPhone {
             profile: self.profile.clone(),
             search_visibility: self.search_visibility,
             name_change: self.name_change.clone(),
+            conversational_automation: self.conversational_automation.clone(),
         }
     }
 }
@@ -279,6 +295,7 @@ pub enum Command {
     RequestCode,
     VerifyCode(String),
     UpdateProfile(ProfilePatch),
+    ConfigureAutomation(AutomationPatch),
 }
 
 impl ManagedPhone {
@@ -352,6 +369,7 @@ impl ManagedPhone {
                 self.verification = Verification::Verified;
             }
             Command::UpdateProfile(patch) => patch.apply(&mut self.profile),
+            Command::ConfigureAutomation(patch) => patch.apply(&mut self.conversational_automation),
         }
         Ok(())
     }
@@ -400,6 +418,7 @@ impl std::fmt::Debug for Command {
             Self::RequestCode => "RequestCode",
             Self::VerifyCode(_) => "VerifyCode([redacted])",
             Self::UpdateProfile(_) => "UpdateProfile(..)",
+            Self::ConfigureAutomation(_) => "ConfigureAutomation(..)",
         })
     }
 }

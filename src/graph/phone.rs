@@ -277,6 +277,7 @@ pub(super) fn details(state: &AppState, id: &str) -> Result<Value, EngineError> 
         "webhook_configuration": super::nodes::webhook_configuration(&db, &phone.waba_id, id),
         "throughput": {"level": "STANDARD"},
         "platform_type": "CLOUD_API",
+        "conversational_automation": settings.conversational_automation(),
     });
     if let Some(change) = settings.name_change() {
         details["new_display_name"] = json!(change.display_name);

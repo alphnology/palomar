@@ -51,6 +51,11 @@ export const snapshot: Snapshot = {
         },
         search_visibility: "VISIBLE",
         name_change: null,
+        conversational_automation: {
+          enable_welcome_message: false,
+          prompts: [],
+          commands: [],
+        },
       },
     },
     media: {},

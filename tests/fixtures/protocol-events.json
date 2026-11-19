@@ -35,6 +35,11 @@
           },
           "phone_settings": {
             "1000000000000201": {
+              "conversational_automation": {
+                "commands": [],
+                "enable_welcome_message": false,
+                "prompts": []
+              },
               "name_change": null,
               "profile": {
                 "about": "WhatsApp Cloud API, locally.",
@@ -146,6 +151,11 @@
         },
         "phone_settings": {
           "1000000000000201": {
+            "conversational_automation": {
+              "commands": [],
+              "enable_welcome_message": false,
+              "prompts": []
+            },
             "name_change": null,
             "profile": {
               "about": "WhatsApp Cloud API, locally.",
@@ -337,6 +347,11 @@
   },
   {
     "data": {
+      "conversational_automation": {
+        "commands": [],
+        "enable_welcome_message": false,
+        "prompts": []
+      },
       "name_change": null,
       "phone_number_id": "1000000000000201",
       "profile": {
@@ -378,6 +393,11 @@
         "waba_id": "1000000000000101"
       },
       "settings": {
+        "conversational_automation": {
+          "commands": [],
+          "enable_welcome_message": false,
+          "prompts": []
+        },
         "name_change": null,
         "phone_number_id": "1000000000000201",
         "profile": {

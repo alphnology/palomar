@@ -16,6 +16,7 @@ import {
   indexReactions,
 } from "./ConversationActions";
 import { InteractiveMessage } from "./InteractiveMessage";
+import { CommandMenu, IceBreakers } from "./Automation";
 import { HeaderLink, TemplateButtons } from "./TemplateButtons";
 import { StructuredComposer, StructuredDetails } from "./StructuredMessages";
 import { InboundMedia } from "../simulator/InboundMedia";
@@ -113,10 +114,14 @@ export function ChatPhone({
         message.status === "delivered" ||
         message.status === "read",
     );
+  // A wa.me/QR link with pre-filled text opened this chat; WhatsApp then
+  // dismisses the ice breakers.
+  const prefilled =
+    !!prefill && (!initialPhoneId || phone?.id === initialPhoneId);
   const [draft, updateDraft, clearSubmittedDraft] = useConversationDraft(
     phone?.id ?? "",
     session.wa_id,
-    prefill && (!initialPhoneId || phone?.id === initialPhoneId) ? prefill : "",
+    prefilled ? prefill : "",
   );
   const { body, reply: replySelection } = draft;
   const setBody = (body: string) => updateDraft({ body });
@@ -135,6 +140,9 @@ export function ChatPhone({
     messages.map((message) => [message.id, message]),
   );
   const reactions = indexReactions(messages, phone?.id ?? "", session.wa_id);
+  const automation = phone
+    ? state.data.phone_settings[phone.id]?.conversational_automation
+    : undefined;
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const scroll = useRef<HTMLDivElement>(null);
@@ -381,6 +389,21 @@ export function ChatPhone({
             <h3>Your conversation starts here</h3>
             <p>Say hello below, or send a message from the developer portal.</p>
             <span className="business-chip">{phone?.display_phone_number}</span>
+            <IceBreakers
+              prompts={prefilled ? [] : (automation?.prompts ?? [])}
+              disabled={!enabled || !session.online}
+              send={(text) =>
+                void action(
+                  `/_palomar/sessions/${session.wa_id}/messages`,
+                  "POST",
+                  {
+                    phone_number_id: phone?.id,
+                    type: "text",
+                    text: { body: text },
+                  },
+                )
+              }
+            />
           </div>
         )}
         {visible.map((message, index) => (
@@ -549,6 +572,16 @@ export function ChatPhone({
           </button>
         </div>
       )}
+      {session.online && (
+        <CommandMenu
+          commands={automation?.commands ?? []}
+          draft={body}
+          choose={(command) => {
+            setBody(`/${command.command_name} `);
+            composer.current?.focus();
+          }}
+        />
+      )}
       <form
         className="composer"
         onSubmit={(event) => void submit(event)}
@@ -559,7 +592,11 @@ export function ChatPhone({
             ref={composer}
             aria-label={`Message from ${session.name}`}
             placeholder={
-              session.online ? "Type a message…" : "Go online to send"
+              !session.online
+                ? "Go online to send"
+                : automation?.commands.length
+                  ? "Type a message, or / for commands"
+                  : "Type a message…"
             }
             value={body}
             onChange={(event) => setBody(event.target.value)}

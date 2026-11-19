@@ -157,6 +157,8 @@ Local administration and SSE use `/_palomar/*`. Scripts written for the former
   simulate registration and verification.
 - `POST /{version}/{phone}` with `pin`: set a six-digit two-step PIN.
 - `GET/POST /{version}/{phone}/whatsapp_business_profile`: read/patch business profiles.
+- `POST /{version}/{phone}/conversational_automation`: set the welcome-message toggle,
+  ice breakers, and commands; read them with `GET /{version}/{phone}?fields=conversational_automation`.
 - `GET/POST/DELETE /{version}/{phone}/block_users`: manage a per-number block list.
 - `GET/POST/DELETE /{version}/{phone}/message_qrdls`: manage local QR preview records.
 - `GET/DELETE /{version}/{phone}/message_qrdls/{code}`: read/delete a specific record.
@@ -932,6 +934,40 @@ Local snapshots expose `phone_settings` without PIN values; `phone_changed` even
 update lifecycle and profile controls. The profile editor saves only edited fields
 and retains unsaved edits when unrelated live updates arrive.
 
+## Conversational automation
+
+`POST /{phone}/conversational_automation` configures a number's
+[conversational components](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/conversational-components):
+`enable_welcome_message` (boolean), `prompts` (ice breakers, a list of strings), and
+`commands` (a list of `{"command_name","command_description"}`). It returns
+`{"success":true}`. Fields may be sent as JSON, form fields, or query parameters
+holding JSON. Each request changes only the fields it names, and an empty list clears
+that list. A request naming none of them is rejected.
+
+```sh
+curl -H 'Authorization: Bearer EMULATOR_TOKEN' -H 'Content-Type: application/json' \
+  http://127.0.0.1:4590/v26.0/1000000000000201/conversational_automation \
+  -d '{"prompts":["Book a flight"],"commands":[{"command_name":"hotel","command_description":"Book hotel"}]}'
+curl -H 'Authorization: Bearer EMULATOR_TOKEN' \
+  'http://127.0.0.1:4590/v26.0/1000000000000201?fields=conversational_automation'
+```
+
+Meta's limits apply: up to 4 ice breakers of at most 80 characters, up to 30 commands
+with names of at most 32 characters and hints of at most 256, unique command names,
+and no emojis. A breach fails with Graph code `100`, and nothing changes. The phone
+node returns `conversational_automation` with all three fields, using `false` and empty
+lists when nothing is set. The setting survives restarts with `--persist`.
+
+In the portal, **Ice breakers and commands** on each business number edits all three.
+In the simulator, a chat with no messages shows the ice breakers as buttons. Tapping
+one sends its text as a normal text message, so the `messages` webhook is a plain
+`text` message, as Meta documents. A chat opened from a QR or `wa.me` link with
+pre-filled text hides the ice breakers, as WhatsApp does. Typing `/` lists the commands, narrowed as you
+type; choosing one fills in `/name ` for you to finish and send.
+
+The welcome-message toggle is saved and read back, but Palomar sends no webhook when a
+user opens a chat: Meta's current docs don't describe that payload.
+
 ## Blocking and QR previews
 
 Block-list POST/DELETE use Paloma's request shape:
@@ -960,7 +996,7 @@ Meta's `https://wa.me/message/CODE` link. To preview a code locally, open
 `/simulator?qr=CODE` (the portal's QR links do this): the saved message loads into
 simulated users' composers, and the user must click send. This is QR metadata management and a local preview flow: **PNG/SVG QR image
 rendering is not implemented**. Image generation/field requests return an explicit
-Graph error. Conversational automation and list pagination remain pending; block-list/QR paging parameters are rejected rather than ignored.
+Graph error. List pagination remains pending; block-list/QR paging parameters are rejected rather than ignored.
 
 ## Media library
 
@@ -1507,7 +1543,7 @@ Build features in independently verifiable increments:
 | M2a: text round trip | Text send/reply/read, monotonic delivery states, offline queue, optional service window, signed local webhook capture | Implemented locally |
 | M2b: webhook reliability | Subscription verification, callback precedence, bounded HTTP retries/timeouts, redelivery, fault injection | Implemented locally |
 | M3a: media | Upload/download/delete round trips with size and MIME checks; portal library | Implemented locally; codec/dimension checks pending |
-| M3b: phone/WABA | Registration, verification/PIN, profiles, blocking, QR management | Implemented locally; QR images and conversational automation pending |
+| M3b: phone/WABA | Registration, verification/PIN, profiles, blocking, QR management | Implemented locally; QR images pending |
 | M3c: media messages | Uploaded-ID image/document/audio/video/sticker sends, portal controls, authenticated on-demand simulator previews | Implemented locally in both directions; external links pending |
 | M4a: template management | Text-template CRUD, filters/paging, review simulation, signed status webhooks, portal editor | Implemented locally |
 | M4b: template messages | Send approved text templates, validate parameters, render into conversations | Positional and named templates with text, media, or location headers, buttons, and currency/date-time parameters implemented locally ([plan](docs/plans/template-components.md)) |

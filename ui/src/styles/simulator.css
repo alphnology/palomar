@@ -215,6 +215,57 @@
   color: var(--wa-text-soft);
   font-size: 11px;
 }
+.simulator-app .ice-breakers {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  margin-top: 16px;
+}
+.simulator-app .ice-breakers button {
+  padding: 8px 12px;
+  border: 1px solid var(--wa-divider);
+  border-radius: 18px;
+  background: var(--wa-in);
+  color: var(--wa-send);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.simulator-app .ice-breakers button:disabled {
+  color: var(--wa-text-muted);
+  cursor: default;
+}
+.simulator-app .command-menu {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  max-height: 180px;
+  overflow-y: auto;
+  background: var(--wa-panel);
+  border-top: 1px solid var(--wa-divider);
+}
+.simulator-app .command-menu button {
+  display: grid;
+  gap: 2px;
+  padding: 8px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--wa-divider);
+  background: transparent;
+  color: var(--wa-text);
+  text-align: left;
+  cursor: pointer;
+}
+.simulator-app .command-menu button:hover {
+  background: var(--wa-panel-muted);
+}
+.simulator-app .command-menu strong {
+  font-size: 13px;
+}
+.simulator-app .command-menu small {
+  color: var(--wa-text-soft);
+  font-size: 12px;
+}
 .simulator-app .message-bubble {
   position: relative;
   flex-shrink: 0;

@@ -172,6 +172,21 @@ function qr(value: unknown): value is QrCode {
     typeof value.deep_link_url === "string"
   );
 }
+function automation(value: unknown): boolean {
+  return (
+    record(value) &&
+    typeof value.enable_welcome_message === "boolean" &&
+    Array.isArray(value.prompts) &&
+    value.prompts.every((prompt) => typeof prompt === "string") &&
+    Array.isArray(value.commands) &&
+    value.commands.every(
+      (command) =>
+        record(command) &&
+        typeof command.command_name === "string" &&
+        typeof command.command_description === "string",
+    )
+  );
+}
 function phoneSettings(value: unknown): value is PhoneSettings {
   if (!record(value) || !record(value.verification) || !record(value.profile))
     return false;
@@ -200,7 +215,8 @@ function phoneSettings(value: unknown): value is PhoneSettings {
       "profile_picture_url",
     ].every((key) => typeof profile[key] === "string") &&
     Array.isArray(profile.websites) &&
-    profile.websites.every((url) => typeof url === "string")
+    profile.websites.every((url) => typeof url === "string") &&
+    automation(value.conversational_automation)
   );
 }
 function media(value: unknown): value is Media {

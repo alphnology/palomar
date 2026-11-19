@@ -1178,3 +1178,37 @@ async fn checkpoints_restore_hundreds_of_accounts_numbers_and_users() {
     assert_eq!(data["phone_numbers"].as_object().unwrap().len(), 201);
     assert_eq!(data["sessions"].as_object().unwrap().len(), 202);
 }
+
+#[tokio::test]
+async fn conversational_automation_survives_restart() {
+    let workspace = Workspace::new();
+    let (app, state) = application(&[]);
+    let automation = json!({
+        "enable_welcome_message": true,
+        "prompts": ["Plan a trip"],
+        "commands": [{"command_name": "hotel", "command_description": "Book hotel"}]
+    });
+    assert_eq!(
+        call(
+            &app,
+            Method::POST,
+            &format!("{PHONE}/conversational_automation"),
+            Some(automation.clone()),
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    state.save_checkpoint(&workspace.file()).unwrap();
+    let (restored_app, restored) = application(&[]);
+    restored.restore_checkpoint(&workspace.file()).unwrap();
+    let read = call(
+        &restored_app,
+        Method::GET,
+        &format!("{PHONE}?fields=conversational_automation"),
+        None,
+    )
+    .await
+    .1;
+    assert_eq!(read["conversational_automation"], automation);
+}

@@ -3646,3 +3646,116 @@ test("simulator phones link to their own window", async ({ page }) => {
     "/simulator/users/15551230001?waba=1000000000000101",
   );
 });
+
+function withAutomation(): Snapshot {
+  const state = structuredClone(snapshot);
+  state.data.phone_settings["1000000000000201"]!.conversational_automation = {
+    enable_welcome_message: false,
+    prompts: ["Plan a trip", "Find a hotel"],
+    commands: [
+      { command_name: "tickets", command_description: "Book flight tickets" },
+      { command_name: "hotel", command_description: "Book hotel" },
+    ],
+  };
+  return state;
+}
+
+test("a new chat offers ice breakers and lists commands after a slash", async ({
+  page,
+}) => {
+  await useSnapshot(page, withAutomation());
+  const sent: unknown[] = [];
+  await page.route(
+    "**/_palomar/sessions/15551230001/messages",
+    async (route) => {
+      sent.push(route.request().postDataJSON());
+      await route.fulfill({ status: 200, json: { data: {} } });
+    },
+  );
+  await page.goto("/simulator");
+  const phone = page.getByRole("article", { name: "Ana's simulated phone" });
+  const breakers = phone.getByRole("group", { name: "Ice breakers" });
+  await breakers.getByRole("button", { name: "Find a hotel" }).click();
+  await expect
+    .poll(() => sent)
+    .toEqual([
+      {
+        phone_number_id: "1000000000000201",
+        type: "text",
+        text: { body: "Find a hotel" },
+      },
+    ]);
+  const composer = phone.getByLabel("Message from Ana");
+  await expect(composer).toHaveAttribute(
+    "placeholder",
+    "Type a message, or / for commands",
+  );
+  await composer.fill("/");
+  const menu = phone.getByRole("group", { name: "Commands" });
+  await expect(menu.getByRole("button")).toHaveCount(2);
+  await composer.fill("/ho");
+  await expect(menu.getByRole("button")).toHaveCount(1);
+  await menu.getByRole("button", { name: /\/hotel/ }).click();
+  await expect(composer).toHaveValue("/hotel ");
+  await expect(composer).toBeFocused();
+  await expect(menu).toHaveCount(0);
+});
+
+test("a link with pre-filled text dismisses the ice breakers", async ({
+  page,
+}) => {
+  const state = withAutomation();
+  const qr = {
+    code: "QRCODE12345678",
+    phone_number_id: "1000000000000201",
+    prefilled_message: "Hello from this QR",
+    deep_link_url: "https://wa.me/message/QRCODE12345678",
+  };
+  state.data.qr_codes[qr.code] = qr;
+  await useSnapshot(page, state);
+  await page.goto(`/simulator/users/15551230001?qr=${qr.code}&view=web`);
+  await expect(
+    page.getByLabel("Message from Ana", { exact: true }),
+  ).toHaveValue(qr.prefilled_message);
+  await expect(page.getByRole("group", { name: "Ice breakers" })).toHaveCount(
+    0,
+  );
+});
+
+test("portal saves a number's ice breakers and commands", async ({ page }) => {
+  await useSnapshot(page, snapshot);
+  let body: unknown = null;
+  await page.route(
+    "**/v26.0/1000000000000201/conversational_automation",
+    async (route) => {
+      expect(route.request().method()).toBe("POST");
+      body = route.request().postDataJSON();
+      await route.fulfill({ status: 200, json: { success: true } });
+    },
+  );
+  await page.goto("/portal/wabas/1000000000000101/phones");
+  await page.getByText("Ice breakers and commands (0 ice breakers").click();
+  await page.getByLabel("Welcome message").check();
+  await page.getByRole("button", { name: "Add ice breaker" }).click();
+  await page.getByLabel("Ice breaker 1", { exact: true }).fill("Plan a trip");
+  await page.getByRole("button", { name: "Add command" }).click();
+  await page.getByLabel("Command 1 name").fill("/hotel");
+  await page.getByLabel("Command 1 hint").fill("Book hotel");
+  await page
+    .getByRole("button", { name: "Save ice breakers and commands" })
+    .click();
+  await expect(
+    page.getByText("Ice breakers and commands saved."),
+  ).toBeVisible();
+  expect(body).toEqual({
+    enable_welcome_message: true,
+    prompts: ["Plan a trip"],
+    commands: [{ command_name: "hotel", command_description: "Book hotel" }],
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+});

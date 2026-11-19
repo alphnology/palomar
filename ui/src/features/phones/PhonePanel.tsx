@@ -6,6 +6,7 @@ import { request as fetch } from "../../lib/api/client";
 import { AddBusinessNumber } from "./AddBusinessNumber";
 import { PhoneContacts } from "./PhoneContacts";
 import { DisplayNameSettings } from "./DisplayName";
+import { AutomationEditor } from "./AutomationEditor";
 import { Fragment, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import type {
@@ -379,6 +380,17 @@ function PhoneCard({
             "whatsapp_business_profile",
             { messaging_product: "whatsapp", ...patch },
             "Business profile saved.",
+          )
+        }
+      />
+      <AutomationEditor
+        automation={settings.conversational_automation}
+        disabled={disabled}
+        save={(body) =>
+          run(
+            "conversational_automation",
+            body,
+            "Ice breakers and commands saved.",
           )
         }
       />

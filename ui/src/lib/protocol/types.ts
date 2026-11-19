@@ -83,6 +83,16 @@ export interface BusinessProfile {
   vertical: string;
   profile_picture_url: string;
 }
+export interface BotCommand {
+  command_name: string;
+  command_description: string;
+}
+/** Welcome-message toggle, ice breakers (`prompts`), and commands of one number. */
+export interface ConversationalAutomation {
+  enable_welcome_message: boolean;
+  prompts: string[];
+  commands: BotCommand[];
+}
 export interface PhoneSettings {
   registration: "registered" | "deregistered";
   verification:
@@ -95,6 +105,7 @@ export interface PhoneSettings {
     display_name: string;
     status: "PENDING_REVIEW" | "APPROVED" | "DECLINED";
   } | null;
+  conversational_automation: ConversationalAutomation;
 }
 export interface PhoneChange extends PhoneSettings {
   phone_number_id: string;

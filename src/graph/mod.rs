@@ -1,5 +1,6 @@
 //! Version validation and node-kind dispatch are shared by every Graph resource.
 
+mod automation;
 mod blocks;
 mod flows;
 mod media;
@@ -185,6 +186,8 @@ fn phone_resource(
 ) -> Option<Result<Json<Value>, GraphError>> {
     let result = if edge == Some("block_users") {
         blocks::dispatch(state, id, method, params)
+    } else if edge == Some("conversational_automation") {
+        automation::dispatch(state, id, method, params)
     } else if edge == Some("message_qrdls") {
         qr::dispatch(state, id, None, method, params)
     } else if phone::handles(edge, method) {
