@@ -89,6 +89,12 @@ export interface PhoneSettings {
     { status: "verified" } | { status: "code_requested"; expires_at: number };
   two_step_enabled: boolean;
   profile: BusinessProfile;
+  search_visibility: "VISIBLE" | "HIDDEN";
+  /** The display name last requested with `new_display_name`, and its review. */
+  name_change: {
+    display_name: string;
+    status: "PENDING_REVIEW" | "APPROVED" | "DECLINED";
+  } | null;
 }
 export interface PhoneChange extends PhoneSettings {
   phone_number_id: string;
@@ -359,6 +365,7 @@ export type LiveEvent =
   | { id: number; type: "settings_changed"; data: Snapshot["settings"] }
   | { id: number; type: "request_recorded"; data: RequestLog }
   | { id: number; type: "phone_changed"; data: PhoneChange }
+  | { id: number; type: "phone_number_changed"; data: PhoneNumber }
   | {
       id: number;
       type: "phone_created";

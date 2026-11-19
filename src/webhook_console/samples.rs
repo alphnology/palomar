@@ -126,6 +126,11 @@ impl TestCommand {
                     "event":self.scenario.to_ascii_uppercase(),
                     "max_daily_conversations_per_business":limit})
             }
+            WebhookField::NameUpdate => {
+                return Err(EngineError::Invalid(
+                    "Name updates come from reviewing a requested display name.",
+                ));
+            }
             WebhookField::TemplateStatus => {
                 let mut value = json!({"event":self.scenario.to_ascii_uppercase(),"message_template_id":900_000_000_000_001_u64,"message_template_name":"palomar_test_template","message_template_language":"en_US","message_template_category":"UTILITY","reason":"NONE"});
                 if self.scenario == "rejected" {

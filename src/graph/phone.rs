@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use crate::{
     engine::EngineError,
     params::Params,
-    phone::{Command, Pin, ProfilePatch, Registration, Verification},
+    phone::{Command, Pin, ProfilePatch, Registration, SearchVisibility, Verification},
     state::AppState,
 };
 
@@ -204,12 +204,39 @@ pub(super) fn dispatch(
             Command::VerifyCode(code.into())
         }
         Some("whatsapp_business_profile") => Command::UpdateProfile(profile_patch(params)?),
-        None => Command::SetPin(Pin::parse(params.required("pin")?)?),
+        None => configure(params)?,
         _ => return Err(EngineError::Invalid("Unsupported phone operation.")),
     };
     state.update_phone(id, command)?;
     Ok(json!({"success":true}))
 }
+
+/// `POST /{phone-id}` takes any of `pin`, `new_display_name` and `search_visibility`,
+/// alone or together.
+fn configure(params: &Params) -> Result<Command, EngineError> {
+    let pin = params.string("pin")?.map(Pin::parse).transpose()?;
+    let display_name = params
+        .string("new_display_name")?
+        .map(palomar_domain::phone::display_name)
+        .transpose()?;
+    let search_visibility = params
+        .string("search_visibility")?
+        .map(SearchVisibility::parse)
+        .transpose()?;
+    if pin.is_none() && display_name.is_none() && search_visibility.is_none() {
+        return Err(EngineError::Missing(
+            "Supply pin, new_display_name, or search_visibility.",
+        ));
+    }
+    Ok(Command::Configure {
+        pin,
+        display_name,
+        search_visibility,
+    })
+}
+
+/// Phone fields Meta returns only once a display name change was requested.
+pub(super) const OPTIONAL_FIELDS: &[&str] = &["new_display_name", "new_name_status"];
 
 fn select(value: &mut Value, fields: &str) -> Result<(), EngineError> {
     let selected: Vec<_> = fields.split(',').map(str::trim).collect();
@@ -235,7 +262,7 @@ pub(super) fn details(state: &AppState, id: &str) -> Result<Value, EngineError> 
         .phone_settings
         .get(id)
         .ok_or(EngineError::Invalid("Unknown business phone number."))?;
-    Ok(json!({
+    let mut details = json!({
         "id": id,
         "display_phone_number": phone.display_number,
         "verified_name": phone.verified_name,
@@ -250,5 +277,10 @@ pub(super) fn details(state: &AppState, id: &str) -> Result<Value, EngineError> 
         "webhook_configuration": super::nodes::webhook_configuration(&db, &phone.waba_id, id),
         "throughput": {"level": "STANDARD"},
         "platform_type": "CLOUD_API",
-    }))
+    });
+    if let Some(change) = settings.name_change() {
+        details["new_display_name"] = json!(change.display_name);
+        details["new_name_status"] = json!(change.status);
+    }
+    Ok(details)
 }

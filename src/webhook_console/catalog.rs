@@ -104,6 +104,12 @@ pub(super) const FIELDS: &[Field] = &[
         &[],
     ),
     field(
+        "phone_number_name_update",
+        "Display name review outcomes; verified app callback required",
+        true,
+        &[],
+    ),
+    field(
         "phone_number_quality_update",
         "Phone onboarding and throughput samples; verified app callback required",
         false,

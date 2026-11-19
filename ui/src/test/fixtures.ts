@@ -49,6 +49,8 @@ export const snapshot: Snapshot = {
           vertical: "OTHER",
           profile_picture_url: "",
         },
+        search_visibility: "VISIBLE",
+        name_change: null,
       },
     },
     media: {},

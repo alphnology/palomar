@@ -336,6 +336,41 @@ pub(crate) async fn review_template(
     Ok(Json(json!({"success":true})))
 }
 
+/// Approve or decline a phone's pending display name (the review Meta runs).
+pub(crate) async fn review_display_name(
+    State(state): State<AppState>,
+    Extension(trace): Extension<RequestId>,
+    path: Result<Path<String>, PathRejection>,
+    request: Request,
+) -> Result<Json<Value>, GraphError> {
+    let Path(id) = path.map_err(|_| GraphError::invalid(&trace, "Invalid route encoding."))?;
+    let params = Params::parse(request, &trace).await?;
+    let decision = match params
+        .required("decision")
+        .map_err(|error| GraphError::engine(&trace, error))?
+    {
+        "APPROVED" => crate::phone::NameDecision::Approved,
+        "REJECTED" => {
+            let reason = params
+                .string("rejection_reason")
+                .map_err(|error| GraphError::engine(&trace, error))?
+                .unwrap_or("UNKNOWN");
+            let reason = crate::phone::REJECTION_REASONS
+                .iter()
+                .find(|known| **known == reason)
+                .ok_or_else(|| {
+                    GraphError::invalid(&trace, "Choose a documented rejection reason.")
+                })?;
+            crate::phone::NameDecision::Rejected(reason)
+        }
+        _ => return Err(GraphError::invalid(&trace, "Choose APPROVED or REJECTED.")),
+    };
+    state
+        .review_display_name(&id, decision)
+        .map_err(|error| GraphError::engine(&trace, error))?;
+    Ok(Json(json!({"success":true})))
+}
+
 pub(crate) async fn create_session(
     State(state): State<AppState>,
     Extension(trace): Extension<RequestId>,

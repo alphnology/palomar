@@ -19,6 +19,64 @@ pub enum Verification {
     CodeRequested { expires_at: u64 },
 }
 
+/// `search_visibility` on `POST /{phone-id}`; Meta documents `VISIBLE` and `HIDDEN`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum SearchVisibility {
+    #[default]
+    Visible,
+    Hidden,
+}
+
+impl SearchVisibility {
+    /// Parse Meta's documented spelling.
+    ///
+    /// # Errors
+    /// Rejects anything other than `VISIBLE` or `HIDDEN`.
+    pub fn parse(value: &str) -> Result<Self, ValidationError> {
+        match value {
+            "VISIBLE" => Ok(Self::Visible),
+            "HIDDEN" => Ok(Self::Hidden),
+            _ => Err(ValidationError(
+                "search_visibility must be VISIBLE or HIDDEN.",
+            )),
+        }
+    }
+}
+
+/// Review state of a requested display name (`new_name_status`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum NameStatus {
+    PendingReview,
+    Approved,
+    Declined,
+}
+
+/// A display name submitted with `new_display_name` and its review.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NameChange {
+    pub display_name: String,
+    pub status: NameStatus,
+}
+
+/// Meta's display names are 2 to 75 characters.
+const DISPLAY_NAME_CHARS: std::ops::RangeInclusive<usize> = 2..=75;
+
+/// Validate a requested display name.
+///
+/// # Errors
+/// Rejects names outside 2 to 75 characters or with control characters.
+pub fn display_name(value: &str) -> Result<String, ValidationError> {
+    let name = value.trim();
+    if !DISPLAY_NAME_CHARS.contains(&name.chars().count()) || name.chars().any(char::is_control) {
+        return Err(ValidationError(
+            "new_display_name must contain 2 to 75 characters.",
+        ));
+    }
+    Ok(name.into())
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct BusinessProfile {
     pub messaging_product: String,
@@ -51,6 +109,8 @@ pub struct ManagedPhone {
     registration: Registration,
     verification: Verification,
     profile: BusinessProfile,
+    search_visibility: SearchVisibility,
+    name_change: Option<NameChange>,
     pin: Option<SecretString>,
 }
 
@@ -61,6 +121,8 @@ pub struct PhoneView {
     pub verification: Verification,
     pub two_step_enabled: bool,
     pub profile: BusinessProfile,
+    pub search_visibility: SearchVisibility,
+    pub name_change: Option<NameChange>,
 }
 
 // Persisted/public state has one serialization path; secrets cannot leak via Db serialization.
@@ -72,12 +134,16 @@ impl Serialize for ManagedPhone {
             verification: Verification,
             two_step_enabled: bool,
             profile: &'a BusinessProfile,
+            search_visibility: SearchVisibility,
+            name_change: &'a Option<NameChange>,
         }
         Public {
             registration: self.registration,
             verification: self.verification,
             two_step_enabled: self.pin.is_some(),
             profile: &self.profile,
+            search_visibility: self.search_visibility,
+            name_change: &self.name_change,
         }
         .serialize(serializer)
     }
@@ -90,12 +156,19 @@ impl<'de> Deserialize<'de> for ManagedPhone {
             registration: Registration,
             verification: Verification,
             profile: BusinessProfile,
+            // Older checkpoints predate these fields.
+            #[serde(default)]
+            search_visibility: SearchVisibility,
+            #[serde(default)]
+            name_change: Option<NameChange>,
         }
         let value = Public::deserialize(deserializer)?;
         Ok(Self {
             registration: value.registration,
             verification: value.verification,
             profile: value.profile,
+            search_visibility: value.search_visibility,
+            name_change: value.name_change,
             pin: None,
         })
     }
@@ -107,6 +180,8 @@ impl Default for ManagedPhone {
             registration: Registration::Registered,
             verification: Verification::Verified,
             profile: BusinessProfile::default(),
+            search_visibility: SearchVisibility::Visible,
+            name_change: None,
             pin: None,
         }
     }
@@ -127,6 +202,16 @@ impl ManagedPhone {
     #[must_use]
     pub const fn profile(&self) -> &BusinessProfile {
         &self.profile
+    }
+    /// The display name last requested with `new_display_name`, if any.
+    #[must_use]
+    pub const fn name_change(&self) -> Option<&NameChange> {
+        self.name_change.as_ref()
+    }
+    /// Whether the number appears in search on the messaging app.
+    #[must_use]
+    pub const fn search_visibility(&self) -> SearchVisibility {
+        self.search_visibility
     }
 
     /// Expose the PIN only for a private checkpoint writer; never include it in diagnostics.
@@ -159,6 +244,8 @@ impl ManagedPhone {
             verification: self.verification,
             two_step_enabled: self.pin.is_some(),
             profile: self.profile.clone(),
+            search_visibility: self.search_visibility,
+            name_change: self.name_change.clone(),
         }
     }
 }
@@ -181,7 +268,14 @@ impl Pin {
 pub enum Command {
     Register(Pin),
     Deregister,
-    SetPin(Pin),
+    /// `POST /{phone-id}`: any of a PIN, a display name to review, and search visibility.
+    Configure {
+        pin: Option<Pin>,
+        display_name: Option<String>,
+        search_visibility: Option<SearchVisibility>,
+    },
+    /// Settle a pending display name review.
+    ReviewName(NameStatus),
     RequestCode,
     VerifyCode(String),
     UpdateProfile(ProfilePatch),
@@ -213,7 +307,35 @@ impl ManagedPhone {
                 self.registration = Registration::Registered;
             }
             Command::Deregister => self.registration = Registration::Deregistered,
-            Command::SetPin(pin) => self.pin = Some(pin.0),
+            Command::Configure {
+                pin,
+                display_name,
+                search_visibility,
+            } => {
+                if let Some(pin) = pin {
+                    self.pin = Some(pin.0);
+                }
+                if let Some(display_name) = display_name {
+                    self.name_change = Some(NameChange {
+                        display_name,
+                        status: NameStatus::PendingReview,
+                    });
+                }
+                if let Some(visibility) = search_visibility {
+                    self.search_visibility = visibility;
+                }
+            }
+            Command::ReviewName(status) => {
+                let change = self
+                    .name_change
+                    .as_mut()
+                    .filter(|change| change.status == NameStatus::PendingReview)
+                    .ok_or(ValidationError("No display name is waiting for review."))?;
+                if status == NameStatus::PendingReview {
+                    return Err(ValidationError("Approve or decline the display name."));
+                }
+                change.status = status;
+            }
             Command::RequestCode => {
                 self.verification = Verification::CodeRequested {
                     expires_at: now.saturating_add(600),
@@ -273,7 +395,8 @@ impl std::fmt::Debug for Command {
         f.write_str(match self {
             Self::Register(_) => "Register([redacted])",
             Self::Deregister => "Deregister",
-            Self::SetPin(_) => "SetPin([redacted])",
+            Self::Configure { .. } => "Configure([redacted])",
+            Self::ReviewName(_) => "ReviewName(..)",
             Self::RequestCode => "RequestCode",
             Self::VerifyCode(_) => "VerifyCode([redacted])",
             Self::UpdateProfile(_) => "UpdateProfile(..)",

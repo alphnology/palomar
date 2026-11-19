@@ -65,6 +65,7 @@ pub(crate) enum WebhookField {
     TemplateStatus,
     AccountUpdate,
     PhoneQuality,
+    NameUpdate,
 }
 impl WebhookField {
     /// Only fields with implemented payload builders are accepted as captures.
@@ -74,6 +75,7 @@ impl WebhookField {
             "message_template_status_update" => Some(Self::TemplateStatus),
             "account_update" => Some(Self::AccountUpdate),
             "phone_number_quality_update" => Some(Self::PhoneQuality),
+            "phone_number_name_update" => Some(Self::NameUpdate),
             _ => None,
         }
     }
@@ -84,14 +86,15 @@ impl WebhookField {
             Self::TemplateStatus => "message_template_status_update",
             Self::AccountUpdate => "account_update",
             Self::PhoneQuality => "phone_number_quality_update",
+            Self::NameUpdate => "phone_number_name_update",
         }
     }
 }
 
 impl Webhook {
     /// Meta applies phone/WABA callback overrides only to override-capable fields
-    /// (of those implemented here, `messages`). Template, account, and phone-quality
-    /// webhooks always use the app callback.
+    /// (of those implemented here, `messages`). Template, account, phone-quality and
+    /// name-update webhooks always use the app callback.
     pub fn endpoint(
         &self,
         subscriptions: &crate::subscriptions::Subscriptions,
@@ -100,7 +103,8 @@ impl Webhook {
             WebhookField::Messages => subscriptions.endpoint(&self.phone, &self.waba_id),
             WebhookField::TemplateStatus
             | WebhookField::AccountUpdate
-            | WebhookField::PhoneQuality => subscriptions.app.clone(),
+            | WebhookField::PhoneQuality
+            | WebhookField::NameUpdate => subscriptions.app.clone(),
         }
     }
 

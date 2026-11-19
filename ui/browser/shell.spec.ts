@@ -3397,6 +3397,71 @@ test("many numbers on one account are filtered and managed one at a time", async
   ).toBe(true);
 });
 
+test("portal requests a display name, reviews it and hides the number from search", async ({
+  page,
+}) => {
+  await useSnapshot(page, snapshot);
+  const graph: unknown[] = [];
+  const reviews: unknown[] = [];
+  await page.route("**/v26.0/1000000000000201", async (route) => {
+    graph.push(route.request().postDataJSON());
+    await route.fulfill({ json: { success: true } });
+  });
+  await page.route(
+    "**/_palomar/phone_numbers/1000000000000201/name_review",
+    async (route) => {
+      reviews.push(route.request().postDataJSON());
+      await route.fulfill({ json: { success: true } });
+    },
+  );
+  await page.goto("/portal/wabas/1000000000000101/phones");
+  await page.getByText("Display name and search").click();
+  const request = page.getByRole("button", { name: "Request name change" });
+  await page.getByLabel("New display name").fill("L");
+  await expect(request).toBeDisabled();
+  await page.getByLabel("New display name").fill("  Lucky Shrub ");
+  await request.click();
+  await expect(page.getByText("Name change requested.")).toBeVisible();
+  // The radio follows live state, so it stays on Visible until the server reports back.
+  await page.getByRole("radio", { name: /Hidden/ }).click();
+  await expect
+    .poll(() => graph)
+    .toEqual([
+      { new_display_name: "Lucky Shrub" },
+      { search_visibility: "HIDDEN" },
+    ]);
+
+  const settings = snapshot.data.phone_settings["1000000000000201"]!;
+  await page.evaluate((settings) => {
+    window.dispatchEvent(
+      new CustomEvent("palomar:fixture-event", {
+        detail: JSON.stringify({
+          id: 2,
+          type: "phone_changed",
+          data: {
+            ...settings,
+            phone_number_id: "1000000000000201",
+            name_change: {
+              display_name: "Lucky Shrub",
+              status: "PENDING_REVIEW",
+            },
+          },
+        }),
+      }),
+    );
+  }, settings);
+  await expect(page.getByText("is waiting for review")).toBeVisible();
+  await page
+    .getByLabel("Reason to decline")
+    .selectOption("NAME_NOT_CONSISTENT");
+  await page.getByRole("button", { name: "Decline name" }).click();
+  await expect
+    .poll(() => reviews)
+    .toEqual([
+      { decision: "REJECTED", rejection_reason: "NAME_NOT_CONSISTENT" },
+    ]);
+});
+
 test("the recovery notice keeps its message and button apart", async ({
   page,
 }) => {

@@ -193,7 +193,7 @@ fn phone_resource(
         return Some(
             phone::details(state, id)
                 .map_err(|error| GraphError::engine(trace, error))
-                .and_then(|value| select_fields(value, params, trace)),
+                .and_then(|value| select_fields(value, params, trace, phone::OPTIONAL_FIELDS)),
         );
     } else {
         return None;
@@ -258,7 +258,7 @@ fn read_node(
             for phone in ids {
                 let value = phone::details(state, &phone)
                     .map_err(|error| GraphError::engine(trace, error))?;
-                data.push(pick(value, fields, trace)?);
+                data.push(pick(value, fields, trace, phone::OPTIONAL_FIELDS)?);
             }
             return Ok(Json(json!({"data": data})));
         }
@@ -272,26 +272,37 @@ fn read_node(
     if edge.is_some() {
         return Ok(Json(value));
     }
-    select_fields(value, params, trace)
+    select_fields(value, params, trace, &[])
 }
 
 fn select_fields(
     mut value: Value,
     params: &Params,
     trace: &RequestId,
+    optional: &[&str],
 ) -> Result<Json<Value>, GraphError> {
     if let Some(fields) = params.fields() {
-        value = pick(value, fields, trace)?;
+        value = pick(value, fields, trace, optional)?;
     }
     Ok(Json(value))
 }
 
-fn pick(mut value: Value, fields: &str, trace: &RequestId) -> Result<Value, GraphError> {
+/// Keep the requested fields. `optional` names fields that exist but are omitted while
+/// they have no value, as Meta does.
+fn pick(
+    mut value: Value,
+    fields: &str,
+    trace: &RequestId,
+    optional: &[&str],
+) -> Result<Value, GraphError> {
     let object = value
         .as_object_mut()
         .ok_or_else(|| GraphError::invalid(trace, "Object fields are unavailable."))?;
     let selected: Vec<_> = fields.split(',').map(str::trim).collect();
-    if selected.iter().any(|key| !object.contains_key(*key)) {
+    if selected
+        .iter()
+        .any(|key| !object.contains_key(*key) && !optional.contains(key))
+    {
         return Err(GraphError::invalid(
             trace,
             "An unknown field was requested.",

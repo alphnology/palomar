@@ -5,6 +5,7 @@ import { useCredential } from "../../state/credentials";
 import { request as fetch } from "../../lib/api/client";
 import { AddBusinessNumber } from "./AddBusinessNumber";
 import { PhoneContacts } from "./PhoneContacts";
+import { DisplayNameSettings } from "./DisplayName";
 import { Fragment, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import type {
@@ -364,6 +365,12 @@ function PhoneCard({
           Verify code
         </Button>
       </details>
+      <DisplayNameSettings
+        phone={phone}
+        settings={settings}
+        disabled={disabled}
+        run={run}
+      />
       <ProfileEditor
         profile={settings.profile}
         disabled={disabled}

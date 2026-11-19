@@ -76,6 +76,8 @@ pub(crate) enum EventKind {
     SessionChanged(Session),
     SessionDeleted(String),
     PhoneChanged(crate::phone::PhoneView),
+    /// A business number's own fields changed, such as an approved display name.
+    PhoneNumberChanged(crate::model::PhoneNumber),
     PhoneCreated {
         phone: crate::model::PhoneNumber,
         settings: crate::phone::PhoneView,

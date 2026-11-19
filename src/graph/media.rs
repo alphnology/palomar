@@ -29,5 +29,5 @@ pub(super) fn node(
         _ => return Err(GraphError::invalid(trace, "Unsupported media operation.")),
     }
     .map_err(|error| GraphError::media(trace, error))?;
-    super::select_fields(value, params, trace)
+    super::select_fields(value, params, trace, &[])
 }

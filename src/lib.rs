@@ -120,6 +120,10 @@ pub fn router(state: AppState) -> Router {
             post(flows::endpoint::exchange),
         )
         .route("/_palomar/phone_numbers", post(control::create_phone))
+        .route(
+            "/_palomar/phone_numbers/{id}/name_review",
+            post(control::review_display_name),
+        )
         .route("/_palomar/templates", get(control::templates))
         .route(
             "/_palomar/templates/{id}/review",

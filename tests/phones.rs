@@ -610,3 +610,123 @@ async fn phone_and_account_nodes_serve_health_limit_and_account_fields() {
     let keys: Vec<_> = plain.as_object().unwrap().keys().collect();
     assert_eq!(keys, ["id", "name"], "default fields are unchanged");
 }
+
+#[tokio::test]
+async fn display_name_requests_are_reviewed_and_search_visibility_is_writable() {
+    let app = router(state());
+    let fields = format!("{PHONE}?fields=verified_name,new_display_name,new_name_status");
+    // Meta returns the name-change fields only once a change was requested.
+    let (status, body) = call(&app, Method::GET, &fields, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body,
+        json!({"id": ID, "verified_name": "Emulator Business"})
+    );
+
+    for invalid in [
+        json!({"new_display_name": "A"}),
+        json!({"new_display_name": "x".repeat(76)}),
+        json!({"search_visibility": "NON_VISIBLE"}),
+        json!({}),
+    ] {
+        let (status, body) = post(&app, "", invalid).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    }
+    assert_eq!(settings(&app).await["name_change"], Value::Null);
+
+    let (status, body) = post(
+        &app,
+        "",
+        json!({"new_display_name": "Lucky Shrub", "search_visibility": "HIDDEN"}),
+    )
+    .await;
+    assert_eq!((status, body), (StatusCode::OK, json!({"success": true})));
+    let (_, body) = call(&app, Method::GET, &fields, None).await;
+    assert_eq!(
+        body,
+        json!({"id": ID, "verified_name": "Emulator Business", "new_display_name": "Lucky Shrub", "new_name_status": "PENDING_REVIEW"})
+    );
+    // search_visibility is documented as writable only, so it is not a readable field.
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        &format!("{PHONE}?fields=search_visibility"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let phone = settings(&app).await;
+    assert_eq!(phone["search_visibility"], "HIDDEN");
+    assert_eq!(phone["name_change"]["status"], "PENDING_REVIEW");
+
+    let review = format!("/_palomar/phone_numbers/{ID}/name_review");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &review,
+        Some(json!({"decision": "REJECTED", "rejection_reason": "MADE_UP"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &review,
+        Some(json!({"decision": "APPROVED"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, body) = call(&app, Method::GET, &fields, None).await;
+    assert_eq!(
+        body,
+        json!({"id": ID, "verified_name": "Lucky Shrub", "new_display_name": "Lucky Shrub", "new_name_status": "APPROVED"})
+    );
+    // Only a pending name can be reviewed.
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &review,
+        Some(json!({"decision": "APPROVED"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    post(&app, "", json!({"new_display_name": "Lucky Shrub Two"})).await;
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &review,
+        Some(json!({"decision": "REJECTED", "rejection_reason": "NAME_NOT_CONSISTENT"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, body) = call(&app, Method::GET, &fields, None).await;
+    assert_eq!(body["verified_name"], "Lucky Shrub");
+    assert_eq!(body["new_name_status"], "DECLINED");
+
+    let values = name_update_webhooks(&app).await;
+    assert_eq!(values.len(), 2);
+    let changes: Vec<_> = values
+        .iter()
+        .map(|body| body["entry"][0]["changes"][0]["value"].clone())
+        .collect();
+    assert!(changes.contains(&json!({"display_phone_number": "15550100001", "decision": "APPROVED", "requested_verified_name": "Lucky Shrub", "rejection_reason": null})));
+    assert!(changes.contains(&json!({"display_phone_number": "15550100001", "decision": "REJECTED", "requested_verified_name": "Lucky Shrub Two", "rejection_reason": "NAME_NOT_CONSISTENT"})));
+    assert!(
+        values.iter().all(|body| body["entry"][0]["time"].is_u64()
+            && body["object"] == "whatsapp_business_account")
+    );
+}
+
+/// Signed envelopes of the `phone_number_name_update` webhooks captured so far.
+async fn name_update_webhooks(app: &Router) -> Vec<Value> {
+    let (_, hooks) = call(app, Method::GET, "/_palomar/webhooks", None).await;
+    let values: Vec<Value> = hooks["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|hook| serde_json::from_str::<Value>(hook["body"].as_str().unwrap()).unwrap())
+        .filter(|body| body["entry"][0]["changes"][0]["field"] == "phone_number_name_update")
+        .collect();
+    values
+}

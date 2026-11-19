@@ -180,6 +180,13 @@ function phoneSettings(value: unknown): value is PhoneSettings {
   return (
     ["registered", "deregistered"].includes(String(value.registration)) &&
     typeof value.two_step_enabled === "boolean" &&
+    ["VISIBLE", "HIDDEN"].includes(String(value.search_visibility)) &&
+    (value.name_change === null ||
+      (record(value.name_change) &&
+        typeof value.name_change.display_name === "string" &&
+        ["PENDING_REVIEW", "APPROVED", "DECLINED"].includes(
+          String(value.name_change.status),
+        ))) &&
     (verification.status === "verified" ||
       (verification.status === "code_requested" &&
         integer(verification.expires_at))) &&
@@ -696,6 +703,8 @@ export function parseEvent(text: string): LiveEvent {
         type: "phone_changed",
         data: { ...value.data, phone_number_id: value.data.phone_number_id },
       };
+    if (value.type === "phone_number_changed" && phoneNumber(value.data))
+      return { id: value.id, type: "phone_number_changed", data: value.data };
     if (value.type === "media_stored" && media(value.data))
       return { id: value.id, type: "media_stored", data: value.data };
     if (value.type === "media_deleted" && typeof value.data === "string")

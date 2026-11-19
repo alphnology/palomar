@@ -118,6 +118,7 @@ fn samples() -> Vec<EventKind> {
         EventKind::SessionChanged(session.clone()),
         EventKind::SessionDeleted(session.wa_id),
         EventKind::PhoneChanged(view.clone()),
+        EventKind::PhoneNumberChanged(phone.clone()),
         EventKind::PhoneCreated {
             phone,
             settings: view,
@@ -176,6 +177,7 @@ fn variant(event: &EventKind) -> &'static str {
         EventKind::SessionChanged(..) => "session_changed",
         EventKind::SessionDeleted(..) => "session_deleted",
         EventKind::PhoneChanged(..) => "phone_changed",
+        EventKind::PhoneNumberChanged(..) => "phone_number_changed",
         EventKind::QrChanged(..) => "qr_changed",
         EventKind::QrDeleted(..) => "qr_deleted",
         EventKind::TemplateChanged(..) => "template_changed",

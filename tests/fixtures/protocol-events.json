@@ -35,6 +35,7 @@
           },
           "phone_settings": {
             "1000000000000201": {
+              "name_change": null,
               "profile": {
                 "about": "WhatsApp Cloud API, locally.",
                 "address": "",
@@ -46,6 +47,7 @@
                 "websites": []
               },
               "registration": "registered",
+              "search_visibility": "VISIBLE",
               "two_step_enabled": false,
               "verification": {
                 "status": "verified"
@@ -144,6 +146,7 @@
         },
         "phone_settings": {
           "1000000000000201": {
+            "name_change": null,
             "profile": {
               "about": "WhatsApp Cloud API, locally.",
               "address": "",
@@ -155,6 +158,7 @@
               "websites": []
             },
             "registration": "registered",
+            "search_visibility": "VISIBLE",
             "two_step_enabled": false,
             "verification": {
               "status": "verified"
@@ -333,6 +337,7 @@
   },
   {
     "data": {
+      "name_change": null,
       "phone_number_id": "1000000000000201",
       "profile": {
         "about": "WhatsApp Cloud API, locally.",
@@ -345,6 +350,7 @@
         "websites": []
       },
       "registration": "registered",
+      "search_visibility": "VISIBLE",
       "two_step_enabled": false,
       "verification": {
         "status": "verified"
@@ -355,6 +361,16 @@
   },
   {
     "data": {
+      "display_phone_number": "+1 555-010-0001",
+      "id": "1000000000000201",
+      "verified_name": "Emulator Business",
+      "waba_id": "1000000000000101"
+    },
+    "id": 15,
+    "type": "phone_number_changed"
+  },
+  {
+    "data": {
       "phone": {
         "display_phone_number": "+1 555-010-0001",
         "id": "1000000000000201",
@@ -362,6 +378,7 @@
         "waba_id": "1000000000000101"
       },
       "settings": {
+        "name_change": null,
         "phone_number_id": "1000000000000201",
         "profile": {
           "about": "WhatsApp Cloud API, locally.",
@@ -374,13 +391,14 @@
           "websites": []
         },
         "registration": "registered",
+        "search_visibility": "VISIBLE",
         "two_step_enabled": false,
         "verification": {
           "status": "verified"
         }
       }
     },
-    "id": 15,
+    "id": 16,
     "type": "phone_created"
   },
   {
@@ -390,7 +408,7 @@
         "15551230001"
       ]
     },
-    "id": 16,
+    "id": 17,
     "type": "blocklist_changed"
   },
   {
@@ -401,12 +419,12 @@
       "prefilled_message": "hello",
       "sequence": 1
     },
-    "id": 17,
+    "id": 18,
     "type": "qr_changed"
   },
   {
     "data": "fixture",
-    "id": 18,
+    "id": 19,
     "type": "qr_deleted"
   },
   {
@@ -426,12 +444,12 @@
       "status": "APPROVED",
       "waba_id": "1000000000000101"
     },
-    "id": 19,
+    "id": 20,
     "type": "template_changed"
   },
   {
     "data": "2000000000000002",
-    "id": 20,
+    "id": 21,
     "type": "template_deleted"
   },
   {
@@ -448,12 +466,12 @@
       "validation_errors": [],
       "waba_id": "1000000000000101"
     },
-    "id": 21,
+    "id": 22,
     "type": "flow_changed"
   },
   {
     "data": "2000000000000010",
-    "id": 22,
+    "id": 23,
     "type": "flow_deleted"
   },
   {
@@ -477,7 +495,7 @@
       "total_attempts": 0,
       "waba_id": "1000000000000101"
     },
-    "id": 23,
+    "id": 24,
     "type": "webhook_recorded"
   },
   {
@@ -501,7 +519,7 @@
       "total_attempts": 0,
       "waba_id": "1000000000000101"
     },
-    "id": 24,
+    "id": 25,
     "type": "webhook_updated"
   },
   {
@@ -513,7 +531,7 @@
       "subscribed": false,
       "waba_callback": null
     },
-    "id": 25,
+    "id": 26,
     "type": "subscriptions_changed"
   },
   {
@@ -528,7 +546,7 @@
         "waba_id": "1000000000000101"
       }
     ],
-    "id": 26,
+    "id": 27,
     "type": "faults_changed"
   },
   {
@@ -537,7 +555,7 @@
       "phone_number_id": "1000000000000201",
       "wa_id": "15551230001"
     },
-    "id": 27,
+    "id": 28,
     "type": "typing_changed"
   }
 ]

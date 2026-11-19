@@ -83,14 +83,12 @@ fn verification_expiry_is_exact_and_failed_commands_leave_state_unchanged() {
 #[test]
 fn phone_serialization_and_debug_hide_pins_while_private_restore_is_explicit() {
     let mut phone = ManagedPhone::default();
-    phone
-        .apply(Command::SetPin(Pin::parse("091827").unwrap()), 0)
-        .unwrap();
+    phone.apply(set_pin("091827"), 0).unwrap();
     let public = serde_json::to_value(&phone).unwrap();
     assert_eq!(public["two_step_enabled"], true);
     assert!(!public.to_string().contains("091827"));
     assert!(!format!("{phone:?}").contains("091827"));
-    let command = Command::SetPin(Pin::parse("091827").unwrap());
+    let command = set_pin("091827");
     assert!(!format!("{command:?}").contains("091827"));
     let mut restored: ManagedPhone = serde_json::from_value(public).unwrap();
     assert!(restored.persisted_pin().is_none());
@@ -296,4 +294,58 @@ fn template_buttons_follow_metas_counts_grouping_and_url_variable_rules() {
     ]))
     .unwrap();
     assert!(validate(positional, &twice).is_err());
+}
+
+fn set_pin(pin: &str) -> Command {
+    Command::Configure {
+        pin: Some(Pin::parse(pin).unwrap()),
+        display_name: None,
+        search_visibility: None,
+    }
+}
+
+#[test]
+fn display_name_requests_wait_for_one_review_and_visibility_persists() {
+    use palomar_domain::phone::{NameStatus, SearchVisibility, display_name};
+    let mut phone = ManagedPhone::default();
+    assert!(phone.name_change().is_none());
+    assert!(
+        phone
+            .apply(Command::ReviewName(NameStatus::Approved), 0)
+            .is_err()
+    );
+    assert!(display_name("A").is_err());
+    assert!(display_name(&"x".repeat(76)).is_err());
+    phone
+        .apply(
+            Command::Configure {
+                pin: None,
+                display_name: Some(display_name("  Lucky Shrub ").unwrap()),
+                search_visibility: Some(SearchVisibility::parse("HIDDEN").unwrap()),
+            },
+            0,
+        )
+        .unwrap();
+    let change = phone.name_change().unwrap();
+    assert_eq!(change.display_name, "Lucky Shrub");
+    assert_eq!(change.status, NameStatus::PendingReview);
+    assert!(SearchVisibility::parse("NON_VISIBLE").is_err());
+    phone
+        .apply(Command::ReviewName(NameStatus::Declined), 0)
+        .unwrap();
+    assert!(
+        phone
+            .apply(Command::ReviewName(NameStatus::Approved), 0)
+            .is_err()
+    );
+    let restored: ManagedPhone =
+        serde_json::from_value(serde_json::to_value(&phone).unwrap()).unwrap();
+    assert_eq!(restored.search_visibility(), SearchVisibility::Hidden);
+    assert_eq!(restored.name_change().unwrap().status, NameStatus::Declined);
+    // Checkpoints written before these fields existed still load.
+    let mut old = serde_json::to_value(ManagedPhone::default()).unwrap();
+    old.as_object_mut().unwrap().remove("search_visibility");
+    old.as_object_mut().unwrap().remove("name_change");
+    let old: ManagedPhone = serde_json::from_value(old).unwrap();
+    assert_eq!(old.search_visibility(), SearchVisibility::Visible);
 }

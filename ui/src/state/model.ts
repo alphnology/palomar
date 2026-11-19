@@ -141,6 +141,21 @@ export function applyEvent(model: LiveModel, event: LiveEvent): LiveModel {
       },
     };
   }
+  if (event.type === "phone_number_changed") {
+    const phone = event.data;
+    if (!data.phone_numbers[phone.id]) return { ...model, lastEvent: event.id };
+    return {
+      ...model,
+      lastEvent: event.id,
+      snapshot: {
+        ...model.snapshot,
+        data: {
+          ...data,
+          phone_numbers: { ...data.phone_numbers, [phone.id]: phone },
+        },
+      },
+    };
+  }
   if (event.type === "phone_changed") {
     const { phone_number_id, ...phone } = event.data;
     return {

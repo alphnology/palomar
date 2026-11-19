@@ -906,6 +906,23 @@ fields work on `GET /{waba}/phone_numbers`, and an unknown field fails either re
 are stateful; quality, approval, limit, health (always `AVAILABLE`, with phone, WABA,
 business, and app entities), and throughput are fixed emulator values.
 
+### Display names and search visibility
+
+`POST /{phone}` takes any of `pin`, `new_display_name` and `search_visibility`, alone
+or together; a request with none of them fails. A new display name (2 to 75 characters)
+waits for review: `new_display_name` and `new_name_status` (`PENDING_REVIEW`) become
+readable phone fields, and Meta omits both until a change is requested. Meta reviews
+names; in Palomar you approve or decline them from **Business numbers → Display name
+and search**, or with `POST /_palomar/phone_numbers/{phone}/name_review` and
+`{"decision":"APPROVED"}` or `{"decision":"REJECTED","rejection_reason":"NAME_NOT_CONSISTENT"}`
+(any of Meta's documented reasons). An approval replaces `verified_name`, and either
+outcome sends a `phone_number_name_update` webhook to the app callback, following
+[Meta's display name guide](https://developers.facebook.com/documentation/business-messaging/whatsapp/display-names)
+and [webhook reference](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/phone_number_name_update).
+`search_visibility` accepts Meta's documented `VISIBLE` and `HIDDEN` and is kept in the
+local snapshot. Meta documents it as writable only, so it is not a readable phone
+field.
+
 WABA reads keep `id` and `name` by default. Explicit `fields` also expose `timezone_id`
 (`"1"`), a stable `message_template_namespace`, `account_review_status` (`APPROVED`),
 `business_verification_status` (`verified`), `whatsapp_business_manager_messaging_limit`,
