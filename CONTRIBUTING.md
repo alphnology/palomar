@@ -66,7 +66,8 @@ with actionable errors.
 
 ## Validation
 
-Run `sh scripts/preflight.sh`, or use the individual commands:
+Run `sh scripts/preflight.sh`, `make check` for the UI-inclusive preflight, or use the
+individual commands (`make` lists shortcuts for them):
 
 ```sh
 cargo check --workspace

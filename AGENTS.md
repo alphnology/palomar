@@ -8,7 +8,7 @@ Use the layout: `src/` for server/domain modules, `src/graph/` for resource hand
 
 ## Build, Test, and Development Commands
 
-Run `sh scripts/preflight.sh` for the same formatting, compile, lint, and test checks configured in CI. Individual commands:
+Run `sh scripts/preflight.sh` (or `make check`, which adds the UI checks) for the same formatting, compile, lint, and test checks configured in CI. `make` lists the other build and test targets. Individual commands:
 
 ```sh
 cargo check --workspace                         # Fast feedback

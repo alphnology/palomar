@@ -1615,6 +1615,21 @@ preflight for full integration checks.
 
 ## Development
 
+The Makefile wraps the common tasks; run `make` to list them.
+
+```sh
+make build         # Debug server with the UI embedded
+make run           # Build and start it on port 4590 (ARGS="--persist state.json")
+make test          # Rust and UI unit tests
+make test-net      # Loopback network tests
+make test-browser  # Playwright browser tests against the built UI
+make lint          # Formatting, strict Clippy and UI types
+make check         # The full CI preflight, including the UI
+make release       # target/release/palomar with the UI embedded
+```
+
+The underlying commands:
+
 ```sh
 sh scripts/preflight.sh
 cargo test --test contracts
