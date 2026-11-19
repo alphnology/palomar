@@ -91,6 +91,8 @@ fn private_file(path: &Path) -> io::Result<File> {
     options.open(path)
 }
 fn directory(path: &Path) -> io::Result<()> {
+    // Only Unix sets a mode on the builder.
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
     {
@@ -108,6 +110,8 @@ fn directory(path: &Path) -> io::Result<()> {
         Err(error) => Err(error),
     }
 }
+// Directories can only be synced on Unix; elsewhere this always succeeds.
+#[cfg_attr(not(unix), allow(clippy::unnecessary_wraps))]
 fn sync_directory(path: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {

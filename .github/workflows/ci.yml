@@ -71,6 +71,7 @@ jobs:
           path: |
             ui/playwright-report/
             ui/test-results/
-            local/*preview.png
-            local/multi-waba-overview.png
+      # The debug build from preflight fills the runner disk before the release build.
+      - name: Free debug build output
+        run: rm -rf target/debug
       - run: cargo build --release --features embed-ui --locked

@@ -5,6 +5,8 @@ COPY ui/package.json ui/package-lock.json ./ui/
 RUN npm ci --prefix ui --no-audit --no-fund
 COPY ui ./ui
 COPY assets ./assets
+# UI type checks include tests that import shared wire fixtures.
+COPY tests/fixtures ./tests/fixtures
 RUN npm run build --prefix ui
 
 FROM rust:1.94-bookworm AS server
