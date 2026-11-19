@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { ReactNode } from "react";
 import { PAGE_SIZE, ShowMore } from "../../components/ui/Primitives";
 import type {
   Message,
@@ -71,6 +72,18 @@ export function MessageMeta({
     </span>
   );
 }
+/** WhatsApp's chat-list time: the clock for today, the date otherwise. */
+export function chatTime(timestamp: string, now = new Date()): string {
+  const value = messageDate(timestamp);
+  if (!value) return "";
+  return dayKey(timestamp) === dayKey(String(Math.floor(now.getTime() / 1000)))
+    ? value.toLocaleTimeString(undefined, {
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      })
+    : value.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}
 /** A search box helps once the chats no longer fit on one phone screen. */
 const CHAT_SEARCH_THRESHOLD = 8;
 export function ConversationList({
@@ -79,16 +92,19 @@ export function ConversationList({
   selected,
   disabled,
   choose,
+  scope,
 }: {
   state: Snapshot;
   session: Session;
   selected: string | undefined;
   disabled: boolean;
   choose: (id: string) => void;
+  /** Business numbers to list; every number on the instance when omitted. */
+  scope?: PhoneNumber[];
 }) {
   const [search, setSearch] = useState("");
   const [limit, setLimit] = useState(PAGE_SIZE);
-  const phones = Object.values(state.data.phone_numbers);
+  const phones = scope ?? Object.values(state.data.phone_numbers);
   // One pass over the history: the last message this user can see from each number,
   // and where it sits, so recent chats come first like WhatsApp's chat list.
   const latest = new Map<string, { message: Message; order: number }>();
@@ -147,7 +163,14 @@ export function ConversationList({
             {phone.verified_name.slice(0, 2).toUpperCase()}
           </span>
           <span>
-            <strong>{phone.verified_name}</strong>
+            <span className="chat-row-title">
+              <strong>{phone.verified_name}</strong>
+              {last && (
+                <time className="chat-row-time">
+                  {chatTime(last.message.timestamp)}
+                </time>
+              )}
+            </span>
             <span className="chat-row-preview">
               {last
                 ? last.message.body || last.message.media?.filename || "Message"
@@ -181,28 +204,34 @@ export function BusinessHeader({
   phone,
   user,
   openChats,
+  children,
 }: {
   phone: PhoneNumber | undefined;
   user: string;
-  openChats: () => void;
+  /** Shows a back arrow to the chat list; the browser view keeps both visible. */
+  openChats?: () => void;
+  /** Actions shown at the end of the header. */
+  children?: ReactNode;
 }) {
   return (
     <div className="chat-header">
-      <button
-        className="chat-back"
-        aria-label={`Open chats for ${user}`}
-        onClick={openChats}
-      >
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          aria-hidden="true"
+      {openChats && (
+        <button
+          className="chat-back"
+          aria-label={`Open chats for ${user}`}
+          onClick={openChats}
         >
-          <path d="m14 6-6 6 6 6 M8 12h13" />
-        </svg>
-      </button>
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            aria-hidden="true"
+          >
+            <path d="m14 6-6 6 6 6 M8 12h13" />
+          </svg>
+        </button>
+      )}
       <span className="avatar">
         {phone?.verified_name.slice(0, 2).toUpperCase() ?? "?"}
       </span>
@@ -210,6 +239,7 @@ export function BusinessHeader({
         <h2>{phone?.verified_name ?? "Choose a business"}</h2>
         <p>{phone?.display_phone_number ?? "No business number available"}</p>
       </div>
+      {children && <div className="chat-header-actions">{children}</div>}
     </div>
   );
 }

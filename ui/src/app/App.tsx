@@ -7,6 +7,7 @@ import { LiveProvider, useLive } from "../state/LiveProvider";
 import { Layout } from "./Layout";
 import { Portal } from "./Portal";
 import { Simulator } from "../features/simulator/SimulatorPage";
+import { UserChat } from "../features/simulator/UserChat";
 import { useRoute, Link } from "./router";
 import { EmptyState } from "../components/ui/Primitives";
 /** Start each newly visited page at the top. Back/forward and in-place URL updates keep the position. */
@@ -21,6 +22,9 @@ function Workspace() {
   useScrollReset();
   const route = useRoute();
   const { model, status } = useLive();
+  // A single-user chat link is its own small app, without the portal or simulator chrome.
+  if (route.surface === "user" && !route.invalid)
+    return <UserChat route={route} model={model} status={status} />;
   return (
     <Layout route={route}>
       {route.invalid ? (

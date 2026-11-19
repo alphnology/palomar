@@ -3390,3 +3390,152 @@ test("the recovery notice keeps its message and button apart", async ({
   await dismiss.click();
   await expect(notice).toHaveCount(0);
 });
+
+test("a single-user link opens WhatsApp in a browser view and a mobile view", async ({
+  page,
+}) => {
+  await useSnapshot(page, snapshot);
+  const sent: unknown[] = [];
+  await page.route(
+    "**/_palomar/sessions/15551230001/messages",
+    async (route) => {
+      sent.push(route.request().postDataJSON());
+      await route.fulfill({ status: 200, json: { data: {} } });
+    },
+  );
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/simulator/users/15551230001");
+  const app = page.getByRole("article", { name: "Ana's WhatsApp" });
+  // Browser view: the chat list sits beside an empty conversation pane.
+  await expect(page.getByRole("button", { name: "Browser" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(app.getByText("Choose a chat to start")).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Developer portal" }),
+  ).toHaveCount(0);
+  await app.locator(".whatsapp-chat-row").first().click();
+  await expect(page).toHaveURL(/phone=1000000000000201/);
+  const composer = app.getByLabel("Message from Ana", { exact: true });
+  const list = await app.locator(".web-sidebar").boundingBox();
+  const chat = await composer.boundingBox();
+  expect(chat!.x).toBeGreaterThan(list!.x + list!.width - 1);
+  await composer.fill("Hello from the link");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]).toMatchObject({
+    phone_number_id: "1000000000000201",
+    text: { body: "Hello from the link" },
+  });
+
+  // The switch pins the mobile view in the link; the phone opens on its chat list.
+  await page.getByRole("button", { name: "Mobile" }).click();
+  await expect(page).toHaveURL(/view=mobile/);
+  await expect(app.locator(".web-sidebar")).toHaveCount(0);
+  await expect(
+    app.getByLabel("Message from Ana", { exact: true }),
+  ).toBeVisible();
+  await app.getByRole("button", { name: "Open chats for Ana" }).click();
+  await expect(app.locator(".whatsapp-chat-row")).toHaveCount(1);
+
+  // On a phone-sized screen the link follows the screen without a pinned view.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/simulator/users/15551230001");
+  await expect(page.getByRole("button", { name: "Mobile" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await app.locator(".whatsapp-chat-row").first().click();
+  await expect(
+    app.getByLabel("Message from Ana", { exact: true }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+});
+
+test("a single-user link to a missing user says so", async ({ page }) => {
+  await useSnapshot(page, snapshot);
+  await page.goto("/simulator/users/15559990000");
+  await expect(
+    page.getByRole("heading", { name: "This simulated user isn’t available" }),
+  ).toBeVisible();
+  await expect(page.getByRole("link", { name: "simulator" })).toHaveAttribute(
+    "href",
+    "/simulator",
+  );
+});
+
+test("a single-user link to a missing account cannot send to another one", async ({
+  page,
+}) => {
+  await useSnapshot(page, snapshot);
+  await page.goto("/simulator/users/15551230001?waba=999999&view=mobile");
+  await expect(
+    page.getByRole("heading", { name: "This account isn’t available" }),
+  ).toBeVisible();
+  await expect(
+    page.getByLabel("Message from Ana", { exact: true }),
+  ).toHaveCount(0);
+  await expect(page.locator(".whatsapp-chat-row")).toHaveCount(0);
+});
+
+test("standalone QR links choose their owner and retain prefill across views and chats", async ({
+  page,
+}) => {
+  const state = scaledSnapshot(2);
+  const phone = "2000000000002002";
+  const other = "2000000000002001";
+  const waba = state.data.phone_numbers[phone]!.waba_id;
+  state.data.phone_numbers[other]!.waba_id = waba;
+  const qr = {
+    code: "QRCODE12345678",
+    phone_number_id: phone,
+    prefilled_message: "Hello from this QR",
+    deep_link_url: "https://wa.me/message/QRCODE12345678",
+  };
+  state.data.qr_codes[qr.code] = qr;
+  await useSnapshot(page, state);
+  await page.goto(`/simulator/users/15551230001?qr=${qr.code}&view=web`);
+  await expect(
+    page.getByRole("combobox", { name: "Account", exact: true }),
+  ).toHaveValue(waba);
+  const composer = page.getByLabel("Message from Ana", { exact: true });
+  await expect(composer).toHaveValue(qr.prefilled_message);
+
+  await page.getByRole("button", { name: "Mobile", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`qr=${qr.code}`));
+  await expect(composer).toHaveValue(qr.prefilled_message);
+
+  await page.getByRole("button", { name: "Open chats for Ana" }).click();
+  await page
+    .locator(".whatsapp-chat-row")
+    .filter({ hasText: "Seed WABA 001" })
+    .click();
+  await expect(page).toHaveURL(new RegExp(`phone=${other}`));
+  await expect(page).toHaveURL(new RegExp(`qr=${qr.code}`));
+  await expect(composer).toHaveValue("");
+  await page.getByRole("button", { name: "Browser", exact: true }).click();
+  await expect(composer).toHaveValue("");
+  await page
+    .locator(".whatsapp-chat-row")
+    .filter({ has: page.getByText("Seed WABA 002", { exact: true }) })
+    .click();
+  await expect(composer).toHaveValue(qr.prefilled_message);
+  await expect(page).toHaveURL(new RegExp(`phone=${phone}`));
+});
+
+test("simulator phones link to their own window", async ({ page }) => {
+  await useSnapshot(page, snapshot);
+  await page.goto("/simulator");
+  const phone = page.getByRole("article", { name: "Ana's simulated phone" });
+  await expect(
+    phone.getByRole("link", { name: "Open in its own window" }),
+  ).toHaveAttribute(
+    "href",
+    "/simulator/users/15551230001?waba=1000000000000101",
+  );
+});

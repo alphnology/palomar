@@ -20,11 +20,12 @@ import { HeaderLink, TemplateButtons } from "./TemplateButtons";
 import { StructuredComposer, StructuredDetails } from "./StructuredMessages";
 import { InboundMedia } from "../simulator/InboundMedia";
 import { FlowMessage } from "../flows/FlowMessage";
-import { Button } from "../../components/ui/Primitives";
+import { Button, CopyButton } from "../../components/ui/Primitives";
+import { userChatHref } from "../../app/router";
 import { MediaAttachment } from "./MediaAttachment";
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import type { Message, Session, Snapshot } from "../../protocol";
+import type { Message, PhoneNumber, Session, Snapshot } from "../../protocol";
 
 import { sendJson, failure, resultId } from "../../lib/api/messages";
 import { readJson, request } from "../../lib/api/client";
@@ -67,6 +68,9 @@ export function ChatPhone({
   mediaToken = "EMULATOR_TOKEN",
   previewMessage = null,
   onPreview = () => {},
+  variant = "frame",
+  scope,
+  onPhoneChange,
 }: {
   session: Session;
   announce?: boolean;
@@ -78,12 +82,24 @@ export function ChatPhone({
   onPreview?: (id: string | null) => void;
   state: Snapshot;
   connected: boolean;
+  /**
+   * `frame` is the simulator's phone with emulator controls around it; `web` is a
+   * WhatsApp Web style two-pane chat; `mobile` is the bare full-screen phone.
+   */
+  variant?: "frame" | "web" | "mobile";
+  /** Business numbers this user can chat with; every number when omitted. */
+  scope?: PhoneNumber[];
+  onPhoneChange?: (id: string) => void;
 }) {
-  const [showChats, setShowChats] = useState(false);
+  const pool = scope ?? Object.values(state.data.phone_numbers);
+  const [showChats, setShowChats] = useState(
+    variant === "mobile" && !pool.some((phone) => phone.id === initialPhoneId),
+  );
   const [selectedPhone, setSelectedPhone] = useState(initialPhoneId);
-  const phone =
-    state.data.phone_numbers[selectedPhone] ??
-    Object.values(state.data.phone_numbers)[0];
+  const chosen = pool.find((phone) => phone.id === selectedPhone);
+  const phone = chosen ?? pool[0];
+  // The browser view shows the list beside the chat and opens no chat until one is chosen.
+  const conversationOpen = variant === "web" ? !!chosen : !showChats;
   const [attachmentToken] = useCredential(phone?.waba_id, mediaToken);
   const messages = state.data.messages
     .filter(
@@ -141,10 +157,10 @@ export function ChatPhone({
   const announcementParity = useRef(false);
   const previous = useRef<{ key: string; ids: Set<string> } | null>(null);
   useEffect(() => {
-    const key = `${session.wa_id}:${phone?.id}:${historyVersion}:${announce && connected && !showChats}`;
+    const key = `${session.wa_id}:${phone?.id}:${historyVersion}:${announce && connected && conversationOpen}`;
     const ids = new Set(messages.map((message) => message.id));
     const prior = previous.current;
-    if (prior?.key === key && announce && connected && !showChats) {
+    if (prior?.key === key && announce && connected && conversationOpen) {
       const received = messages.filter(
         (message) =>
           !prior.ids.has(message.id) && message.direction === "outbound",
@@ -161,7 +177,7 @@ export function ChatPhone({
     messages,
     announce,
     connected,
-    showChats,
+    conversationOpen,
     historyVersion,
     phone?.id,
     phone?.verified_name,
@@ -170,6 +186,7 @@ export function ChatPhone({
   ]);
   function choosePhone(id: string) {
     setSelectedPhone(id);
+    onPhoneChange?.(id);
     setShowChats(false);
     setError(null);
     onPreview(null);
@@ -202,7 +219,7 @@ export function ChatPhone({
         ? composer.current
         : root.querySelector<HTMLButtonElement>(".chat-back");
     target?.focus();
-  }, [showChats]);
+  }, [showChats, phone?.id]);
   useEffect(() => {
     const input = composer.current;
     if (input) {
@@ -295,6 +312,364 @@ export function ChatPhone({
       composer.current?.focus();
     }
   }
+  const markRead = (
+    <Button
+      disabled={!canRead}
+      aria-label={`Mark messages read as ${session.name}`}
+      onClick={() =>
+        void action(`/_palomar/sessions/${session.wa_id}/read`, "POST", {
+          phone_number_id: phone?.id,
+        }).then((ok) => {
+          // The button disables itself once nothing is left to read.
+          if (ok) composer.current?.focus();
+        })
+      }
+    >
+      Mark read
+    </Button>
+  );
+  const chatList = (
+    <>
+      <div className="chat-header chat-list-header">
+        <h2>Chats</h2>
+        <span className="chat-local-label">Local simulator</span>
+      </div>
+      <ConversationList
+        state={state}
+        session={session}
+        scope={scope}
+        selected={variant === "web" ? chosen?.id : phone?.id}
+        disabled={pending || !connected}
+        choose={(id) => {
+          viewChanged.current = true;
+          choosePhone(id);
+        }}
+      />
+    </>
+  );
+  const conversation = (
+    <>
+      <BusinessHeader
+        phone={phone}
+        user={session.name}
+        openChats={
+          variant === "web"
+            ? undefined
+            : () => {
+                viewChanged.current = true;
+                setShowChats(true);
+                onPreview(null);
+              }
+        }
+      >
+        {variant !== "frame" && markRead}
+      </BusinessHeader>
+      <div
+        className="chat-body"
+        role="log"
+        aria-live="off"
+        ref={scroll}
+        onScroll={(event) => {
+          const body = event.currentTarget;
+          pinned.current =
+            body.scrollHeight - body.scrollTop - body.clientHeight < 48;
+        }}
+        aria-label={`${session.name}'s conversation`}
+      >
+        {messages.length === 0 && (
+          <div className="chat-welcome">
+            <h3>Your conversation starts here</h3>
+            <p>Say hello below, or send a message from the developer portal.</p>
+            <span className="business-chip">{phone?.display_phone_number}</span>
+          </div>
+        )}
+        {visible.map((message, index) => (
+          <Fragment key={message.id}>
+            {(index === 0 ||
+              dayKey(visible[index - 1]!.timestamp) !==
+                dayKey(message.timestamp)) && (
+              <MessageDay timestamp={message.timestamp} />
+            )}
+            <div
+              className={`message-bubble ${message.direction === "inbound" ? "from-user" : "from-business"}`}
+            >
+              <ReplyQuote
+                message={message}
+                parent={quotedMessage(message, messageIndex)}
+              />
+              {message.template && (
+                <>
+                  <small className="template-message-label">
+                    Template · {message.template.name} ·{" "}
+                    {message.template.language}
+                  </small>
+                  {message.template.header !== null && (
+                    <strong className="template-message-header">
+                      {message.template.header}
+                    </strong>
+                  )}
+                  {message.template.header_attachment?.type === "media" && (
+                    <MediaAttachment
+                      media={message.template.header_attachment.media}
+                      token={attachmentToken}
+                      available={
+                        !!state.data.media[
+                          message.template.header_attachment.media.id
+                        ]
+                      }
+                      active={previewMessage === message.id}
+                      disabled={!connected}
+                      activate={() => onPreview(message.id)}
+                    />
+                  )}
+                  <HeaderLink message={message} />
+                </>
+              )}
+              {message.media && (
+                <MediaAttachment
+                  media={message.media}
+                  token={attachmentToken}
+                  available={!!state.data.media[message.media.id]}
+                  active={previewMessage === message.id}
+                  disabled={!connected}
+                  activate={() => onPreview(message.id)}
+                />
+              )}
+              {message.body && message.rich?.type !== "interactive" && (
+                <p>{message.body}</p>
+              )}
+              <StructuredDetails message={message} />
+              <FlowMessage
+                message={message}
+                disabled={!ready || !session.online}
+                // Throw instead of setting the phone error: the Flow
+                // dialog is modal, so it must show the failure itself.
+                reply={async (payload) => {
+                  try {
+                    await sendJson(
+                      `/_palomar/sessions/${session.wa_id}/messages`,
+                      "POST",
+                      { ...payload, phone_number_id: phone?.id },
+                    );
+                    return true;
+                  } catch (error) {
+                    throw new Error(failure(error));
+                  }
+                }}
+              />
+              <InteractiveMessage
+                message={message}
+                disabled={!enabled || !session.online}
+                reply={(payload) =>
+                  action(
+                    `/_palomar/sessions/${session.wa_id}/messages`,
+                    "POST",
+                    { ...payload, phone_number_id: phone?.id },
+                  )
+                }
+              />
+              {message.template?.footer != null && (
+                <small className="template-message-footer">
+                  {message.template.footer}
+                </small>
+              )}
+              <TemplateButtons
+                message={message}
+                disabled={!enabled || !session.online}
+                reply={(payload) =>
+                  action(
+                    `/_palomar/sessions/${session.wa_id}/messages`,
+                    "POST",
+                    { ...payload, phone_number_id: phone?.id },
+                  )
+                }
+              />
+              <MessageMeta message={message} label={statusLabel(message)} />
+              <MessageActions
+                message={message}
+                reactions={reactions.get(message.id) ?? new Map()}
+                disabled={!ready || !session.online}
+                onReply={() => {
+                  if (phone)
+                    setReplySelection({
+                      phone: phone.id,
+                      id: message.id,
+                    });
+                  composer.current?.focus();
+                }}
+                onReaction={(emoji) => {
+                  void action(
+                    `/_palomar/sessions/${session.wa_id}/messages`,
+                    "POST",
+                    {
+                      phone_number_id: phone?.id,
+                      type: "reaction",
+                      reaction: { message_id: message.id, emoji },
+                    },
+                  );
+                }}
+              />
+              {message.error && (
+                <small className="action-error">{message.error.title}</small>
+              )}
+            </div>
+          </Fragment>
+        ))}
+        {/* The live region stays mounted so its text change is announced. */}
+        <p className="sr-only" role="status">
+          {typing ? `${phone?.verified_name ?? "Business"} is typing` : ""}
+        </p>
+        {typing && (
+          <div className="typing-indicator" aria-hidden="true">
+            ● ● ●
+          </div>
+        )}
+      </div>
+      {phone && state.data.blocked_users[phone.id]?.includes(session.wa_id) && (
+        <p className="phone-error" role="status">
+          Blocked by this business number. Your messages are stored locally
+          without webhook delivery.
+        </p>
+      )}
+      {error && (
+        <p className="phone-error" role="alert">
+          {error}
+        </p>
+      )}
+      {replySelection && (
+        <div className="reply-selection" role="status">
+          <small>Replying to</small>
+          <p>
+            {replyTarget
+              ? messagePreview(replyTarget)
+              : "This message is no longer available. Cancel this reply to continue."}
+          </p>
+          <button onClick={() => setReplySelection(null)} disabled={pending}>
+            Cancel reply
+          </button>
+        </div>
+      )}
+      <form
+        className="composer"
+        onSubmit={(event) => void submit(event)}
+        aria-label={`${session.name}'s message composer`}
+      >
+        <div className="composer-input">
+          <textarea
+            ref={composer}
+            aria-label={`Message from ${session.name}`}
+            placeholder={
+              session.online ? "Type a message…" : "Go online to send"
+            }
+            value={body}
+            onChange={(event) => setBody(event.target.value)}
+            onKeyDown={(event) => {
+              if (
+                event.key === "Enter" &&
+                !event.shiftKey &&
+                !event.nativeEvent.isComposing
+              ) {
+                event.preventDefault();
+                if (enabled && session.online && body.trim() && !staleReply)
+                  event.currentTarget.form?.requestSubmit();
+              }
+            }}
+            maxLength={4096}
+            rows={1}
+            aria-busy={pending || undefined}
+            disabled={!ready || !session.online}
+          />
+          <button
+            type="button"
+            className="attach-button"
+            aria-label={`Attach media as ${session.name}`}
+            disabled={!enabled || !session.online || !phone}
+            onClick={() => picker.current?.click()}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              aria-hidden="true"
+            >
+              <path d="m20 11-8 8a5 5 0 0 1-7-7l9-9a3 3 0 0 1 4 4l-9 9a1 1 0 0 1-2-2l8-8" />
+            </svg>
+          </button>
+          <input
+            ref={picker}
+            type="file"
+            hidden
+            tabIndex={-1}
+            aria-label={`File to send as ${session.name}`}
+            accept={MEDIA_ACCEPT}
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              if (file) void attach(file);
+            }}
+          />
+        </div>
+        <button
+          disabled={!ready || !session.online || !body.trim() || staleReply}
+          aria-label={`Send as ${session.name}`}
+        >
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="m3 3 19 9-19 9 4-9-4-9Zm5 8-1-4 10 5-10 5 1-4h5v-2H8Z" />
+          </svg>
+        </button>
+      </form>
+    </>
+  );
+  if (variant === "web")
+    return (
+      <article
+        ref={frame}
+        className="whatsapp-web"
+        aria-label={`${session.name}'s WhatsApp`}
+      >
+        <p
+          className="sr-only"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+        >
+          {announcement}
+        </p>
+        <aside className="web-sidebar">{chatList}</aside>
+        <section className="web-conversation phone">
+          {conversationOpen ? (
+            conversation
+          ) : (
+            <div className="web-placeholder">
+              <h2>Choose a chat to start</h2>
+              <p>
+                Pick a business on the left to read its messages and reply as{" "}
+                {session.name}.
+              </p>
+            </div>
+          )}
+        </section>
+      </article>
+    );
+  if (variant === "mobile")
+    return (
+      <article
+        ref={frame}
+        className="whatsapp-mobile"
+        aria-label={`${session.name}'s WhatsApp`}
+      >
+        <p
+          className="sr-only"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+        >
+          {announcement}
+        </p>
+        <div className="phone">{showChats ? chatList : conversation}</div>
+      </article>
+    );
   return (
     <article
       ref={frame}
@@ -314,6 +689,23 @@ export function ChatPhone({
           <strong>{session.name}</strong>
           <small>+{session.wa_id}</small>
         </div>
+        <span className="simulator-open-link">
+          <a
+            href={userChatHref(session.wa_id, { waba: phone?.waba_id })}
+            target="_blank"
+            rel="noopener"
+          >
+            Open in its own window
+          </a>
+          <CopyButton
+            value={
+              (typeof window === "undefined" ? "" : window.location.origin) +
+              userChatHref(session.wa_id, { waba: phone?.waba_id })
+            }
+            aria-label={`Copy chat link for ${session.name}`}
+            label="Copy link"
+          />
+        </span>
         <span
           className={`simulator-presence ${session.online ? "is-online" : ""}`}
         >
@@ -338,20 +730,7 @@ export function ChatPhone({
         >
           {session.online ? "Go offline" : "Go online"}
         </Button>
-        <Button
-          disabled={!canRead}
-          aria-label={`Mark messages read as ${session.name}`}
-          onClick={() =>
-            void action(`/_palomar/sessions/${session.wa_id}/read`, "POST", {
-              phone_number_id: phone?.id,
-            }).then((ok) => {
-              // The button disables itself once nothing is left to read.
-              if (ok) composer.current?.focus();
-            })
-          }
-        >
-          Mark read
-        </Button>
+        {markRead}
       </div>
       <label className="conversation-choice">
         Business number
@@ -368,317 +747,7 @@ export function ChatPhone({
           }))}
         />
       </label>
-      <div className="phone">
-        {showChats ? (
-          <>
-            <div className="chat-header chat-list-header">
-              <h2>Chats</h2>
-              <span className="chat-local-label">Local simulator</span>
-            </div>
-            <ConversationList
-              state={state}
-              session={session}
-              selected={phone?.id}
-              disabled={pending || !connected}
-              choose={(id) => {
-                viewChanged.current = true;
-                choosePhone(id);
-              }}
-            />
-          </>
-        ) : (
-          <>
-            <BusinessHeader
-              phone={phone}
-              user={session.name}
-              openChats={() => {
-                viewChanged.current = true;
-                setShowChats(true);
-                onPreview(null);
-              }}
-            />
-            <div
-              className="chat-body"
-              role="log"
-              aria-live="off"
-              ref={scroll}
-              onScroll={(event) => {
-                const body = event.currentTarget;
-                pinned.current =
-                  body.scrollHeight - body.scrollTop - body.clientHeight < 48;
-              }}
-              aria-label={`${session.name}'s conversation`}
-            >
-              {messages.length === 0 && (
-                <div className="chat-welcome">
-                  <h3>Your conversation starts here</h3>
-                  <p>
-                    Say hello below, or send a message from the developer
-                    portal.
-                  </p>
-                  <span className="business-chip">
-                    {phone?.display_phone_number}
-                  </span>
-                </div>
-              )}
-              {visible.map((message, index) => (
-                <Fragment key={message.id}>
-                  {(index === 0 ||
-                    dayKey(visible[index - 1]!.timestamp) !==
-                      dayKey(message.timestamp)) && (
-                    <MessageDay timestamp={message.timestamp} />
-                  )}
-                  <div
-                    className={`message-bubble ${message.direction === "inbound" ? "from-user" : "from-business"}`}
-                  >
-                    <ReplyQuote
-                      message={message}
-                      parent={quotedMessage(message, messageIndex)}
-                    />
-                    {message.template && (
-                      <>
-                        <small className="template-message-label">
-                          Template · {message.template.name} ·{" "}
-                          {message.template.language}
-                        </small>
-                        {message.template.header !== null && (
-                          <strong className="template-message-header">
-                            {message.template.header}
-                          </strong>
-                        )}
-                        {message.template.header_attachment?.type ===
-                          "media" && (
-                          <MediaAttachment
-                            media={message.template.header_attachment.media}
-                            token={attachmentToken}
-                            available={
-                              !!state.data.media[
-                                message.template.header_attachment.media.id
-                              ]
-                            }
-                            active={previewMessage === message.id}
-                            disabled={!connected}
-                            activate={() => onPreview(message.id)}
-                          />
-                        )}
-                        <HeaderLink message={message} />
-                      </>
-                    )}
-                    {message.media && (
-                      <MediaAttachment
-                        media={message.media}
-                        token={attachmentToken}
-                        available={!!state.data.media[message.media.id]}
-                        active={previewMessage === message.id}
-                        disabled={!connected}
-                        activate={() => onPreview(message.id)}
-                      />
-                    )}
-                    {message.body && message.rich?.type !== "interactive" && (
-                      <p>{message.body}</p>
-                    )}
-                    <StructuredDetails message={message} />
-                    <FlowMessage
-                      message={message}
-                      disabled={!ready || !session.online}
-                      // Throw instead of setting the phone error: the Flow
-                      // dialog is modal, so it must show the failure itself.
-                      reply={async (payload) => {
-                        try {
-                          await sendJson(
-                            `/_palomar/sessions/${session.wa_id}/messages`,
-                            "POST",
-                            { ...payload, phone_number_id: phone?.id },
-                          );
-                          return true;
-                        } catch (error) {
-                          throw new Error(failure(error));
-                        }
-                      }}
-                    />
-                    <InteractiveMessage
-                      message={message}
-                      disabled={!enabled || !session.online}
-                      reply={(payload) =>
-                        action(
-                          `/_palomar/sessions/${session.wa_id}/messages`,
-                          "POST",
-                          { ...payload, phone_number_id: phone?.id },
-                        )
-                      }
-                    />
-                    {message.template?.footer != null && (
-                      <small className="template-message-footer">
-                        {message.template.footer}
-                      </small>
-                    )}
-                    <TemplateButtons
-                      message={message}
-                      disabled={!enabled || !session.online}
-                      reply={(payload) =>
-                        action(
-                          `/_palomar/sessions/${session.wa_id}/messages`,
-                          "POST",
-                          { ...payload, phone_number_id: phone?.id },
-                        )
-                      }
-                    />
-                    <MessageMeta
-                      message={message}
-                      label={statusLabel(message)}
-                    />
-                    <MessageActions
-                      message={message}
-                      reactions={reactions.get(message.id) ?? new Map()}
-                      disabled={!ready || !session.online}
-                      onReply={() => {
-                        if (phone)
-                          setReplySelection({
-                            phone: phone.id,
-                            id: message.id,
-                          });
-                        composer.current?.focus();
-                      }}
-                      onReaction={(emoji) => {
-                        void action(
-                          `/_palomar/sessions/${session.wa_id}/messages`,
-                          "POST",
-                          {
-                            phone_number_id: phone?.id,
-                            type: "reaction",
-                            reaction: { message_id: message.id, emoji },
-                          },
-                        );
-                      }}
-                    />
-                    {message.error && (
-                      <small className="action-error">
-                        {message.error.title}
-                      </small>
-                    )}
-                  </div>
-                </Fragment>
-              ))}
-              {/* The live region stays mounted so its text change is announced. */}
-              <p className="sr-only" role="status">
-                {typing
-                  ? `${phone?.verified_name ?? "Business"} is typing`
-                  : ""}
-              </p>
-              {typing && (
-                <div className="typing-indicator" aria-hidden="true">
-                  ● ● ●
-                </div>
-              )}
-            </div>
-            {phone &&
-              state.data.blocked_users[phone.id]?.includes(session.wa_id) && (
-                <p className="phone-error" role="status">
-                  Blocked by this business number. Your messages are stored
-                  locally without webhook delivery.
-                </p>
-              )}
-            {error && (
-              <p className="phone-error" role="alert">
-                {error}
-              </p>
-            )}
-            {replySelection && (
-              <div className="reply-selection" role="status">
-                <small>Replying to</small>
-                <p>
-                  {replyTarget
-                    ? messagePreview(replyTarget)
-                    : "This message is no longer available. Cancel this reply to continue."}
-                </p>
-                <button
-                  onClick={() => setReplySelection(null)}
-                  disabled={pending}
-                >
-                  Cancel reply
-                </button>
-              </div>
-            )}
-            <form
-              className="composer"
-              onSubmit={(event) => void submit(event)}
-              aria-label={`${session.name}'s message composer`}
-            >
-              <div className="composer-input">
-                <textarea
-                  ref={composer}
-                  aria-label={`Message from ${session.name}`}
-                  placeholder={
-                    session.online ? "Type a message…" : "Go online to send"
-                  }
-                  value={body}
-                  onChange={(event) => setBody(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (
-                      event.key === "Enter" &&
-                      !event.shiftKey &&
-                      !event.nativeEvent.isComposing
-                    ) {
-                      event.preventDefault();
-                      if (
-                        enabled &&
-                        session.online &&
-                        body.trim() &&
-                        !staleReply
-                      )
-                        event.currentTarget.form?.requestSubmit();
-                    }
-                  }}
-                  maxLength={4096}
-                  rows={1}
-                  aria-busy={pending || undefined}
-                  disabled={!ready || !session.online}
-                />
-                <button
-                  type="button"
-                  className="attach-button"
-                  aria-label={`Attach media as ${session.name}`}
-                  disabled={!enabled || !session.online || !phone}
-                  onClick={() => picker.current?.click()}
-                >
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    aria-hidden="true"
-                  >
-                    <path d="m20 11-8 8a5 5 0 0 1-7-7l9-9a3 3 0 0 1 4 4l-9 9a1 1 0 0 1-2-2l8-8" />
-                  </svg>
-                </button>
-                <input
-                  ref={picker}
-                  type="file"
-                  hidden
-                  tabIndex={-1}
-                  aria-label={`File to send as ${session.name}`}
-                  accept={MEDIA_ACCEPT}
-                  onChange={(event) => {
-                    const file = event.currentTarget.files?.[0];
-                    event.currentTarget.value = "";
-                    if (file) void attach(file);
-                  }}
-                />
-              </div>
-              <button
-                disabled={
-                  !ready || !session.online || !body.trim() || staleReply
-                }
-                aria-label={`Send as ${session.name}`}
-              >
-                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                  <path d="m3 3 19 9-19 9 4-9-4-9Zm5 8-1-4 10 5-10 5 1-4h5v-2H8Z" />
-                </svg>
-              </button>
-            </form>
-          </>
-        )}
-      </div>
+      <div className="phone">{showChats ? chatList : conversation}</div>
       <div className="simulator-message-tools">
         {phone && (
           <StructuredComposer

@@ -1093,7 +1093,32 @@ Heartbeats run every 15 seconds, and browsers retry disconnected streams after
 1.5 seconds. Both UIs show connection loss and retain the previous view while
 reconnecting. Shutdown cancels live streams before draining HTTP connections.
 
-## Simulator identities and multiple business numbers
+## One user's chat
+
+Each simulated user has a link of its own that opens just their WhatsApp, without the
+portal or the simulator's controls:
+
+```text
+/simulator/users/15551230001
+/simulator/users/15551230001?waba=1000000000000101&phone=1000000000000201&view=mobile
+```
+
+- `waba` picks the account whose business numbers appear in the chat list. Without it the
+  chat opens the QR's owning account when `qr` is set, otherwise the account the user
+  talked to last, or the default account. A missing explicit account shows an unavailable
+  state instead of opening another account.
+- `phone` opens that number's chat; choosing a chat updates the link.
+- `view=web` shows a WhatsApp Web style browser view, with the chat list beside the
+  conversation. `view=mobile` shows the full-screen phone. Without it the view follows the
+  window width, and the Browser/Mobile switch changes it.
+- `qr=CODE` works as in the simulator, prefilling the QR link's message only in its
+  owning number's chat. Switching views or chats preserves the QR parameter.
+
+The bar above the chat switches account and view and takes the user online or offline.
+In the simulator, **Open in its own window** and **Copy link** on each phone give the
+link. The page uses the same live connection as the portal, so it shows only this user,
+but it does not hide other users' data.
+
 
 Create a simulated user with `POST /_palomar/sessions` and
 `{"wa_id":"+15551230003","name":"Carla","online":true}`. IDs normalize to digits;

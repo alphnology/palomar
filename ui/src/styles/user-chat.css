@@ -1,0 +1,276 @@
+/* One user's WhatsApp on its own page: a WhatsApp Web style browser view, or a full-screen phone. */
+.user-chat-app {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: hidden;
+  background: #e9e5df;
+}
+.user-chat-app .user-chat-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.user-chat-brand img {
+  display: block;
+  width: 28px;
+  height: 28px;
+}
+.user-chat-identity {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+  min-width: 0;
+}
+.user-chat-identity strong {
+  font-size: var(--text-base);
+}
+.user-chat-identity small {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.user-chat-account {
+  flex: 1 1 220px;
+  max-width: 320px;
+  margin: 0;
+}
+.user-chat-account .long-select input,
+.user-chat-account select {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  padding: 7px 32px 7px 14px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ink);
+}
+.user-chat-views {
+  display: inline-flex;
+  padding: 3px;
+  background: var(--canvas);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+.user-chat-app .user-chat-views button {
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.user-chat-app .user-chat-views button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 1px 3px #0b141a1f;
+}
+.user-chat-app .user-chat-presence {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.user-chat-app .user-chat-presence.is-online {
+  color: #1d6b4f;
+}
+.user-chat-notice {
+  margin: 8px 16px 0;
+  flex-shrink: 0;
+}
+/* Beat the portal's `.workspace-app main` spacing; this page fills the window. */
+.user-chat-app .user-chat-main {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  margin: 0;
+  display: flex;
+  justify-content: center;
+  padding: 16px;
+}
+.user-chat-empty {
+  max-width: 520px;
+  margin: 18vh auto 0;
+  padding: 0 16px;
+  text-align: center;
+  color: var(--muted);
+}
+.user-chat-empty h1 {
+  font-size: var(--text-xl);
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  margin-bottom: 8px;
+}
+
+/* Browser view: chat list beside the conversation, like WhatsApp Web. */
+.user-chat-app .whatsapp-web {
+  flex: 1;
+  min-height: 0;
+  max-width: 1500px;
+  display: grid;
+  grid-template-columns: minmax(280px, 380px) minmax(0, 1fr);
+  background: var(--surface);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 6px 24px #0b141a1a;
+}
+.user-chat-app .web-sidebar {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid #e9edef;
+}
+.user-chat-app .web-sidebar .whatsapp-chat-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.user-chat-app .whatsapp-web .phone,
+.user-chat-app .whatsapp-mobile .phone {
+  width: 100%;
+  max-width: none;
+  height: auto;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.user-chat-app .web-conversation {
+  display: flex;
+  flex-direction: column;
+}
+.web-placeholder {
+  margin: auto;
+  max-width: 360px;
+  padding: 24px;
+  text-align: center;
+  color: #54656f;
+}
+.web-placeholder h2 {
+  color: #111b21;
+  font-size: var(--text-xl);
+  font-weight: 400;
+  margin-bottom: 8px;
+}
+
+/* Mobile view: one full-height phone screen. */
+.user-chat-app .whatsapp-mobile {
+  flex: 1;
+  min-height: 0;
+  max-width: 440px;
+  display: flex;
+}
+.user-chat-app .whatsapp-mobile .phone {
+  flex: 1;
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 6px 24px #0b141a24;
+}
+@media (max-width: 760px) {
+  .user-chat-app .user-chat-main {
+    padding: 0;
+  }
+  /* Keep the bar to two lines: presence shows as a dot, the account gets its own row. */
+  .user-chat-app .user-chat-presence {
+    padding: 8px;
+    margin-left: auto;
+  }
+  .user-chat-presence .presence-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .user-chat-app .whatsapp-mobile {
+    max-width: none;
+  }
+  .user-chat-app .whatsapp-mobile .phone,
+  .user-chat-app .whatsapp-web {
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .user-chat-app .user-chat-bar {
+    padding: 8px 12px;
+  }
+  .user-chat-account {
+    order: 5;
+    flex-basis: 100%;
+    max-width: none;
+  }
+}
+
+/* Chat rows show when the last message arrived; chat headers can hold actions. */
+.chat-row-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.chat-row-title strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-row-time {
+  flex-shrink: 0;
+  color: #667781;
+  font-size: 11px;
+}
+.chat-header-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+}
+.simulator-app .chat-header-actions .ui-button {
+  background: #ffffff1f;
+  border-color: #ffffff3d;
+  color: #fff;
+  padding: 6px 10px;
+  font-size: var(--text-xs);
+}
+.simulator-app .chat-header-actions .ui-button:hover:not(:disabled) {
+  background: #ffffff33;
+}
+.simulator-app .chat-header-actions .ui-button:disabled {
+  opacity: 0.55;
+}
+
+/* Inside the WhatsApp screens, focus follows WhatsApp's green instead of the portal coral. */
+.simulator-app .phone,
+.user-chat-app .web-sidebar {
+  --focus: #0f7a62;
+}
+
+/* Simulator phones link to their own single-user window. */
+.simulator-open-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  margin-right: 12px;
+  font-size: var(--text-xs);
+}
+.simulator-open-link a {
+  color: var(--accent);
+  font-weight: 600;
+}
+.simulator-open-link .ui-button {
+  padding: 4px 8px;
+  font-size: var(--text-xs);
+}
+.simulator-device-label {
+  flex-wrap: wrap;
+}
