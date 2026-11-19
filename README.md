@@ -36,7 +36,7 @@ embed generated files at compile time; the binary does not read `ui/dist` at run
 The default address is `http://127.0.0.1:4590`. Try:
 
 ```sh
-curl http://127.0.0.1:4590/_palomar/health
+curl http://127.0.0.1:4590/health
 curl http://127.0.0.1:4590/_palomar/state
 curl -H 'Authorization: Bearer EMULATOR_TOKEN' \
   http://127.0.0.1:4590/v26.0/1000000000000201
@@ -55,7 +55,7 @@ HTTP port 5173 is also allowed through the development proxy. Null/hostile origi
 and cross-site requests without a trusted Origin are rejected before bodies or SSE.
 Read-only top-level page navigations (GET/HEAD with `Sec-Fetch-Mode: navigate` and
 `Sec-Fetch-Dest: document`) are allowed, so links to `/portal` or a QR preview from other
-sites and local apps open normally; frames and subresources are not. `GET /` and
+sites and local apps open normally; frames and subresources are not. `GET /health` and
 `GET /_palomar/health` skip the authority check so probes can use any host name.
 CLI/SDK calls can omit browser headers. Local controls remain administrative tools;
 this request policy does not turn them into authenticated remote administration.
@@ -106,7 +106,8 @@ reused within a process, including across resets.
 Local administration and SSE use `/_palomar/*`. Scripts written for the former
 `/_emulator/*` paths need the [migration guide](docs/api-path-migration.md).
 
-- `GET /` and `GET /_palomar/health`: service health/version.
+- `GET /health` and `GET /_palomar/health`: service health/version.
+- `GET /`: redirects to the developer portal (`/portal`).
 - `GET /_palomar/state`: seeded resource data and auth mode, without credentials.
 - `POST /_palomar/reset`: restore seeded resources.
 - `GET /_palomar/requests`: latest 256 completed requests (method, route template,
@@ -126,7 +127,7 @@ Local administration and SSE use `/_palomar/*`. Scripts written for the former
   (multipart `file`, optional `type`), owned by that business number; no Graph token.
 - `GET /{version}/{waba}/phone_numbers`: list business numbers.
 - `POST /{version}/{phone}/messages`: send text, media, location, contacts, reply buttons/lists, CTA URL buttons, location requests, reactions, or approved templates; mark inbound messages read.
-- `POST /{version}/{phone}/marketing_messages`: send an approved MARKETING template through the Marketing Messages API. Other types fail with #100 and other template categories with #134100. `product_policy` (`CLOUD_API_FALLBACK` or `STRICT`) and boolean `message_activity_sharing` are validated; every number counts as onboarded, so the policy never reroutes.
+- `POST /{version}/{phone}/marketing_messages`: send an approved MARKETING template through the Marketing Messages API. Other types and requests containing `status` fail with #100; other template categories fail with #134100. Mark messages read through `/messages`. `product_policy` (`CLOUD_API_FALLBACK` or `STRICT`) and boolean `message_activity_sharing` are validated; every number counts as onboarded, so the policy never reroutes.
 - `GET/POST /_palomar/sessions`: list/create simulated users.
 - `PATCH/DELETE /_palomar/sessions/{wa_id}`: rename, change online status, or delete safely.
 - `POST /_palomar/sessions/{wa_id}/messages`: send supported inbound messages/replies.

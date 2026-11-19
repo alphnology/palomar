@@ -234,9 +234,26 @@ async fn logs_are_bounded_isolated_and_do_not_capture_secrets() {
 #[tokio::test]
 async fn health_unknown_routes_and_wrong_methods_have_json_responses() {
     let app = app(&[]);
-    let (status, _, value) = call(&app, Method::GET, "/_palomar/health", None, None).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(value["status"], "ok");
+    for path in ["/health", "/_palomar/health"] {
+        let (status, _, value) = call(&app, Method::GET, path, None, None).await;
+        assert_eq!(status, StatusCode::OK, "{path}");
+        assert_eq!(value["status"], "ok", "{path}");
+        assert_eq!(value["service"], "palomar", "{path}");
+    }
+    // The root is for people: it opens the portal instead of answering as a probe.
+    let root = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .header("host", "localhost:4590")
+                .uri("/")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(root.status(), StatusCode::TEMPORARY_REDIRECT);
+    assert_eq!(root.headers()["location"], "/portal");
     let (status, _, _) = call(&app, Method::GET, "/unknown", None, None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     let (status, _, _) = call(&app, Method::DELETE, "/_palomar/state", None, None).await;

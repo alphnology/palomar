@@ -20,6 +20,11 @@ pub(super) fn marketing(
     if params.required("messaging_product")? != "whatsapp" {
         return Err(EngineError::Invalid("messaging_product must be whatsapp."));
     }
+    if params.contains("status") {
+        return Err(EngineError::Parameter(
+            "Status operations are only supported on the messages endpoint.",
+        ));
+    }
     if params.string("type")? != Some("template") {
         return Err(EngineError::Parameter(
             "Message must be a template message.",

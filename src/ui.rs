@@ -3,7 +3,7 @@
 use axum::{
     Router,
     http::{HeaderValue, StatusCode, Uri, header},
-    response::{Html, IntoResponse, Response},
+    response::{Html, IntoResponse, Redirect, Response},
     routing::get,
 };
 
@@ -14,6 +14,8 @@ include!(concat!(env!("OUT_DIR"), "/ui_assets.rs"));
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
+        // The root is for people; probes use `/health` or `/_palomar/health`.
+        .route("/", get(|| async { Redirect::temporary("/portal") }))
         .route("/portal", get(shell))
         .route("/portal/", get(shell))
         .route("/portal/{*path}", get(shell))

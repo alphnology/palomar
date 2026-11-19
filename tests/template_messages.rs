@@ -956,6 +956,52 @@ async fn unknown_recipients_fail_asynchronously_and_auth_is_required() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn marketing_messages_reject_read_operations_without_mutating_messages_or_typing() {
+    let (app, _) = application(&[]);
+    let (status, inbound) = call(
+        &app,
+        Method::POST,
+        "/_palomar/sessions/15551230001/messages",
+        Some(json!({"phone_number_id":"1000000000000201","type":"text","text":{"body":"Hello"}})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(inbound["data"]["status"], "delivered");
+    let before = messages(&app).await;
+    let payload = json!({
+        "messaging_product":"whatsapp",
+        "type":"template",
+        "status":"read",
+        "message_id":inbound["data"]["id"],
+        "typing_indicator":{"type":"text"}
+    });
+    let (status, refused) = call(
+        &app,
+        Method::POST,
+        "/v26.0/1000000000000201/marketing_messages",
+        Some(payload),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    assert_eq!(refused["error"]["code"], 100);
+    assert_eq!(messages(&app).await, before);
+    let (status, state) = call(&app, Method::GET, "/_palomar/state", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(state["data"].get("typing").is_none());
+
+    // The same message can still be marked read through the Cloud API endpoint.
+    let (status, read) = call(
+        &app,
+        Method::POST,
+        PHONE,
+        Some(json!({"messaging_product":"whatsapp","status":"read","message_id":inbound["data"]["id"]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{read}");
+    assert_eq!(messages(&app).await[0]["status"], "read");
+}
+
+#[tokio::test(start_paused = true)]
 async fn marketing_messages_accept_only_marketing_templates() {
     const MARKETING: &str = "/v26.0/1000000000000201/marketing_messages";
     let (app, _) = application(&[]);

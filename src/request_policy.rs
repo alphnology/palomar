@@ -31,7 +31,7 @@ pub(crate) fn check(
     let reject = || GraphError::browser_request(trace);
     let readonly = matches!(*request.method(), Method::GET | Method::HEAD);
     // Health carries only service/version and must answer orchestrator probes by pod/service name.
-    if readonly && matches!(request.uri().path(), "/" | "/_palomar/health") {
+    if readonly && matches!(request.uri().path(), "/health" | "/_palomar/health") {
         return Ok(());
     }
     let mut hosts = request.headers().get_all(header::HOST).iter();
@@ -257,7 +257,8 @@ mod tests {
         }
         for (method, path, allowed) in [
             ("GET", "/_palomar/health", true),
-            ("GET", "/", true),
+            ("GET", "/health", true),
+            ("GET", "/", false),
             ("HEAD", "/_palomar/health", true),
             ("GET", "/_palomar/state", false),
             ("POST", "/_palomar/reset", false),

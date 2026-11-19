@@ -64,7 +64,7 @@ use crate::{
 pub fn router(state: AppState) -> Router {
     Router::new()
         .merge(ui::routes())
-        .route("/", get(control::health))
+        .route("/health", get(control::health))
         .route("/_palomar/health", get(control::health))
         .route("/_palomar/state", get(control::state))
         .route(
