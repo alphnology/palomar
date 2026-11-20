@@ -1,0 +1,66 @@
+# API coverage
+
+Every route Palomar implements, Graph and control. Each area has its own page with
+the exact behavior: [messaging](messaging.md), [media](media.md),
+[templates](templates.md), [Flows](flows.md), [webhooks](webhooks.md) and
+[accounts](accounts.md).
+
+Local administration and SSE use `/_palomar/*`.
+
+- `GET /health` and `GET /_palomar/health`: service health/version.
+- `GET /`: redirects to the developer portal (`/portal`).
+- `GET /_palomar/state`: seeded resource data and auth mode, without credentials.
+- `POST /_palomar/reset`: restore seeded resources.
+- `GET /_palomar/requests`: latest 256 completed requests (method, route template,
+  status, correlation ID, and server-resolved WABA attribution when applicable). Raw URLs, headers, bodies, and tokens are omitted.
+- `GET /_palomar/events`: live Server-Sent Events (SSE) for both UIs.
+- `GET /portal` and `GET /simulator`: embedded React shells (with `embed-ui`).
+- `GET /{version}/{id}`: business, app, WABA, phone, catalog, or uploaded media metadata.
+- `GET/POST /_palomar/credentials`, `DELETE /_palomar/credentials/{id}`: issue/list/revoke scoped local tokens.
+- `GET/POST /_palomar/businesses`, `PATCH/DELETE /_palomar/businesses/{id}`: local business management.
+- `GET/POST /_palomar/wabas`, `PATCH/DELETE /_palomar/wabas/{id}`: local account management.
+- `GET /{version}/{business}/owned_whatsapp_business_accounts`: owned WABAs.
+- `POST /{version}/{phone}/media`: upload one multipart file.
+- `DELETE /{version}/{media-id}`: delete uploaded media.
+- `GET/HEAD /_media/{id}`: authenticated download using a signed, expiring URL.
+- `GET /_palomar/media`: media metadata, without file bytes.
+- `POST /_palomar/media?phone_number_id=…`: store a file a simulated user will send
+  (multipart `file`, optional `type`), owned by that business number; no Graph token.
+- `GET /{version}/{waba}/phone_numbers`: list business numbers.
+- `POST /{version}/{phone}/messages`: send text, media, location, contacts, reply buttons/lists, CTA URL buttons, location requests, reactions, or approved templates; mark inbound messages read.
+- `POST /{version}/{phone}/marketing_messages`: send an approved MARKETING template through the Marketing Messages API. Other types and requests containing `status` fail with #100; other template categories fail with #134100. Mark messages read through `/messages`. `product_policy` (`CLOUD_API_FALLBACK` or `STRICT`) and boolean `message_activity_sharing` are validated; every number counts as onboarded, so the policy never reroutes.
+- `GET/POST /_palomar/sessions`: list/create simulated users.
+- `PATCH/DELETE /_palomar/sessions/{wa_id}`: rename, change online status, or delete safely.
+- `POST /_palomar/sessions/{wa_id}/messages`: send supported inbound messages/replies.
+- `POST /_palomar/phone_numbers`: provision a local business number.
+- `GET/PUT /_palomar/settings`: inspect/update nonsecret runtime preferences.
+- `POST /_palomar/sessions/{wa_id}/read`: mark delivered business messages read.
+- `GET /_palomar/conversations`: chronological message records (each includes its
+  user, business number, direction, status, and optional failure).
+- `GET /_palomar/webhooks`: signed captures and delivery attempt records.
+- `POST /_palomar/webhooks/{id}/redeliver`: start another delivery run.
+- `GET/PUT /_palomar/webhook`: inspect/configure verified app, WABA, or phone callbacks.
+- `POST /_palomar/webhook/verify`: re-run the verification handshake against a saved
+  callback (`scope`, `verify_token`, and `waba_id` or `phone_number_id`) without changing it.
+- `GET/POST/DELETE /_palomar/faults` and `DELETE /_palomar/faults/{id}`: manage faults.
+- `GET/POST/DELETE /{version}/{app}/subscriptions`: app webhook registration.
+- `GET/POST/DELETE /{version}/{waba}/subscribed_apps`: WABA activation and overrides.
+- `POST /{version}/{phone}` with `webhook_configuration`: verify/set a phone override.
+- `POST /{version}/{phone}/register`, `/deregister`, `/request_code`, `/verify_code`:
+  simulate registration and verification.
+- `POST /{version}/{phone}` with `pin`: set a six-digit two-step PIN.
+- `GET/POST /{version}/{phone}/whatsapp_business_profile`: read/patch business profiles.
+- `POST /{version}/{phone}/conversational_automation`: set the welcome-message toggle,
+  ice breakers, and commands; read them with `GET /{version}/{phone}?fields=conversational_automation`.
+- `GET/POST/DELETE /{version}/{phone}/block_users`: manage a per-number block list.
+- `GET/POST/DELETE /{version}/{phone}/message_qrdls`: manage local QR preview records.
+- `GET/DELETE /{version}/{phone}/message_qrdls/{code}`: read/delete a specific record.
+- `GET/POST/DELETE /{version}/{waba}/message_templates`: list/create/delete templates.
+- `GET/POST /{version}/{template-id}`: read/edit a template.
+- `GET /_palomar/templates`: current template records.
+- `POST /_palomar/templates/{id}/review`: manually simulate a review decision.
+
+Any numeric `vNN.N` version is accepted. Node reads support comma-separated `fields`;
+`id` is always included. Unsupported Graph operations return an explicit error.
+Responses include `x-request-id`; Graph errors use the same value as `fbtrace_id`.
+Set `RUST_LOG=debug` for structured request diagnostics on stderr.

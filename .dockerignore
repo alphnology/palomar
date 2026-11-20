@@ -16,3 +16,4 @@ ui/playwright-report
 **/.env.*
 **/.npmrc
 .npmrc
+assets/screenshots

@@ -1,12 +1,11 @@
 # Contributing to Palomar
 
-## Current status
+## Where things are
 
-Palomar has an initial Rust server and HTTP contract suite. Read [AGENTS.md](AGENTS.md)
-for repository rules and [README.md](README.md) for implemented features. Rust/toolchain configuration, preflight,
-and CI workflows are present. The SSE UIs support text send/reply/read, offline
-delivery, verified webhook callbacks, retries/redelivery, and fault injection.
-WebSocket, OpenUI adoption, Git hooks, and release automation are pending.
+Read [AGENTS.md](AGENTS.md) for repository rules, [docs/](docs/README.md) for the
+behavior Palomar implements, and [docs/architecture.md](docs/architecture.md) for how
+the code is organized. WebSocket transport, Git hooks and release automation are not
+set up yet.
 
 ## Reproducible setup and fast feedback
 
@@ -92,6 +91,76 @@ samples with both producers and validators; normal preflight detects fixture dri
 focused integration coverage for new behavior. Browser checks should exercise both
 the portal and simulator, including their live event connection.
 
+## Development workflow
+
+The Makefile wraps the common tasks; run `make` to list them.
+
+```sh
+make build         # Debug server with the UI embedded
+make run           # Build and start it on port 4590 (ARGS="--persist state.json")
+make test          # Rust and UI unit tests
+make test-net      # Loopback network tests
+make test-browser  # Playwright browser tests against the built UI
+make lint          # Formatting, strict Clippy and UI types
+make check         # The full CI preflight, including the UI
+make release       # target/release/palomar with the UI embedded
+```
+
+The underlying commands:
+
+```sh
+sh scripts/preflight.sh
+cargo test --test contracts
+PALOMAR_CHECK_UI=1 sh scripts/preflight.sh
+sh scripts/build.sh
+```
+
+Preflight checks formatting, compilation, strict Clippy, and tests. The configured
+CI repeats it on Linux, macOS, and Windows using the current MSRV, Rust 1.94.
+`PALOMAR_CHECK_UI=1` also checks frontend formatting, TypeScript, unit tests,
+the production bundle, and Rust with embedded assets; run `npm ci --prefix ui` first.
+`scripts/build.sh` performs a frozen frontend install and builds the distribution
+binary at `target/release/palomar` with its UIs embedded.
+
+For hot reload, run `cargo run --locked` in one terminal and
+`npm run dev --prefix ui` in another. Vite serves `http://127.0.0.1:5173/portal` and
+proxies `/_palomar/*`, `/_media/*`, and versioned Graph routes to the API on port 4590. Branding and bundled fonts are copied from canonical
+`assets/` files before frontend builds and dev startup.
+
+Browser checks exercise the built UI against intercepted local API fixtures, without
+an external service or running Rust server. Install Chromium once, then run:
+
+```sh
+npx --prefix ui playwright install chromium
+npm run build --prefix ui
+npm run test:browser --prefix ui
+```
+
+These cover portal data, simulator filtering, mobile overflow, and the approved-template
+send form, media-ID sending, on-demand attachment previews, session creation, runtime settings/fault forms, inbound locations, interactive selection, quoted replies, and reaction removal. Form tests use
+stable snapshot fixtures; Rust's in-process stream tests
+separately cover the real SSE protocol. Browser checks require an environment that
+permits launching Chromium. Set `PALOMAR_BROWSER_PATH` to an existing compatible
+Chromium executable when the bundled browser is unavailable.
+
+`cargo test --test http_transport -- --ignored` exercises the production HTTP client
+against an ephemeral loopback receiver. It requires local socket permission and runs
+explicitly in CI. The normal suite uses injected HTTP receivers and paused timers
+for deterministic callback, retry, and cancellation tests.
+
+Supply-chain checks run separately in CI; locally, install `cargo-deny` and run
+`PALOMAR_CHECK_DEPS=1 sh scripts/preflight.sh` to include them. Keep `Cargo.lock`
+committed.
+
+Regenerate the README screenshots with `make screenshots` after visible UI changes.
+
+## Release validation
+
+Run `sh scripts/verify-release.sh` in a normal developer terminal with Docker and
+`cargo-deny` installed. It runs UI/dependency preflight, browser tests, real HTTP
+transport tests, embedded and container builds, and expanded container smoke checks.
+Review `ui/playwright-report/` and its screenshots before tagging a release.
+
 ## Review and change management
 
 Use `<type>/<short-kebab>` branches and Conventional Commit subjects of at most
@@ -104,7 +173,8 @@ PRs need a concrete problem, resulting behavior, validation commands/results, an
 screenshots for UI changes. Link issues or design milestones where relevant.
 Document configuration, wire-format, and persistence compatibility changes and any
 migration path. Mark breaking changes with `!` or a `BREAKING CHANGE:` footer.
-Keep docs and behavior in the same change. Establish release automation before
+Keep docs and behavior in the same change: the README for what users see first, and
+the matching page under `docs/` for the details. Establish release automation before
 delegating version and changelog updates to it.
 
 ## Client compatibility

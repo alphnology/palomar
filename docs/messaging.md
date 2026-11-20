@@ -1,0 +1,162 @@
+# Messaging
+
+Message types, interactive messages, replies and reactions, and the user IDs that
+webhooks carry. The basic lifecycle (`sent`, `delivered`, `read`, offline users) is
+in [Getting started](getting-started.md#text-round-trip).
+
+## Structured messages and inbound attachments
+
+Graph sends and `POST /_palomar/sessions/{wa_id}/messages` now accept `location`
+and `contacts` alongside text and uploaded-ID media. Inbound actions use the optional
+`phone_number_id` (seeded phone by default), require an online session and registered
+business number, and support reply context. Business templates and callback data are
+rejected for inbound messages. Unblocked inbound messages open the service window;
+blocked messages remain local without a webhook or window refresh.
+
+Location payloads require finite latitude (−90…90) and longitude (−180…180), as
+numbers or numeric strings; optional name/address labels allow 1–1000 characters.
+Contact messages accept 1–10 cards with a formatted name and a name component,
+optional phone/email/address/URL lists (up to 10 each), organization, and a valid
+`YYYY-MM-DD` birthday. Text fields are bounded; unknown fields are rejected. This
+emulator limits contact URLs to HTTP(S) and renders them as text without fetching.
+These payload shapes follow Meta's archived
+[location](https://whatsapp.github.io/WhatsApp-Nodejs-SDK/api-reference/messages/location/)
+and [contacts](https://whatsapp.github.io/WhatsApp-Nodejs-SDK/api-reference/messages/contacts/)
+SDK references; emulator bounds are intentionally explicit.
+
+```json
+{"messaging_product":"whatsapp","to":"15551230001","type":"location","location":{"latitude":19.4326,"longitude":-99.1332,"name":"Centro"}}
+```
+
+Inbound media uses an uploaded ID owned by the receiving business number. The
+simulator's paperclip stores a local file through `POST /_palomar/media` and sends it;
+the same size and format checks as Graph uploads apply, and the file counts toward the
+media budget. No file is fetched from an external URL.
+Signed webhook attachments contain `id`, `mime_type`, and `sha256`, captions where
+supported, document filenames, and `animated:false` for the supported static sticker
+simulation. Bots retrieve fresh metadata and signed download URLs through Graph.
+Media deletion does not change previously captured webhook bytes or frozen messages.
+The portal and simulator also include location and basic contact-card composers.
+
+## Reply buttons and lists
+
+Send `type:"interactive"` with a button or list `interactive` object. Text body is
+required (1–1024 characters); optional text headers/footers allow 1–60 characters.
+Button messages support 1–3 `type:"reply"` buttons with unique IDs (up to 256
+characters) and titles (up to 20). List messages support at most 10 total rows across
+nonempty sections; multiple sections require titles. Row IDs allow 200 characters,
+titles 24, and optional descriptions 72. List button labels allow 20 characters.
+Unknown or mismatched action fields, duplicate IDs, media headers on buttons/lists, and
+unsupported interactive families are rejected before acceptance. These sends use the normal
+free-form window, faults, offline queue, and monotonic status lifecycle.
+
+The portal builds basic buttons/lists; the simulator renders their header/footer
+and selectable choices. Choosing one sends `button_reply` or `list_reply` through
+the inbound control endpoint with `context.message_id`. The server verifies that
+the parent is a retained, delivered/read outbound message in the same conversation,
+and that the reply type, ID, title, and optional description match a frozen choice.
+The signed webhook contains `type:"interactive"`, the choice payload, and reply
+context. Offline users cannot select choices. Repeated selections create new inbound
+messages; no reply is sent merely by opening a list. The shape follows Meta's
+[interactive message reference](https://whatsapp.github.io/WhatsApp-Nodejs-SDK/api-reference/messages/interactive/).
+
+## CTA URL buttons and location requests
+
+`type:"cta_url"` follows Meta's [CTA URL messages](https://developers.facebook.com/docs/whatsapp/cloud-api/messages/interactive-cta-url-messages):
+a body of 1–1024 characters, an optional footer of 1–60, an optional header, and
+`"action":{"name":"cta_url","parameters":{"display_text":…,"url":…}}` with button text
+of 1–20 characters and an `http` or `https` URL (at most 2,048 characters, an emulator
+bound). The header is text (1–60 characters) or one `image`, `video`, or `document`
+with exactly one of a public `link` (Meta's documented form, downloaded before sending) or an
+uploaded media `id` owned by the sending number, as SDKs such as Pywa send it. The
+simulator opens the URL in a new tab and names a media header without loading it.
+Meta documents no webhook for the tap, so none is sent.
+
+`type:"location_request_message"` follows Meta's [location request messages](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/location-request-messages):
+only a body of 1–1024 characters and `"action":{"name":"send_location"}`; headers and
+footers are rejected. The simulator shows a location form under the request. Sharing
+sends an inbound `location` message whose webhook carries `context` with the business
+number and the request's message ID, as in Meta's example. The control API accepts the
+same answer as `{"type":"location","location":{…},"context":{"message_id":…}}`.
+Both use the normal window, faults (`message_type:"interactive"`), offline queue, and
+status lifecycle.
+
+## Quoted replies and reactions
+
+Open **Message actions → Reply** on a simulator bubble to select a text reply.
+The composer displays the quoted message, preserves its draft/selection on failure,
+and clears selection after success or a business-number switch. **Cancel reply**
+keeps the draft. A selected message that disappears blocks submission until the
+selection is cancelled; no unquoted fallback is sent. Received replies render the
+original author and an escaped preview, with an unavailable marker for missing history.
+Webhook `context.from` identifies the original sender, including replies to the user's
+own messages.
+
+Both Graph sends and inbound simulator controls accept:
+
+```json
+{"messaging_product":"whatsapp","to":"15551230001","type":"reaction","reaction":{"message_id":"wamid.palomar.EXISTING_ID","emoji":"👍🏽"}}
+```
+
+Use `emoji:""` to remove that author's reaction. The portal provides business
+reaction controls; simulator message actions provide user controls. One current
+reaction per author appears on its target bubble. Replacements/removals retain
+immutable history and webhooks; reaction records are hidden as standalone chat bubbles.
+Pending/failed business reactions do not change badges. Live history is indexed once
+per conversation to avoid a history scan for every displayed message.
+
+Payloads require an ID of 1–256 bytes and an empty emoji or one non-ASCII Unicode
+grapheme of at most 128 bytes, without whitespace/control characters. Maintained
+Unicode segmentation handles modifiers, flags, keycaps, and joined emoji. This is
+structural validation; Palomar does not reproduce Meta's complete emoji repertoire.
+Reaction targets must be retained, delivered/read messages in the same user/business
+conversation, no more than 30 days old, and cannot be other reactions. Invalid
+outbound targets are accepted then fail with `131009`; invalid inbound targets fail
+synchronously. Targets are rechecked before delivery, including offline queue flushes. Lifecycle and
+injected failures retain their normal precedence.
+Use `reaction.message_id`, without a separate reply context. The request shape is
+listed in [Meta's reaction example](https://www.postman.com/meta/whatsapp-business-platform/request/st3lkd6/send-reply-with-reaction-message).
+
+Reactions share the normal auth, registration, blocking, capacity, fault, offline,
+service-window, and status rules. As with other unblocked inbound actions, inbound
+reactions refresh the emulator's service window; blocked actions remain local without
+forwarding or refreshing it. Signed inbound payloads contain `type:"reaction"` and
+`reaction:{message_id,emoji}`, with no text or fabricated reply context. Checkpoints
+preserve reaction history and captured bytes without replaying actions on restore.
+
+## Business-scoped user IDs
+
+Palomar follows Meta's [business-scoped user ID](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids/)
+(BSUID) changes for the APIs it implements. Every simulated user has a BSUID such as
+`US.01002758161833993199`: the ISO country of their phone number, a period, and
+20 digits. IDs are scoped to the WABA's business portfolio, so all WABAs of one
+business see the same ID and other businesses see a different one.
+
+- **Sending:** set `recipient` to a BSUID instead of `to`. If both are present, `to`
+  wins, as on Meta. The response echoes the identifier used:
+  `{"input":"US.…","user_id":"US.…"}` for a BSUID, `{"input":…,"wa_id":…}` for a phone number.
+- **Incoming messages:** `contacts[].user_id` and `messages[].from_user_id` carry the BSUID.
+- **Statuses:** `sent`, `delivered`, and `read` webhooks include a `contacts` block
+  (`profile.name`, `wa_id`, `user_id`) and `statuses[].recipient_user_id`. `failed`
+  webhooks omit `contacts`, and include `recipient_user_id` only when the message was
+  sent to the BSUID.
+- **Blocking:** block-list entries accept `user_id` in place of `user`; GET adds `user_id`.
+
+Simulated users have no usernames, so phone numbers are always included (`wa_id`,
+`from`, `recipient_id`). Creating a user, or sending to a new number with
+auto-creation on, fails with `131009` when the number's calling code has no ISO
+country (for example `+800`). Numbers that match no region of their calling code,
+such as the fictional `555` numbers, use that code's main region (`US` for `+1`).
+
+Known limits, since Meta documents the format but not these cases:
+
+- Meta does not publish how BSUIDs are generated, so the 20 digits are Palomar's own
+  stable hash of the portfolio and phone number.
+- A well-formed BSUID that matches no simulated user in the sender's portfolio returns
+  `131009`; Meta only says such sends fail.
+- WABAs whose business is unknown scope IDs to the WABA itself.
+- A checkpoint saved before this change may hold a simulated user whose number has
+  no country. Their webhooks carry no BSUID fields, although Meta includes a BSUID
+  in every messages webhook. Delete such users; they cannot be recreated.
+- Usernames, parent BSUIDs (`US.ENT.…`, rejected with `131009`), the contact book,
+  and the `131062` authentication-template restriction are not emulated.

@@ -25,7 +25,7 @@ Users need a phone number whose calling code maps to a country (`+1`, `+44`, …
 {"type":"text","text":{"body":"Hi"}}
 {"type":"location","location":{"latitude":19.4326,"longitude":-99.1332,"name":"Centro"}}
 {"type":"image","image":{"id":"<media id>","caption":"receipt"}}
-{"type":"interactive","interactive":{"type":"button_reply","button_reply":{"id":"yes"}},"context":{"message_id":"<outbound id>"}}
+{"type":"interactive","interactive":{"type":"button_reply","button_reply":{"id":"yes","title":"Yes"}},"context":{"message_id":"<outbound id>"}}
 {"type":"button","button":{"payload":"STOP","text":"Stop"},"phone_number_id":"1000000000000201","context":{"message_id":"<template message id>"}}
 ```
 
@@ -34,8 +34,8 @@ Users need a phone number whose calling code maps to a country (`+1`, `+44`, …
   sending the returned `id`.
 - **Replies to buttons, lists and template quick replies:** these must refer to a
   delivered business message in the same conversation that offered that choice.
-- **Flows:** a Flow is completed with `type:"flow_completion"`; see the README's Flows
-  section.
+- **Flows:** a Flow is completed with `type:"flow_completion"`; see
+  [Flows](https://github.com/hectorvent/palomar/blob/main/docs/flows.md).
 
 ## Inspecting state
 

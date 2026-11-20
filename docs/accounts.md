@@ -1,0 +1,229 @@
+# Accounts, numbers and profiles
+
+Businesses, WABAs, business phone numbers and their lifecycle, simulated users,
+business profiles, conversational automation, blocking and QR codes.
+
+## Multiple businesses, WABAs, and account navigation
+
+Open `/portal/accounts` to create, rename, or select a WABA. The original WABA
+`1000000000000101`, app, catalog, and phone IDs remain stable. Create business owners
+on the same page and select one when creating a WABA.
+Omitted `business_id` still targets the seed business `1000000000000000`. Up to
+1024 businesses and 1024 WABAs share the existing global phone, media, history, and job
+budgets. Additional apps are not implemented; scoped local credentials are described below. Local controls
+and SSE remain instance-admin tooling;
+account selection does not grant tenant authorization.
+
+```sh
+curl -X POST http://127.0.0.1:4590/_palomar/wabas \
+  -H 'Content-Type: application/json' -d '{"name":"Store North"}'
+```
+
+To create an additional owner, `POST /_palomar/businesses` with `{"name":"North Group"}`,
+then pass its `data.id` as `business_id` in WABA creation. Business names use the same
+1–100-character validation as WABAs. Rename with `PATCH /_palomar/businesses/{id}`
+and `{"name":"New name"}`. Only `name` is accepted for business creation/rename.
+`DELETE /_palomar/businesses/{id}` rejects the original business and any business
+with WABAs or catalogs. Ownership transfers and cascading deletes are not supported.
+Business controls appear as instance-wide requests; SSE publishes business changes.
+Checkpoint version 2 already stores multiple businesses; no new migration is needed.
+
+Pass the WABA creation response’s `data.id` as `waba_id` when creating a phone or configuring a WABA
+callback through `PUT /_palomar/webhook`. Phone overrides derive ownership from
+`phone_number_id`; an explicit mismatching `waba_id` is rejected. Omitted phone
+creation ownership targets the original seed. Each WABA has independent subscription
+activation and overrides; the app callback and subscribed fields remain shared.
+Template names/languages can repeat across WABAs, and sends resolve from the sending
+phone's owner. Media, replies, reactions, and service windows remain phone-specific.
+
+Account fault rules accept `waba_id`; omission creates an instance-wide rule.
+`GET/DELETE /_palomar/faults?waba_id=ID` operates on that account's rules. A specific
+rule deletion can include the same query guard. Settings and reset affect the entire
+instance. Deletion permits only an empty nondefault WABA without resources, retained
+activity, configured callbacks/subscriptions, or scoped faults; it never cascades.
+
+Portal routes use `/portal/wabas/:id/overview` with sibling `phones`, `templates`,
+`media`, `webhooks`, `messages`, `api-log`, and `faults` pages. Settings live at
+`/portal/settings`. Account context survives navigation, refresh, and back/forward;
+unknown accounts display an unavailable state. The portal uses a persistent left
+sidebar, grouped into account tools, diagnostics, and instance controls. At narrow
+widths, a Menu button expands navigation above the content; Escape closes it and
+returns focus, and selecting a page closes it and focuses the content. A skip link
+provides direct keyboard access to the page. Press `/` or `Ctrl+K` (`⌘K` on a Mac)
+anywhere in the portal to jump to the active-WABA switcher in the top bar: with more
+than 8 WABAs it opens **Find** with its search box focused, and with more than 12 it
+focuses the searchable switcher, which opens its list. The shortcut does nothing while
+you type in a field or a dialog is open. A small `/` key next to the switcher (on wide
+screens) names it, with the same hint for screen readers. The simulator selects business numbers
+across WABAs and labels their owners. Conversation drafts are keyed by phone/user;
+template drafts by WABA/resource. Both stores retain at most 128 drafts in browser
+memory, prune removed resources, and guard against stale submission completions.
+
+The simulator phone screens follow a WhatsApp-style conversation layout: user identity
+and emulator controls outside the screen, a green business header, incoming white and
+outgoing green bubbles, timestamps/date separators from real message records, delivery
+ticks, and a rounded text composer. The back arrow opens the business chat list;
+selecting a business preserves each phone/user draft. The attachment icon opens a file
+picker and sends the chosen file as the user; the tools below the screen still send an
+already uploaded file with a caption. Locations, contacts, online/offline,
+and explicit read controls remain available as simulator tools. Preview resources are
+released when switching conversations. Business typing appears as a conversation-scoped
+bubble; calling controls remain planned.
+
+## Simulated users and business numbers
+
+Create a simulated user with `POST /_palomar/sessions` and
+`{"wa_id":"+15551230003","name":"Carla","online":true}`. IDs normalize to digits;
+`online` defaults to true. Names contain 1–80 characters. Duplicate IDs are rejected,
+and the 128-user budget includes automatically created users. Use
+`PATCH /_palomar/sessions/{wa_id}` with either `{"name":"New name"}` or
+`{"online":false}`; update these independently. `DELETE` retains conversation history,
+clears service windows, and rejects deletion while outbound messages are accepted or
+sent. Bring an offline user online and let pending delivery finish before deletion.
+Open **Manage simulated users** in the simulator for create, rename, and delete controls.
+
+`POST /_palomar/phone_numbers` accepts a digits-only (optional `+`) number in
+`display_phone_number` and a 1–100-character `verified_name`. The emulator generates
+a numeric ID, rejects duplicate numbers, and allows 1024 business numbers. New numbers
+start deregistered with no PIN; register them through the existing Graph lifecycle.
+They appear immediately in portal controls, Graph WABA reads, and simulator selectors.
+Reset restores the original seed.
+
+## Phone lifecycle and business profiles
+
+The portal's **Business numbers** panel provides lifecycle controls and profile
+editing. Seeded numbers start registered and verified with no two-step PIN, so
+existing messaging examples work immediately. `POST /{phone}/register` requires
+`messaging_product=whatsapp` and a six-digit string `pin`; the first registration
+sets the PIN, subsequent registrations must match it. `POST /{phone}` with `pin`
+replaces it. PINs are secret values excluded from snapshots, events, logs, and
+Debug output. Update PINs and webhook overrides in separate requests.
+
+```sh
+curl -H 'Authorization: Bearer EMULATOR_TOKEN' -H 'Content-Type: application/json' \
+  http://127.0.0.1:4590/v26.0/1000000000000201/register \
+  -d '{"messaging_product":"whatsapp","pin":"654321"}'
+curl -H 'Authorization: Bearer EMULATOR_TOKEN' -H 'Content-Type: application/json' \
+  http://127.0.0.1:4590/v26.0/1000000000000201/whatsapp_business_profile \
+  -d '{"messaging_product":"whatsapp","about":"Hello from Palomar","websites":["https://example.com"],"vertical":"RETAIL"}'
+```
+
+Deregistration is idempotent and retains the PIN and verification state. New send,
+inbound, and read actions fail with Graph code `133010` until registered again;
+previously accepted deliveries continue. Verification is a local simulation:
+`request_code` accepts `code_method=SMS|VOICE` and `language=en` (or a locale such
+as `en_US`). No call or SMS is sent. It creates a ten-minute challenge; `verify_code`
+requires the string `123456`, succeeds once, and rejects the exact expiry boundary.
+A pending challenge must be verified before registration. Requesting verification
+does not deregister an active number. Reset restores the seeded lifecycle and profile.
+
+Profile GET returns `{"data":[{...}]}` and supports comma-separated `fields`, including
+Paloma's complete profile field set. POST requires `messaging_product=whatsapp`;
+omitted fields are retained and the full patch is validated before committing.
+Bounds are 1–139 characters for `about`, 256 for address/description, 128 for email,
+and two HTTP(S) website URLs of at most 256 characters each without credentials.
+Empty address/description/email and `websites=[]` clear those fields. JSON and
+URL-encoded requests work; form `websites` must be a JSON array string. Email
+validation is intentionally basic. Categories follow Meta's business vertical enum.
+Profile picture handles/URLs cannot be updated until resumable uploads are implemented.
+The limits use [Meta's v23 OpenAPI profile schema](https://github.com/facebook/openapi/blob/main/business-messaging-api_v23.0.yaml).
+
+Phone node reads retain their original default fields. Explicit `fields` additionally
+expose `status`, `code_verification_status`, `quality_rating`, `name_status`,
+`whatsapp_business_manager_messaging_limit` (and the deprecated `messaging_limit_tier`),
+`health_status`, `webhook_configuration`, `throughput`, and `platform_type`. The same
+fields work on `GET /{waba}/phone_numbers`, and an unknown field fails either read.
+`webhook_configuration` lists only the configured `phone_number`,
+`whatsapp_business_account`, and `application` callbacks. Registration and verification
+are stateful; quality, approval, limit, health (always `AVAILABLE`, with phone, WABA,
+business, and app entities), and throughput are fixed emulator values.
+
+### Display names and search visibility
+
+`POST /{phone}` takes any of `pin`, `new_display_name` and `search_visibility`, alone
+or together; a request with none of them fails. A new display name (2 to 75 characters)
+waits for review: `new_display_name` and `new_name_status` (`PENDING_REVIEW`) become
+readable phone fields, and Meta omits both until a change is requested. Meta reviews
+names; in Palomar you approve or decline them from **Business numbers → Display name
+and search**, or with `POST /_palomar/phone_numbers/{phone}/name_review` and
+`{"decision":"APPROVED"}` or `{"decision":"REJECTED","rejection_reason":"NAME_NOT_CONSISTENT"}`
+(any of Meta's documented reasons). An approval replaces `verified_name`, and either
+outcome sends a `phone_number_name_update` webhook to the app callback, following
+[Meta's display name guide](https://developers.facebook.com/documentation/business-messaging/whatsapp/display-names)
+and [webhook reference](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/phone_number_name_update).
+`search_visibility` accepts Meta's documented `VISIBLE` and `HIDDEN` and is kept in the
+local snapshot. Meta documents it as writable only, so it is not a readable phone
+field.
+
+WABA reads keep `id` and `name` by default. Explicit `fields` also expose `timezone_id`
+(`"1"`), a stable `message_template_namespace`, `account_review_status` (`APPROVED`),
+`business_verification_status` (`verified`), `whatsapp_business_manager_messaging_limit`,
+and `health_status`. `GET /{waba}/subscribed_apps` returns a WABA override as
+`override_callback_uri` beside `whatsapp_business_api_data`.
+Local snapshots expose `phone_settings` without PIN values; `phone_changed` events
+update lifecycle and profile controls. The profile editor saves only edited fields
+and retains unsaved edits when unrelated live updates arrive.
+
+## Conversational automation
+
+`POST /{phone}/conversational_automation` configures a number's
+[conversational components](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/conversational-components):
+`enable_welcome_message` (boolean), `prompts` (ice breakers, a list of strings), and
+`commands` (a list of `{"command_name","command_description"}`). It returns
+`{"success":true}`. Fields may be sent as JSON, form fields, or query parameters
+holding JSON. Each request changes only the fields it names, and an empty list clears
+that list. A request naming none of them is rejected.
+
+```sh
+curl -H 'Authorization: Bearer EMULATOR_TOKEN' -H 'Content-Type: application/json' \
+  http://127.0.0.1:4590/v26.0/1000000000000201/conversational_automation \
+  -d '{"prompts":["Book a flight"],"commands":[{"command_name":"hotel","command_description":"Book hotel"}]}'
+curl -H 'Authorization: Bearer EMULATOR_TOKEN' \
+  'http://127.0.0.1:4590/v26.0/1000000000000201?fields=conversational_automation'
+```
+
+Meta's limits apply: up to 4 ice breakers of at most 80 characters, up to 30 commands
+with names of at most 32 characters and hints of at most 256, unique command names,
+and no emojis. A breach fails with Graph code `100`, and nothing changes. The phone
+node returns `conversational_automation` with all three fields, using `false` and empty
+lists when nothing is set. The setting survives restarts with `--persist`.
+
+In the portal, **Ice breakers and commands** on each business number edits all three.
+In the simulator, a chat with no messages shows the ice breakers as buttons. Tapping
+one sends its text as a normal text message, so the `messages` webhook is a plain
+`text` message, as Meta documents. A chat opened from a QR or `wa.me` link with
+pre-filled text hides the ice breakers, as WhatsApp does. Typing `/` lists the commands, narrowed as you
+type; choosing one fills in `/name ` for you to finish and send.
+
+The welcome-message toggle is saved and read back, but Palomar sends no webhook when a
+user opens a chat: Meta's current docs don't describe that payload.
+
+## Blocking and QR previews
+
+Block-list POST/DELETE use Paloma's request shape:
+`{"messaging_product":"whatsapp","block_users":[{"user":"+15551230001"}]}`.
+IDs are normalized to digits and deduplicated. Each request accepts 1–100 users,
+with at most 1,024 blocked users per phone. Batches validate atomically; partial
+Meta-style success/failure results are not simulated. Repeated block/unblock is
+idempotent. Entries may name a user by BSUID with `{"user_id":"US.…"}` instead; `user`
+wins when both are present, and the response echoes `user_id` rather than `wa_id`.
+GET returns `data` entries containing `messaging_product`, `wa_id`, and `user_id`.
+
+New sends to blocked users fail with `131026`; pending messages fail when their
+next lifecycle step evaluates the block. Already terminal messages remain unchanged.
+Blocked inbound messages appear locally without webhook capture or a service-window
+refresh. Unblocking affects future actions and never replays suppressed messages.
+Block lists survive deregistration and are cleared on reset.
+
+QR POST uses `{"prefilled_message":"Hello"}` to create or additionally `code` to
+update a record. Messages support at most 140 characters. GET lists newest first,
+optionally filters by `code`, and DELETE requires `code`; individual GET/DELETE
+routes are also supported. At most 64 records exist per emulator. Deleting or resetting
+invalidates preview links, and IDs are never reused within the process.
+
+Codes use Meta's 14-character uppercase alphanumeric format, and `deep_link_url` is
+Meta's `https://wa.me/message/CODE` link. To preview a code locally, open
+`/simulator?qr=CODE` (the portal's QR links do this): the saved message loads into
+simulated users' composers, and the user must click send. This is QR metadata management and a local preview flow: **PNG/SVG QR image
+rendering is not implemented**. Image generation/field requests return an explicit
+Graph error. List pagination remains pending; block-list/QR paging parameters are rejected rather than ignored.

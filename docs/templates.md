@@ -1,0 +1,211 @@
+# Templates
+
+## Template management
+
+Create a text template using Paloma's request shape:
+
+```sh
+curl -H 'Authorization: Bearer EMULATOR_TOKEN' -H 'Content-Type: application/json' \
+  http://127.0.0.1:4590/v26.0/1000000000000101/message_templates \
+  -d '{"name":"hello_world","language":"en_US","category":"UTILITY","components":[{"type":"BODY","text":"Hello {{1}}","example":{"body_text":[["Ana"]]}}]}'
+```
+
+Creation returns `id`, `status=PENDING`, and `category`. Names contain 1–512 lowercase
+ASCII letters, digits, or underscores; each name/language pair must be unique.
+Locale syntax accepts `en` or `en_US` forms without validating Meta's full language
+catalog. Categories are `UTILITY` or `MARKETING`; Meta's lowercase spellings of
+categories, component types, and the `TEXT` header format are also accepted and
+stored in uppercase. A template requires one `BODY`
+(up to 1,024 characters), with optional `HEADER` of `format=TEXT` and `FOOTER`
+(up to 60 characters each). Components cannot repeat. Numbered variables must use
+consecutive `{{1}}`, `{{2}}` positions: up to ten distinct body variables, one header
+variable, none in footers. Repeated positions are supported; braces are reserved
+for variables. Variable headers require `example.header_text`; bodies require
+`example.body_text` with 1–10 rows. Each row must match the variable count, with
+nonempty examples of at most 256 characters. Unsupported component fields are rejected.
+
+As Meta documents, an invalid name, locale, or category fails with `#100`, and a
+repeated name/language pair with `#100`, `error_subcode` 2388024, and the message
+"Content in This Language Already Exists". `AUTHENTICATION` is a valid Meta category
+that the emulator does not implement yet, so it fails with `#131009`. Component
+errors still use `#131009`, since Meta documents only some of their codes.
+
+Set `parameter_format` to `NAMED` (or `named`) for Meta's named variables; omitted
+or `POSITIONAL` keeps numbered ones, and one template uses one format. Named
+variables are lowercase letters and underscores, such as `{{first_name}}`, and
+each name occurs once per component. Their examples use
+`header_text_named_params` / `body_text_named_params` arrays of
+`{"param_name":…,"example":…}` naming every variable once, in any order:
+
+```sh
+curl -H 'Authorization: Bearer EMULATOR_TOKEN' -H 'Content-Type: application/json' \
+  http://127.0.0.1:4590/v26.0/1000000000000101/message_templates \
+  -d '{"name":"order_confirmation","language":"en_US","category":"utility","parameter_format":"named","components":[{"type":"body","text":"Thank you, {{first_name}}! Your order number is {{order_number}}.","example":{"body_text_named_params":[{"param_name":"first_name","example":"Pablo"},{"param_name":"order_number","example":"860198-230332"}]}}]}'
+```
+
+Template reads always include `parameter_format`. An edit may change it; the
+resulting components are validated against the new format before anything changes.
+
+A `HEADER` may instead use `format` `IMAGE`, `VIDEO`, or `DOCUMENT` with no text and
+`"example":{"header_handle":["<handle>"]}` naming one [resumable upload](media.md#resumable-uploads)
+of that type (JPEG or PNG, MP4, PDF), or `LOCATION` with no example. Meta's `GIF` format
+belongs to the Marketing Messages API and is rejected. The handle is checked when the
+template is created or edited.
+
+An optional `BUTTONS` component holds 1–10 buttons, following Meta's component
+reference: `QUICK_REPLY` (`text` ≤ 25), up to two `URL` (`text` ≤ 25, `url` ≤ 2000
+with at most one variable, which must end the URL and needs a one-value `example`),
+one `PHONE_NUMBER` (`text` ≤ 25, `phone_number` ≤ 20) and one `COPY_CODE`
+(`example` ≤ 20). Quick replies must be grouped before or after all other buttons.
+URL variables use the template's parameter format.
+
+GET `/{waba}/message_templates` filters by `name` (substring), `language`, `category`,
+and `status`. Forward cursor paging accepts `limit=1..100` (default 25) and `after`;
+`paging.next` preserves filters and API version, uses the configured public origin,
+and excludes access tokens. Supply authorization again when following it. Ordering
+uses increasing IDs; paging is a live view, not a snapshot. `before` is not implemented.
+Node and collection reads accept `fields`, always retaining `id`. Meta template fields
+Palomar does not model (`message_send_ttl_seconds`, `quality_score`, `sub_category`, and
+the others pinned Pywa requests) are omitted rather than rejected; unknown names still
+fail. Graph reads report an unrejected template's `rejected_reason` as `NONE`.
+
+POST `/{template-id}` accepts `category`, `parameter_format`, and/or a complete
+replacement `components` array. Name and language are immutable. Edits retain the ID and return to `PENDING`.
+DELETE `/{waba}/message_templates?name=hello_world` removes every language; add
+`hsm_id=ID` to delete only one matching record. Storage is limited to 128 templates;
+full storage returns HTTP 429. JSON and URL-encoded bodies work, with form components
+encoded as a JSON array string. These are the shapes [Paloma](https://github.com/hectorvent/paloma) sends.
+
+Automatic review runs after `--template-review-delay-ms` (default 1,000 ms): names
+ending `_reject` become `REJECTED`, `_pause` become `PAUSED`, and others become
+`APPROVED`. `--no-auto-review-templates` leaves them pending for manual review.
+The portal provides approve/reject/pause/disable actions, or use the local control:
+
+```sh
+curl -H 'Content-Type: application/json' \
+  http://127.0.0.1:4590/_palomar/templates/TEMPLATE_ID/review \
+  -d '{"status":"APPROVED"}'
+```
+
+Manual review may override any current status; repeating a decision is a no-op.
+Rejections use the simulated reason `INVALID_FORMAT`. Review changes capture signed
+`message_template_status_update` webhooks containing WABA ID/time, numeric template
+ID, name, language, category, event, and reason. Subscribe to that field separately
+from `messages` in the webhook panel or Graph subscription API. Existing delivery
+bounds, retries, redelivery, and signing apply. Creation, edits, and deletion publish
+live state events; only review decisions create template-status webhooks.
+
+Review jobs share the 256-slot pending-work budget with message lifecycles. Rapid
+edits/deletions may leave stale jobs until their deadlines; stale revisions and
+removed records cannot change state or emit decisions. Reset/shutdown cancels review
+jobs, and template IDs are not reused. Reset clears templates and review captures.
+
+The portal edits text components and previews the first example row as escaped text;
+unchanged body examples retain additional rows. Unsaved drafts survive status updates.
+Management and sending support text components and buttons with positional or named
+variables, and media or location headers. **Authentication templates, category reassignment,
+quality/category update webhooks, and Meta policy/rate-limit simulation remain pending.**
+The local workflow does not imply Meta approval; see the [template lifecycle reference](https://docs.aws.amazon.com/social-messaging/latest/userguide/managing-templates-console-detailed.html).
+
+## Sending approved templates
+
+The portal's **Send an approved template** form uses the template access token,
+lets you choose the business number and recipient, and builds positional header/body
+parameters. The preview is escaped text, and only approved templates can be selected.
+API clients can send the same shape as Paloma and Meta's [template SDK example](https://whatsapp.github.io/WhatsApp-Nodejs-SDK/api-reference/messages/template/):
+
+```sh
+curl -H 'Authorization: Bearer EMULATOR_TOKEN' -H 'Content-Type: application/json' \
+  http://127.0.0.1:4590/v26.0/1000000000000201/messages \
+  -d '{"messaging_product":"whatsapp","to":"15551230001","type":"template","template":{"name":"hello_world","language":{"code":"en_US"},"components":[{"type":"body","parameters":[{"type":"text","text":"Ana"}]}]}}'
+```
+
+The exact name/language must identify an `APPROVED` template. Language policy may
+be omitted or `deterministic`. Each lowercase `header`/`body` component may appear
+once and must supply exactly the values for that component's numbered variables;
+constant components need no send component, and templates with no variables may
+omit `components` entirely. Header and body text variables take
+`{"type":"text","text":…}`, Meta's `{"type":"currency","currency":{"fallback_value":…,"code":…,"amount_1000":…}}`
+or `{"type":"date_time","date_time":{"fallback_value":…}}`. Palomar renders currency
+and date-time values as their `fallback_value`, which a WhatsApp client shows when it
+cannot localize them; `code` must be three uppercase letters (ISO 4217 form) and
+`amount_1000` an integer, and the fallback follows the text parameter rules.
+Named templates require `parameter_name` on every parameter and accept the values in
+any order; positional templates reject `parameter_name`:
+
+```sh
+curl -H 'Authorization: Bearer EMULATOR_TOKEN' -H 'Content-Type: application/json' \
+  http://127.0.0.1:4590/v26.0/1000000000000201/messages \
+  -d '{"messaging_product":"whatsapp","to":"15551230001","type":"template","template":{"name":"order_confirmation","language":{"code":"en_US"},"components":[{"type":"body","parameters":[{"type":"text","parameter_name":"first_name","text":"Jessica"},{"type":"text","parameter_name":"order_number","text":"SKBUP2-4CPIG9"}]}]}}'
+```
+Examples saved during template creation never supply missing send parameters.
+
+Text parameters contain 1–1,024 Unicode characters, cannot be whitespace-only,
+and cannot contain control characters (including newline/tab). Rendered headers
+are limited to 60 characters and bodies to 1,024; footers retain their saved text.
+These are explicit emulator bounds, not a full implementation of Meta's varying
+component limits. Substitution is nonrecursive: parameter text such as `{{2}}`,
+`$&`, or HTML remains literal. JSON and URL-encoded template objects work.
+
+Component types and button `sub_type`s may also be uppercase (`HEADER`, `BODY`,
+`QUICK_REPLY`, `URL`, `COPY_CODE`), as pinned Pywa sends them.
+
+Media and location headers require one header parameter of their own type:
+`{"type":"image","image":{"id":…}}` with an uploaded media ID owned by the sending
+number, or `{"image":{"link":"https://…"}}` (likewise `video` and `document`), and
+`{"type":"location","location":{"latitude":…,"longitude":…,"name":…,"address":…}}`
+with numeric or string coordinates. Latitude must be −90 to 90 and longitude −180
+to 180; optional name/address values contain 1–1000 characters without control
+characters (an emulator bound shared with location messages; Meta documents no
+limit). Invalid locations fail with `132012` before accepting a message. Supply
+exactly one of `id` or `link`. Links must be `http` or `https` and at most 2,048
+characters (an emulator bound). Palomar downloads a linked header before sending, as
+described in [Sending media by link](media.md#sending-media-by-link). An optional
+`filename` (as Pywa sends it) names documents and is ignored for images and videos.
+A missing header parameter is `132000`; a parameter of the wrong type is `132012`.
+Messages keep the resolved media, link, or location as `template.header_attachment`.
+
+Button components are `{"type":"button","sub_type":…,"index":…,"parameters":[…]}`
+with the zero-based position of a template button; `index` may be a number or a
+numeric string, and each index occurs once. A `url` button ending in a variable
+takes one `text` parameter (with `parameter_name` for named templates); the value
+is inserted as sent, so percent-encode it as Meta requires. A `copy_code` button
+requires `{"type":"coupon_code","coupon_code":…}` of at most 20 characters. A
+`quick_reply` component is optional and takes one `{"type":"payload","payload":…}`
+(1–1024 characters, an emulator bound); without one, the tap reports the label, as
+in Meta's webhook example. Phone-number and fixed URL buttons take no component.
+The quick-reply shape follows pinned Pywa, since Meta's pages show no example.
+
+The simulator shows uploaded header media like a media message, a linked header as
+its URL without loading it, and a location header as its place.
+The simulator shows delivered template buttons: quick replies are tappable, `http`
+and `https` URL buttons open in a new tab, and copy-code buttons copy the code. A
+tap answers the template message with Meta's `button` webhook:
+`{"type":"button","button":{"payload":…,"text":…},"context":{"from":…,"id":…}}`,
+where `context.id` is the template message. The control API accepts the same tap as
+`{"phone_number_id":…,"type":"button","button":{"payload":…,"text":…},"context":{"message_id":…}}`
+on `POST /_palomar/sessions/{user}/messages`; it must match a quick reply of a
+delivered or read template message in that conversation. URL, phone-number, and
+copy-code taps send no webhook.
+
+Failures use Graph envelopes: `132001` for missing/wrong-language/unapproved templates,
+`132015` paused, `132016` disabled, `132000` parameter-count mismatch, `132012` parameter
+format (including a missing, repeated, or unknown `parameter_name`, and a button
+component whose index or `sub_type` does not match a template button), and `132005`
+rendered size. A missing URL variable or coupon code is a `132000` count mismatch. These validation failures return HTTP 400 before
+storing a message, creating a session, or consuming a fault rule. Existing registration,
+blocking, capacity, auth, reply-context, and callback-data rules still apply.
+
+Template lookup, approval validation, and rendering commit together at acceptance.
+Stored messages retain their rendered body plus `template` metadata (ID, name,
+language, category, rendered header/footer). Text messages retain their original
+shape. Accepted instances continue unchanged after a definition is edited, paused,
+or deleted; those actions affect future sends. Simulator bubbles display frozen
+content even after the definition disappears.
+
+Approved templates bypass optional 24-hour window enforcement, but do not open or
+refresh a free-form service window. They use the same sent/delivered/read lifecycle,
+offline queue, signed `messages` status webhooks, unknown-recipient failures, and
+reset/shutdown cancellation as text. A template send does not create a template-status
+webhook. Use `message_type:"template"` when creating fault rules for template sends;
+text rules never consume template sends, and vice versa.

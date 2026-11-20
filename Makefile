@@ -72,6 +72,10 @@ check: ui/node_modules ## Run the full CI preflight, including the UI
 deny: ## Check dependency licenses and advisories (needs cargo-deny)
 	$(CARGO) deny check
 
+.PHONY: screenshots
+screenshots: build ## Recapture the README screenshots into assets/screenshots (uses port 4590)
+	node scripts/screenshots.mjs
+
 .PHONY: docker
 docker: ## Build the container image as palomar:local
 	docker build --tag palomar:local .

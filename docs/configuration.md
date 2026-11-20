@@ -1,0 +1,143 @@
+# Configuration
+
+Startup flags and environment variables, which hosts and origins are accepted,
+local credentials, and saving state across restarts.
+
+Flags override their corresponding environment variables. Defaults are deterministic.
+
+| Flag | Environment | Default |
+|---|---|---|
+| `--host` | `PALOMAR_HOST` | `127.0.0.1` |
+| `--port` | `PALOMAR_PORT` | `4590` (use `0` for an assigned port) |
+| `--persist` | `PALOMAR_PERSIST` | Disabled |
+| `--auth-mode` | `PALOMAR_AUTH_MODE` | `lenient` |
+| Environment only | `PALOMAR_TOKEN` | `EMULATOR_TOKEN` |
+| Environment only | `PALOMAR_APP_SECRET` | `emulator-app-secret` |
+| `--sent-delay-ms` | `PALOMAR_SENT_DELAY_MS` | `100` |
+| `--delivered-delay-ms` | `PALOMAR_DELIVERED_DELAY_MS` | `100` |
+| `--no-auto-create-sessions` | `PALOMAR_NO_AUTO_CREATE_SESSIONS` | `false` |
+| `--enforce-window` | `PALOMAR_ENFORCE_WINDOW` | `false` |
+| `--webhook-timeout-ms` | `PALOMAR_WEBHOOK_TIMEOUT_MS` | `3000` |
+| `--webhook-max-attempts` | `PALOMAR_WEBHOOK_MAX_ATTEMPTS` | `3` |
+| `--webhook-retry-delay-ms` | `PALOMAR_WEBHOOK_RETRY_DELAY_MS` | `500` |
+| `--template-review-delay-ms` | `PALOMAR_TEMPLATE_REVIEW_DELAY_MS` | `1000` |
+| `--no-auto-review-templates` | `PALOMAR_NO_AUTO_REVIEW_TEMPLATES` | `false` |
+| `--media-store-bytes` | `PALOMAR_MEDIA_STORE_BYTES` | `134217728` (128 MiB) |
+| `--allow-http-flow-endpoints` | `PALOMAR_ALLOW_HTTP_FLOW_ENDPOINTS` | `false` |
+| Environment only | `PALOMAR_PUBLIC_URL` | Listener origin |
+
+`lenient` accepts any nonempty nonreserved token without whitespace as an admin.
+`strict` accepts the configured admin token and valid issued credentials. Tokens
+starting with `palomar_scoped_` always require an active issued credential; this
+prefix is reserved and cannot be used for `PALOMAR_TOKEN`. Graph routes accept Bearer authorization or `access_token` in
+parameters. An Authorization header takes precedence, then body parameters, then
+query parameters. JSON and URL-encoded bodies are supported, up to 1 MiB; media and Flow asset
+uploads also accept bounded multipart/form-data. Request handlers have a 30-second deadline;
+established live streams stay open until disconnect or shutdown.
+
+Emulator controls are unauthenticated local development endpoints. Binding to
+`0.0.0.0` exposes them to the network; use the default loopback address for local work.
+State is in memory and is recreated on restart. `POST /_palomar/reset` reseeds the
+resource database, messages, media files, and captured webhooks, and cancels pending work.
+Startup configuration and request diagnostics are retained. Resource IDs are not
+reused within a process, including across resets.
+
+## Local browser access
+
+Requests require a loopback Host/authority or the exact configured listener/public
+origin. `localhost`, loopback IPs (including IPv6), and mapped loopback Docker ports
+are accepted. For LAN/proxy names, set `PALOMAR_PUBLIC_URL` to the intended origin;
+binding `0.0.0.0` does not allow arbitrary hostnames. Forwarded headers are not trusted.
+Browser Origin must match the request/public origin; the loopback Vite origin on
+HTTP port 5173 is also allowed through the development proxy. Null/hostile origins
+and cross-site requests without a trusted Origin are rejected before bodies or SSE.
+Read-only top-level page navigations (GET/HEAD with `Sec-Fetch-Mode: navigate` and
+`Sec-Fetch-Dest: document`) are allowed, so links to `/portal` or a QR preview from other
+sites and local apps open normally; frames and subresources are not. `GET /health` and
+`GET /_palomar/health` skip the authority check so probes can use any host name.
+CLI/SDK calls can omit browser headers. Local controls remain administrative tools;
+this request policy does not turn them into authenticated remote administration.
+
+## WABA-scoped local credentials
+
+Open `/portal/settings` to issue a token, select its WABA, and choose **Read only**
+or **Read and write**. Enable strict authentication in runtime settings to require
+configured or issued credentials. Lenient mode deliberately retains arbitrary-token
+admin access, so callers can bypass scope by using a nonreserved token.
+
+```sh
+curl -X POST http://127.0.0.1:4590/_palomar/credentials \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"SDK client","waba_id":"1000000000000101","access":"read_only"}'
+```
+
+Creation returns `data` metadata and an `access_token` exactly once. Copy it into the
+client's Bearer header. `GET /_palomar/credentials` returns metadata only;
+`DELETE /_palomar/credentials/{id}` revokes a credential. The instance permits
+64 active credentials, with validated 1–100-character names. Ownership and access
+cannot be edited; revoke and reissue instead. The UI keeps the new token only in
+memory until dismissal/navigation and guards against stale metadata responses.
+
+Scoped tokens allow only the selected WABA and its phones, templates, media, and
+QR records. Read-only permits supported GET/HEAD requests; read/write also permits
+implemented mutations. Shared app, business, and catalog nodes require admin access.
+Signed media downloads still require access to their owning phone. Invalid/revoked
+tokens return HTTP 401/code 190; scope/access denials return HTTP 403/code 200.
+Revocation affects subsequent authorization checks; already authorized work may finish.
+
+Tokens contain 256 bits of OS randomness. Only SHA-256 digests and metadata are kept
+server-side; secrets never enter snapshots, SSE, request logs, or checkpoints.
+Restart, global reset, and successful checkpoint restore invalidate issued tokens.
+Deleting an empty WABA revokes its tokens. Local controls and SSE remain unauthenticated
+instance-admin endpoints: these credentials model Graph client access in strict mode,
+and do not make the local administration surface suitable for tenant hosting.
+
+## Persistence
+
+By default state is disposable. Enable local checkpoints with:
+
+```sh
+mkdir -p local
+cargo run -- --persist state.json
+```
+
+The parent directory must exist. A checkpoint is written once changes pause for half a
+second, at most five seconds after the first unsaved change under steady activity, and
+once during graceful shutdown, on a blocking worker with no overlapping writes. Failed
+saves retry even without new changes: backoff starts at half a second, doubles up to
+five seconds, and resets after success. Shutdown bypasses backoff for a final save. An
+idle emulator writes nothing: a manifest identical to the one last written is skipped unless
+the file was removed or replaced. Media is verified on the next changed save and on
+restore. An OS-managed
+`state.json.lock` lease prevents concurrent Palomar processes using the same path;
+the file remains after exit but its lock releases automatically, including after a
+crash. The version-2 JSON manifest is bounded to 64 MiB. Media lives in the adjacent
+`state.json.media/` directory, named by SHA-256 and checked against the configured
+media budget. Keep the manifest and this directory together when copying checkpoints.
+
+A crash can lose changes since the last successful checkpoint (usually under a second), including allocations
+after that checkpoint; IDs issued only in that lost interval may be reused after a
+process restart. Do not treat checkpoints as a durable production message ledger.
+Files are staged, flushed, and renamed before the manifest commits. Obsolete media
+is collected after that commit; interrupted staging files can remain after a crash.
+Unix files/directories are created with modes 0600/0700. Checkpoints contain private
+conversation data, phone PINs, and callback query credentials in plaintext; keep them
+outside source control. Public snapshots, logs, and events continue to redact PINs
+and callback queries. Graph tokens, signing secrets, and runtime settings are not
+persisted; supply startup configuration again on restart.
+
+Missing manifests start with the seed. Corrupt/unsupported manifests, inconsistent
+references/counters, missing or corrupt media, and excessive storage fail startup
+before serving requests. Restored accepted/sent outbound messages become failed with
+local error `131000` (interrupted delivery); no recovery status webhook is fabricated.
+Active webhook runs become failed and require explicit redelivery. Delivered/read
+history, signed capture bytes, verified callback configuration, service windows,
+templates, checkpointed resource IDs, phone state, and QR codes survive. Pending template reviews remain
+pending for manual review or resubmission. No network work resumes automatically.
+
+Version-1 checkpoints migrate before live state changes. A valid migration creates
+an owner-only `state.json.v1.<sha256>.bak` copy before use. Loading preserves the
+original manifest and historical signed capture bytes; the next successful save
+writes version 2. Keep this backup and the media directory with the older binary
+when rolling back: older binaries cannot read version-2 manifests. Conflicting or
+missing owners fail validation without partially restoring state.

@@ -1,0 +1,173 @@
+# Webhooks
+
+## Webhook delivery
+
+Start the included local receiver in a separate terminal:
+
+```sh
+node examples/webhook-receiver.mjs
+```
+
+In `/portal`, enter `http://127.0.0.1:3000/webhook`, verification token
+`emulator-verify-token`, and click **Verify and save callback**. The receiver verifies
+POST signatures with the seeded app secret and prints received payloads. If you
+changed `PALOMAR_APP_SECRET`, supply the same value to both processes. It also accepts
+`WEBHOOK_VERIFY_TOKEN` and `RECEIVER_PORT` for receiver configuration.
+
+The local control API performs the same verification and activates the WABA:
+
+```sh
+curl -X PUT -H 'Content-Type: application/json' \
+  http://127.0.0.1:4590/_palomar/webhook \
+  -d '{"scope":"app","callback_url":"http://127.0.0.1:3000/webhook","verify_token":"emulator-verify-token","fields":["messages"]}'
+```
+
+`scope` may be `app`, `waba`, or `phone` (with `phone_number_id`). A nonempty callback
+URL is committed only after the receiver returns HTTP 200 with the exact
+`hub.challenge` (a ten-digit integer, as Meta sends) from a GET containing
+`hub.mode=subscribe` and `hub.verify_token`. A failed handshake says whether the URL
+could not be reached, timed out, or answered with the wrong status or body. Empty `callback_url` clears that scope without a handshake. Control writes activate
+the WABA and update the app's subscribed fields; `fields: []` disables callback
+forwarding while events remain captured. Query strings and verification tokens are omitted from saved views and
+request diagnostics. Re-enter the full URL, including its query, when changing it.
+
+For Graph-compatible setup, first register the app, then subscribe the WABA:
+
+```sh
+curl -H 'Authorization: Bearer EMULATOR_TOKEN' -H 'Content-Type: application/json' \
+  http://127.0.0.1:4590/v26.0/1000000000000001/subscriptions \
+  -d '{"object":"whatsapp_business_account","callback_url":"http://127.0.0.1:3000/webhook","verify_token":"emulator-verify-token","fields":"messages"}'
+curl -X POST -H 'Authorization: Bearer EMULATOR_TOKEN' \
+  http://127.0.0.1:4590/v26.0/1000000000000101/subscribed_apps
+```
+
+WABA registration accepts `override_callback_uri` plus `verify_token`. Phone overrides
+use `{"webhook_configuration":{"override_callback_uri":"...","verify_token":"..."}}`.
+Message delivery selects **phone override → WABA override → app callback**. As on Meta,
+overrides apply only to override-capable fields; template status updates and the other
+implemented management fields always use the app callback.
+Each capture requires its own field subscription as well as WABA activation. Graph registration
+keeps app fields and WABA activation separate; deleting the WABA subscription disables
+forwarding for new captures. The [Meta collection](https://www.postman.com/meta/whatsapp-business-platform/request/13382743-1293399e-36eb-47a3-8b15-4a0fe8f2a9c4)
+provides the WABA override reference.
+
+Every capture preserves its exact UTF-8 `body` and `X-Hub-Signature-256` HMAC-SHA256
+header. Signature verification uses `PALOMAR_APP_SECRET`; do not reformat the body before
+checking its signature. Signed POSTs contain no Graph authorization token.
+
+A delivery run freezes its selected destination and signed payload. Configuration
+changes apply to new captures and new redelivery runs; active runs keep their original routing. HTTP 2xx succeeds;
+network errors, timeouts, HTTP 408/429, and 5xx retry with exponential backoff capped
+at 30 seconds. Other HTTP statuses fail immediately; redirects are not followed.
+Callback requests go directly to the destination; `HTTP_PROXY`, `HTTPS_PROXY`, and
+system proxy settings are ignored for delivery and verification. Internal message
+statuses remain monotonic, but independent callback/retry tasks can complete out of
+order. Capacity pressure can omit a callback; the local journal records the outcome.
+A rejected manual redelivery leaves the retained capture and attempts unchanged.
+Attempts default to three total, with 500 ms initial backoff and a 3-second deadline.
+CLI limits are 1–5 attempts, 1–10000 ms timeout, and 1–10000 ms initial backoff.
+Verification responses are limited to 4 KiB. Each emulator allows 32 delivery runs and
+8 simultaneous verifications. Excess captures become `queue_full` and remain available
+for manual redelivery; no unbounded pending queue is created.
+
+The portal shows `pending`, `sending`, `retrying`, `delivered`, or `failed`, plus
+per-attempt status/error, destination, and duration. `no_endpoint` and `not_subscribed`
+remain visible without making a POST. Each capture retains its last 16 attempts and
+a cumulative count. Redelivery uses current routing/subscription settings with the
+original body and signature, never creates another capture, and refuses concurrent
+runs for the same capture. Receivers should deduplicate repeated message IDs.
+Reset and shutdown cancel pending verification, delivery, and retry work. Eviction
+from the 256-entry journal stops further retries; an already-sent request cannot be
+recalled. Inbound media is supported. Typing activity is delivered through the local
+live stream rather than a message webhook.
+
+`sent` and `delivered` statuses carry Meta's per-message `pricing` object (`read` and
+`failed` do not), without the `conversation` object that v24.0+ omits. Free-form
+messages are `{"billable":false,"pricing_model":"PMP","type":"free_customer_service","category":"service"}`.
+Templates are `billable: true` with `type: "regular"` and category `utility`, `marketing`,
+or `marketing_lite` for Marketing Messages API sends. The emulator charges nothing,
+so there are no free-tier counts or rate cards.
+
+## Webhook event console
+
+Open **Webhooks** for the selected WABA. Callback verification and app-wide field
+subscriptions are separate: verify/save a callback, select fields and versions in
+**Webhook fields**, then **Save field settings**. Field settings apply to every WABA;
+callback overrides and WABA activation retain their existing ownership and precedence.
+The portal preserves field settings when updating a callback. Legacy callback commands
+keep their previous field behavior unless `preserve_fields: true` is supplied.
+
+Each catalog row shows its support level, version, Test action, and subscription state.
+Only `v26.0` is currently implemented. Other versions are rejected rather than relabeled.
+`messages` and `message_template_status_update` have live producers and synthetic tests.
+`account_update` and `phone_number_quality_update` offer **Synthetic test only**
+scenarios. The remaining entries are explicitly **Not implemented**: subscriptions
+can be saved, but no events are produced for those fields yet.
+
+**Test** opens a payload preview for an owned phone/account. Message scenarios include
+received text and sent/delivered/read/failed status; template scenarios include
+approved/rejected/paused/disabled. Sending uses the current verified effective callback,
+exact-body HMAC signing, bounded retry/capacity, reset cancellation, and the journal.
+A synthetic test may deliver while unsubscribed; it does not activate subscriptions,
+create simulated users/messages/templates, consume faults, or open service windows.
+Message tests follow override precedence; template, account, and phone-quality tests
+always use the app callback, matching Meta's override rules.
+
+Account scenarios are `account_deleted`, `account_restriction`, and
+`account_violation`; none changes or deletes the selected WABA. Phone scenarios are
+`onboarding` and `throughput_upgrade`, and require an owned business number. These
+samples use numeric entry timestamps and keep selected phone IDs in capture
+provenance, outside the signed management payload. Phone samples carry
+`max_daily_conversations_per_business`; Meta removed the deprecated `current_limit` and
+`old_limit` in February 2026. See
+[fixture provenance and compatibility limits](../tests/fixtures/README.md#management-webhook-samples).
+Local provisioning, registration, or profile edits do not produce management events.
+
+The preview assigns placeholder IDs; Send assigns the capture's ID/timestamp. The
+journal preserves the actual signed bytes and labels synthetic provenance outside the
+payload. Redelivery preserves that provenance and uses current callback routing.
+Check the journal for success, retry exhaustion, or `queue_full`; accepting a test
+capture does not guarantee delivery.
+
+Control endpoints (local instance administration):
+
+- `GET /_palomar/webhook-fields`: server-owned catalog and available scenarios.
+- `PUT /_palomar/webhook-fields`: atomically replace app-wide fields/version settings.
+- `POST /_palomar/webhook-tests/preview`: validate/preview without a callback POST.
+- `POST /_palomar/webhook-tests`: capture a signed sample and schedule delivery.
+
+Example field settings:
+
+```json
+{"fields":["messages"],"versions":{"messages":"v26.0"}}
+```
+
+Example preview/send command:
+
+```json
+{"field":"messages","version":"v26.0","scenario":"received","waba_id":"1000000000000101","phone_number_id":"1000000000000201"}
+```
+
+Existing checkpoints without field versions default to `v26.0`; version overrides
+and test provenance persist in new checkpoints. Reset restores empty subscriptions.
+The Rust-generated catalog fixture is validated by TypeScript and regenerated with
+`sh scripts/update-protocol-fixtures.sh` alongside the event fixtures.
+
+## Live updates
+
+`GET /_palomar/events` streams live changes as Server-Sent Events; both UIs use it.
+There is no WebSocket endpoint (`/_palomar/ws` is not implemented).
+
+Every connection starts with a `snapshot` event containing resources, settings, and
+recent requests, messages, and captured webhooks. Subsequent `request_recorded`,
+`state_reset`, `message_changed`, `session_changed`, `webhook_recorded`,
+`webhook_updated`, `subscriptions_changed`, `faults_changed`, `media_stored`,
+`media_deleted`, `phone_changed`, `blocklist_changed`, `qr_changed`,
+`qr_deleted`, `template_changed`, and `template_deleted` events have increasing IDs. The queue retains 128 events and allows 32 simultaneous streams per emulator.
+Slow consumers receive a new snapshot with a positive `missed_events` count and then
+resume from its sequence. Reconnect always sends fresh state, even if the browser
+supplies `Last-Event-ID`; this is not a durable event replay API.
+
+Heartbeats run every 15 seconds, and browsers retry disconnected streams after
+1.5 seconds. Both UIs show connection loss and retain the previous view while
+reconnecting. Shutdown cancels live streams before draining HTTP connections.
