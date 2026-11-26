@@ -52,7 +52,7 @@ webhooks.
 | Templates and Flows | `templates`, `template_send`, `template_components`, `flows`, `flows/*` |
 | Webhooks | `webhook`, `delivery`, `subscriptions`, `webhook_console`, `transport` |
 | Accounts and numbers | `accounts/*`, `business_numbers`, `phone`, `contacts`, `qr` |
-| Local controls | `control`, `control/*`, `settings`, `faults`, `credentials` |
+| Local controls | `control`, `control/*`, `settings`, `faults`, `http_faults`, `credentials` |
 | Persistence and UI | `persistence`, `persistence/*`, `ui`, `request_policy` |
 
 Each module starts with a `//!` comment that states the invariant it keeps. Read those

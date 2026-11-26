@@ -426,7 +426,21 @@ impl AppState {
         recipient: &str,
         input: Outbound,
     ) -> Result<Message, EngineError> {
+        self.inbound_at(phone, recipient, input, None)
+    }
+
+    pub(crate) fn inbound_at(
+        &self,
+        phone: &str,
+        recipient: &str,
+        input: Outbound,
+        timestamp: Option<u64>,
+    ) -> Result<Message, EngineError> {
         self.mutate(|db, events| {
+            let timestamp = timestamp.unwrap_or_else(|| self.now());
+            if timestamp > self.now() || self.now().saturating_sub(timestamp) > 30 * 86_400 {
+                return Err(EngineError::Invalid("timestamp must be within the past 30 days and not in the future."));
+            }
             self.ensure_running()?;
             validate_phone(db, phone)?;
             if !db
@@ -461,8 +475,9 @@ impl AppState {
                 content => content.resolve(db,phone)?,
             };
             let eviction = ensure_room(db, &content)?;
-            let message =
+            let mut message =
                 self.new_message(db.phone_waba(phone)?, phone, recipient, input.context, Direction::Inbound, content);
+            message.timestamp = timestamp.to_string();
             if crate::contacts::is_blocked(db, phone, recipient) {
                 if let Some(id)=&flow_parent {crate::flows::forms::consume(db,events,id);}
                 make_room(db, eviction);
@@ -475,8 +490,13 @@ impl AppState {
                 &message.timestamp,
                 &webhook::inbound_value(db, &message),
             )?;
-            db.windows
-                .insert((phone.into(), recipient.into()), self.now());
+            // The window runs from the customer's newest message, so a backdated
+            // inbound never moves an existing anchor backwards.
+            let anchor = db
+                .windows
+                .entry((phone.into(), recipient.into()))
+                .or_insert(timestamp);
+            *anchor = (*anchor).max(timestamp);
             if let Some(id)=&flow_parent {crate::flows::forms::consume(db,events,id);}
             make_room(db, eviction);
             db.messages.push_back(message.clone());

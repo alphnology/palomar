@@ -94,6 +94,7 @@ impl AppState {
             db.subscriptions.bindings.retain(|_, binding| binding.waba_id != id);
             events.publish(EventKind::SubscriptionsChanged(db.subscriptions.view()));
             self.inner.credentials.lock().revoke_waba(id);
+            self.inner.http_faults.remove_waba(id);
             db.wabas.remove(id);
             events.publish(EventKind::WabaDeleted(id.into()));
             Ok(())

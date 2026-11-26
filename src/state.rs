@@ -31,6 +31,7 @@ pub struct AppState {
 #[derive(Debug)]
 pub(crate) struct Inner {
     pub config: Config,
+    pub http_faults: crate::http_faults::Runtime,
     pub credentials: Mutex<crate::credentials::Store>,
     pub settings: RwLock<Settings>,
     pub db: RwLock<Db>,
@@ -116,6 +117,7 @@ impl AppState {
             inner: Arc::new(Inner {
                 settings: RwLock::new(Settings::from_config(&config)),
                 config,
+                http_faults: crate::http_faults::Runtime::default(),
                 credentials: Mutex::new(crate::credentials::Store::default()),
                 db: RwLock::new(Db::seeded()),
                 media: crate::media::Store::new(),
@@ -244,7 +246,11 @@ impl AppState {
 
     pub(crate) fn accepts_token(&self, token: &str) -> bool {
         if token.starts_with(crate::credentials::PREFIX) {
-            self.inner.credentials.lock().lookup(token).is_some()
+            self.inner
+                .credentials
+                .lock()
+                .lookup(token, self.now())
+                .is_some()
         } else {
             self.inner
                 .config
@@ -269,6 +275,7 @@ impl AppState {
             self.inner.uploads.clear();
             *db = Db::seeded();
             self.inner.credentials.lock().clear();
+            self.inner.http_faults.clear();
         }
         events.publish(EventKind::StateReset(self.snapshot()));
         self.inner.changed.notify_one();

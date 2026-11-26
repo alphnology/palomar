@@ -12,6 +12,7 @@ use crate::state::RequestId;
 #[derive(Debug)]
 pub(crate) struct GraphError {
     status: StatusCode,
+    retry_after: Option<u32>,
     body: Envelope,
     /// Kept out of `body`: only the request log records which fault rule fired.
     fault: Option<Box<crate::faults::FiredFault>>,
@@ -177,6 +178,25 @@ impl GraphError {
         error.fault = fault;
         error
     }
+    pub(crate) fn http_fault(id: &RequestId, status: u16, retry_after: Option<u32>) -> Self {
+        let (status, code, title) = if status == 429 {
+            (
+                StatusCode::TOO_MANY_REQUESTS,
+                4,
+                "Application request limit reached",
+            )
+        } else {
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                2,
+                "Service temporarily unavailable",
+            )
+        };
+        let mut error = Self::new(id, status, code, title, "HTTP fault injected by emulator.");
+        error.retry_after = retry_after;
+        error
+    }
+
     pub fn invalid(id: &RequestId, details: &'static str) -> Self {
         Self::new(
             id,
@@ -216,6 +236,7 @@ impl GraphError {
     ) -> Self {
         Self {
             status,
+            retry_after: None,
             body: Envelope {
                 error: ErrorBody {
                     message: format!("(#{code}) {title}"),
@@ -242,6 +263,13 @@ impl IntoResponse for GraphError {
             details: self.body.error.error_data.details,
         };
         let mut response = (self.status, Json(self.body)).into_response();
+        if let Some(seconds) = self.retry_after
+            && let Ok(value) = axum::http::HeaderValue::from_str(&seconds.to_string())
+        {
+            response
+                .headers_mut()
+                .insert(axum::http::header::RETRY_AFTER, value);
+        }
         response.extensions_mut().insert(logged);
         if let Some(fault) = self.fault {
             response.extensions_mut().insert(*fault);

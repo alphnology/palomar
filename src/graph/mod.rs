@@ -7,6 +7,7 @@ mod media;
 mod messages;
 mod nodes;
 mod phone;
+mod phone_numbers;
 pub(crate) mod qr;
 mod subscriptions;
 mod templates;
@@ -80,6 +81,14 @@ async fn dispatch(
             .map(Json);
     }
     let params = Params::parse(request, trace).await?;
+    if id == "debug_token" && edge.is_none() {
+        crate::credentials::authorize_introspection(state, trace, &params)?;
+        crate::http_faults::apply(state, trace, id, edge, &method).await?;
+        return crate::credentials::debug_token(state, trace, &method, &params).map(Json);
+    }
+    state.authorize_graph(params.token(), id, &method, trace)?;
+    crate::http_faults::apply(state, trace, id, edge, &method).await?;
+    // Credentials may be revoked while an injected delay is pending.
     state.authorize_graph(params.token(), id, &method, trace)?;
     let kind = state
         .inner
@@ -173,6 +182,9 @@ async fn dispatch(
             "This operation is not implemented yet.",
         ));
     }
+    if kind == NodeKind::Waba && edge == Some("phone_numbers") {
+        return phone_numbers::list(state, trace, version, id, &params).map(Json);
+    }
     read_node(state, trace, id, kind, edge, &params)
 }
 
@@ -243,28 +255,6 @@ fn read_node(
         }
         (NodeKind::App, None) => json!({"id": db.app_id, "name": "Palomar"}),
         (NodeKind::Catalog, None) => json!({"id": db.catalog_id, "name": "Emulator Catalog"}),
-        (NodeKind::Waba, Some("phone_numbers")) => {
-            let ids: Vec<_> = db
-                .phone_numbers
-                .values()
-                .filter(|phone| phone.waba_id == id)
-                .map(|phone| phone.id.clone())
-                .collect();
-            let Some(fields) = params.fields() else {
-                return Ok(Json(
-                    json!({"data": db.phone_numbers.values().filter(|phone| phone.waba_id == id).map(|phone| json!({"id":phone.id,"display_phone_number":phone.display_number,"verified_name":phone.verified_name})).collect::<Vec<_>>()}),
-                ));
-            };
-            drop(db);
-            // Requested fields apply to each listed number exactly as on the phone node.
-            let mut data = Vec::with_capacity(ids.len());
-            for phone in ids {
-                let value = phone::details(state, &phone)
-                    .map_err(|error| GraphError::engine(trace, error))?;
-                data.push(pick(value, fields, trace, phone::OPTIONAL_FIELDS)?);
-            }
-            return Ok(Json(json!({"data": data})));
-        }
         _ => {
             return Err(GraphError::invalid(
                 trace,

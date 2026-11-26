@@ -315,6 +315,13 @@ impl Params {
     }
 }
 
+/// Accept a JSON integer or its base-10 string form: query and form values arrive as strings.
+pub(crate) fn unsigned(value: &Value) -> Option<u64> {
+    value
+        .as_u64()
+        .or_else(|| value.as_str().and_then(|text| text.parse().ok()))
+}
+
 pub(crate) fn wa_id(value: &str) -> Result<&str, EngineError> {
     palomar_domain::validation::wa_id(value).map_err(Into::into)
 }

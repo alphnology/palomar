@@ -112,7 +112,7 @@ curl -X POST $B/_palomar/reset
 |----------|------------------------|
 | **Bot end-to-end tests** | Drive a conversation from the user's side and assert on what your bot sent back, in CI, with no network |
 | **Webhook handlers** | Meta's verification handshake, `X-Hub-Signature-256` over the exact bytes, retries, and a journal of every delivery |
-| **Error and retry paths** | Inject Meta error codes, synchronously or as a later `failed` status; offline users; the 24-hour window |
+| **Error and retry paths** | Inject Meta error codes, HTTP 429/503 and delays; offline users; backdated inbound messages for the 24-hour window |
 | **Templates** | Create, review (approve, reject or pause by name or by hand), and send with positional or named parameters, media headers and buttons |
 | **Interactive messages and Flows** | Reply buttons, lists, CTA URLs, location requests, and Flows with endpoint data exchange |
 | **Media** | Uploads, resumable uploads, sending by ID or by `link` (Palomar downloads and checks it, like Meta) |

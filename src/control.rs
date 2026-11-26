@@ -280,10 +280,19 @@ pub(crate) async fn inbound(
         path.map_err(|_| GraphError::invalid(&trace, "Invalid route encoding."))?;
     let params = Params::parse(request, &trace).await?;
     let result = (|| {
-        state.inbound(
+        let timestamp = params
+            .value("timestamp")
+            .map(|value| {
+                crate::params::unsigned(value).ok_or(crate::engine::EngineError::Invalid(
+                    "timestamp must be a Unix timestamp in seconds.",
+                ))
+            })
+            .transpose()?;
+        state.inbound_at(
             params.string("phone_number_id")?.unwrap_or(PHONE_ID),
             wa_id(&recipient)?,
             params.inbound()?,
+            timestamp,
         )
     })();
     result

@@ -772,6 +772,7 @@ impl AppState {
                 Ordering::Relaxed,
             );
             self.inner.credentials.lock().clear();
+            self.inner.http_faults.clear();
             *db = checkpoint.data;
             events.publish(crate::events::EventKind::StateReset(
                 crate::events::Snapshot {

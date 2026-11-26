@@ -227,3 +227,11 @@ Meta's `https://wa.me/message/CODE` link. To preview a code locally, open
 simulated users' composers, and the user must click send. This is QR metadata management and a local preview flow: **PNG/SVG QR image
 rendering is not implemented**. Image generation/field requests return an explicit
 Graph error. List pagination remains pending; block-list/QR paging parameters are rejected rather than ignored.
+
+`GET /{version}/{waba}/phone_numbers` paginates owned numbers in stable ID order.
+`limit` is 1–100 (default 25); `after` is the cursor from the preceding page.
+Nonempty pages include `paging.cursors`; `paging.next` appears only when another
+page exists, preserves `fields` and `limit`, and never includes access credentials.
+Requested fields apply to each phone as on its individual node. Cursors are bound
+to the WABA; malformed or foreign-WABA cursors are rejected. Backward (`before`)
+paging is unsupported. Empty results return `data: []` without paging.

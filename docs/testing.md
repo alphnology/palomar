@@ -78,3 +78,69 @@ real SDK over loopback HTTP against a fresh Palomar process, and Pywa's own hand
 verify, check signatures on, and parse the webhooks it receives. The gate passes
 locally and is part of `scripts/verify-release.sh`. Meta's archived Node SDK is not
 claimed as tested.
+
+## Backdated inbound messages
+
+`POST /_palomar/sessions/{wa_id}/messages` accepts an optional `timestamp`:
+Unix seconds as a nonnegative integer or decimal string, within the past 30 days,
+including now. Future, older, fractional, and malformed timestamps are rejected
+before mutation. Omit it for current time.
+
+```sh
+curl -H 'Content-Type: application/json' \
+  http://127.0.0.1:4590/_palomar/sessions/15551230001/messages \
+  -d '{"phone_number_id":"1000000000000201","timestamp":1799910000,"text":{"body":"Earlier message"}}'
+```
+
+Choose a timestamp relative to the current clock; the example is only a shape.
+The message record, signed WhatsApp webhook, and phone/recipient service-window
+anchor all use that timestamp. The window runs from the customer's newest message,
+so an inbound older than the current anchor is recorded and delivered but leaves the
+window unchanged. Other conversations are unaffected. Blocked users still do not emit webhooks or change windows. With
+`enforce_window` enabled, an age of exactly 86400 seconds closes the window;
+free-form sends are accepted and then fail asynchronously with code `131047`.
+Reset removes windows along with conversation state. These controls let an external
+consumer and Palomar agree on a closed window without advancing either process clock.
+
+## Graph HTTP faults
+
+Use `GET/POST/DELETE /_palomar/http-faults` to list/create/clear transient rules,
+and `DELETE /_palomar/http-faults/{id}` to remove one. These controls are independent
+of outbound-message faults and are intended for HTTP retry/timeout tests.
+
+```sh
+curl -H 'Content-Type: application/json' http://127.0.0.1:4590/_palomar/http-faults \
+  -d '{"method":"GET","route":"phone_numbers","resource_id":"1000000000000101","waba_id":"1000000000000101","status":429,"retry_after":2,"count":2}'
+```
+
+Rules require method `GET` and an exact resource ID; no wildcard URLs or credentials
+are accepted. Supported route selectors:
+
+| `route` | `resource_id` | Required `waba_id` | Request |
+|---|---|---|---|
+| `debug_token` | emulator app ID | omit | `/{version}/debug_token` |
+| `phone_numbers` | WABA ID | same WABA | `/{version}/{waba}/phone_numbers` |
+| `message_templates` | WABA ID | same WABA | `/{version}/{waba}/message_templates` |
+| `flows` | WABA ID | same WABA | `/{version}/{waba}/flows` |
+| `media` | uploaded media ID | owning WABA | `/{version}/{media}` |
+| `catalog` | emulator catalog ID | omit | `/{version}/{catalog}` |
+
+`status` is optional: `429` returns Graph code `4`, `503` returns code `2`.
+Only `retry_after` is supported as an injected header: integer seconds 0–3600,
+allowed only with `429`, emitted as `Retry-After`. Omit it to test a headerless 429.
+`delay_ms` is 0–60000; omit `status` for a delay followed by normal handling.
+A positive delay or status is required. Counts are 1–1000 (default 1), with at most
+64 rules and 32 concurrent injected waits; only rules with a delay take a wait.
+A rule leaves the list once its count is used up, freeing its place under the cap.
+Numeric fields accept a number or a base-10 string, so form-encoded rules work. Rules match in creation order; only the
+first authorized matching GET consumes a use. Invalid authentication, wrong scope,
+and other methods/routes/resources do not consume rules. Normal parameter validation
+runs after injection, so an authorized malformed GET can consume a rule.
+
+Reset and checkpoint restore clear rules and cancel pending delays; restart drops
+rules. WABA deletion removes its rules. Credentials are checked again after delays.
+Rules are isolated per emulator instance and resource, never persisted or included
+in SSE snapshots. Inspect them through the HTTP controls; existing portal fault
+panels manage outbound-message faults only. Media upload/download bytes, product
+catalog contents, Graph writes, and arbitrary response bodies/headers are outside
+this supported fault subset.

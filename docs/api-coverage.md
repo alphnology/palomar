@@ -15,6 +15,7 @@ Local administration and SSE use `/_palomar/*`.
   status, correlation ID, and server-resolved WABA attribution when applicable). Raw URLs, headers, bodies, and tokens are omitted.
 - `GET /_palomar/events`: live Server-Sent Events (SSE) for both UIs.
 - `GET /portal` and `GET /simulator`: embedded React shells (with `embed-ui`).
+- `GET /{version}/debug_token`: app-authenticated configured/issued token introspection; see [configuration](configuration.md#token-introspection).
 - `GET /{version}/{id}`: business, app, WABA, phone, catalog, or uploaded media metadata.
 - `GET/POST /_palomar/credentials`, `DELETE /_palomar/credentials/{id}`: issue/list/revoke scoped local tokens.
 - `GET/POST /_palomar/businesses`, `PATCH/DELETE /_palomar/businesses/{id}`: local business management.
@@ -42,6 +43,7 @@ Local administration and SSE use `/_palomar/*`.
 - `GET/PUT /_palomar/webhook`: inspect/configure verified app, WABA, or phone callbacks.
 - `POST /_palomar/webhook/verify`: re-run the verification handshake against a saved
   callback (`scope`, `verify_token`, and `waba_id` or `phone_number_id`) without changing it.
+- `GET/POST/DELETE /_palomar/http-faults` and `DELETE /_palomar/http-faults/{id}`: bounded GET failures/delays; see [testing](testing.md#graph-http-faults).
 - `GET/POST/DELETE /_palomar/faults` and `DELETE /_palomar/faults/{id}`: manage faults.
 - `GET/POST/DELETE /{version}/{app}/subscriptions`: app webhook registration.
 - `GET/POST/DELETE /{version}/{waba}/subscribed_apps`: WABA activation and overrides.

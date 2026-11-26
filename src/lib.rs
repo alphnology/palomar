@@ -15,6 +15,7 @@ mod events;
 mod faults;
 mod flows;
 mod graph;
+mod http_faults;
 mod interactive;
 mod live;
 mod media;
@@ -95,6 +96,16 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/_palomar/settings",
             get(control::settings).put(control::update_settings),
+        )
+        .route(
+            "/_palomar/http-faults",
+            get(http_faults::list)
+                .post(http_faults::create)
+                .delete(http_faults::clear),
+        )
+        .route(
+            "/_palomar/http-faults/{id}",
+            axum::routing::delete(http_faults::delete),
         )
         .route("/_palomar/reset", post(control::reset))
         .route("/_palomar/requests", get(control::requests))

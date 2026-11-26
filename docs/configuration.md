@@ -141,3 +141,35 @@ original manifest and historical signed capture bytes; the next successful save
 writes version 2. Keep this backup and the media directory with the older binary
 when rolling back: older binaries cannot read version-2 manifests. Conflicting or
 missing owners fail validation without partially restoring state.
+
+## Token introspection
+
+`GET /{version}/debug_token?input_token=...` implements the
+[Meta token debugger envelope](https://developers.facebook.com/docs/graph-api/reference/debug_token/).
+Authenticate as Meta's onboarding guide does, with a System User token: any token
+Graph accepts (the admin token, an active issued token, or in lenient mode any
+token). An app token, Bearer `{app_id}|{PALOMAR_APP_SECRET}`, also works (or
+`access_token` with normal header precedence). The seeded app ID is
+`1000000000000001`; the default secret is `emulator-app-secret`. A token containing
+`|` is always checked as an app token, even in lenient mode. Wrong tokens, app IDs or
+secrets return HTTP 401/code 190 without echoing credentials.
+
+Introspection recognizes the configured admin token and active issued tokens.
+Arbitrary lenient-mode tokens return `data.is_valid=false`, as do revoked/expired
+issued tokens. Valid responses contain `app_id`, `application`, `type=SYSTEM_USER`,
+`is_valid`, `expires_at`, `data_access_expires_at`, `scopes`, and `granular_scopes`.
+Expiry `0` means no expiry. Read-only tokens expose the management scope; read/write
+and admin tokens also expose the messaging scope. Each `granular_scopes` entry for an
+issued token carries `target_ids: [waba_id]`, so onboarding code can read the shared
+WABA ID from `granular_scopes[0].target_ids[0]`. The admin token covers every WABA
+and, like Meta's system-user sample, lists scopes without `target_ids`. Issued tokens
+also report `issued_at` (creation time); the admin token has no issue time and omits
+it. No synthetic `user_id` is claimed. Only GET is supported.
+
+Credential creation accepts optional `expires_at` (future Unix seconds, as a number
+or a base-10 string, so form fields work).
+An issued token expires at that exact second for Graph access and introspection.
+Omit it for the existing nonexpiring behavior. Metadata lists include `issued_at` and `expires_at`
+(null when unset); expiry does not remove the retained credential record, so revoke
+expired credentials to reclaim capacity. Issued tokens remain ephemeral across
+reset, restart, checkpoint restore, and deletion of their owning WABA.
