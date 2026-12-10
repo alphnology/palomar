@@ -60,6 +60,10 @@ jobs:
       - run: sh scripts/preflight.sh
         env:
           PALOMAR_CHECK_UI: "1"
+      # The preflight debug build fills the runner disk before Playwright installs its
+      # browser; the browser tests serve ui/dist and never need target/debug.
+      - name: Free debug build output
+        run: rm -rf target/debug
       - run: npx --prefix ui playwright install --with-deps chromium
       - run: npm run test:browser --prefix ui
       - name: Retain browser validation evidence
@@ -72,7 +76,4 @@ jobs:
           path: |
             ui/playwright-report/
             ui/test-results/
-      # The debug build from preflight fills the runner disk before the release build.
-      - name: Free debug build output
-        run: rm -rf target/debug
       - run: cargo build --release --features embed-ui --locked
