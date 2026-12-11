@@ -548,7 +548,7 @@ impl AppState {
     ) -> Message {
         Message {
             waba_id: waba.into(),
-            id: self.resource_id("wamid.palomar"),
+            id: self.message_id(),
             phone_number_id: phone.into(),
             wa_id: recipient.into(),
             direction,

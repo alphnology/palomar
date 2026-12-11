@@ -49,6 +49,8 @@ pub(crate) struct Inner {
     pub transport: Arc<dyn crate::transport::WebhookTransport>,
     pub delivery: crate::delivery::Runtime,
     pub(crate) resource_sequence: AtomicU64,
+    /// Per-process segment in message IDs; unset under an injected clock (tests).
+    pub(crate) message_run: std::sync::OnceLock<String>,
     /// The last manifest written; serializes checkpoint writers.
     pub(crate) checkpoint: Mutex<Option<crate::persistence::Written>>,
     /// Signals the checkpoint worker that persisted state may have changed.
@@ -91,7 +93,19 @@ pub(crate) struct LoggedError {
 impl AppState {
     #[must_use]
     pub fn new(config: Config) -> Self {
-        Self::with_clock(config, Arc::new(WallClock))
+        let state = Self::with_clock(config, Arc::new(WallClock));
+        // Without persistence every process restarts its counter at 1. A per-process run
+        // segment keeps message IDs unique across restarts, as clients deduplicate on them.
+        let mut run = [0u8; 4];
+        if getrandom::fill(&mut run).is_ok() {
+            let run = run.iter().fold(String::with_capacity(8), |mut hex, byte| {
+                use std::fmt::Write as _;
+                let _ = write!(hex, "{byte:02x}");
+                hex
+            });
+            let _ = state.inner.message_run.set(run);
+        }
+        state
     }
 
     /// Construct isolated state with a replaceable clock for deterministic contract tests.
@@ -133,6 +147,7 @@ impl AppState {
                 transport,
                 delivery: crate::delivery::Runtime::new(),
                 resource_sequence: AtomicU64::new(1),
+                message_run: std::sync::OnceLock::new(),
                 checkpoint: Mutex::new(None),
                 changed: tokio::sync::Notify::new(),
             }),
@@ -219,6 +234,15 @@ impl AppState {
             ))
     }
 
+    /// Message IDs carry the process run segment when one is set (production); contract
+    /// tests built with an injected clock keep fully deterministic IDs.
+    pub(crate) fn message_id(&self) -> String {
+        match self.inner.message_run.get() {
+            Some(run) => self.resource_id(&format!("wamid.palomar.{run}")),
+            None => self.resource_id("wamid.palomar"),
+        }
+    }
+
     pub(crate) fn resource_id(&self, prefix: &str) -> String {
         let sequence = self.inner.resource_sequence.fetch_add(1, Ordering::Relaxed);
         self.inner.changed.notify_one();
@@ -296,5 +320,33 @@ impl AppState {
             },
         });
         (event, receiver)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::{CommandFactory, FromArgMatches};
+
+    fn config() -> Config {
+        let matches = Config::command()
+            .mut_args(|arg| arg.env(None::<&str>))
+            .get_matches_from(["palomar"]);
+        Config::from_arg_matches(&matches).unwrap()
+    }
+
+    #[test]
+    fn message_ids_differ_across_processes_but_stay_deterministic_under_a_test_clock() {
+        let first = AppState::new(config()).message_id();
+        let second = AppState::new(config()).message_id();
+        assert_ne!(first, second);
+        // The counter stays the last segment, which checkpoint validation reads.
+        assert!(first.starts_with("wamid.palomar."));
+        assert_eq!(first.rsplit('.').next(), Some("0000000000000001"));
+        let clock: Arc<dyn Clock> = Arc::new(WallClock);
+        assert_eq!(
+            AppState::with_clock(config(), clock).message_id(),
+            "wamid.palomar.0000000000000001"
+        );
     }
 }

@@ -40,7 +40,9 @@ Emulator controls are unauthenticated local development endpoints. Binding to
 State is in memory and is recreated on restart. `POST /_palomar/reset` reseeds the
 resource database, messages, media files, and captured webhooks, and cancels pending work.
 Startup configuration and request diagnostics are retained. Resource IDs are not
-reused within a process, including across resets.
+reused within a process, including across resets. Message IDs also carry a random
+per-process segment (`wamid.palomar.<run>.<counter>`), so a restart without `--persist`
+never reissues an ID a client already stored; other resource IDs restart with the seed.
 
 ## Local browser access
 
