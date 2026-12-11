@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     engine::EngineError,
-    model::{Db, Direction, MessageContent, MessageStatus},
+    model::{Db, Direction, MessageContent},
     params::Params,
 };
 use serde::{Deserialize, Serialize};
@@ -320,7 +320,7 @@ impl Completion {
                         && message.phone_number_id == phone
                         && message.wa_id == user
                         && message.direction == Direction::Outbound
-                        && matches!(message.status, MessageStatus::Delivered | MessageStatus::Read)
+                        && message.status.is_delivered()
                 })
             })
             .and_then(|message| {

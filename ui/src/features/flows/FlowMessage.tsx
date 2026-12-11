@@ -27,7 +27,7 @@ export function FlowMessage({
         disabled={
           disabled ||
           flow.completed ||
-          !["delivered", "read"].includes(message.status)
+          !["delivered", "read", "played"].includes(message.status)
         }
         onClick={() => setOpen(true)}
       >

@@ -9,6 +9,7 @@ const STATUSES: MessageStatus[] = [
   "sent",
   "delivered",
   "read",
+  "played",
   "failed",
 ];
 

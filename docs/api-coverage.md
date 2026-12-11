@@ -36,6 +36,7 @@ Local administration and SSE use `/_palomar/*`.
 - `POST /_palomar/phone_numbers`: provision a local business number.
 - `GET/PUT /_palomar/settings`: inspect/update nonsecret runtime preferences.
 - `POST /_palomar/sessions/{wa_id}/read`: mark delivered business messages read.
+- `POST /_palomar/sessions/{wa_id}/play`: play a delivered business voice message (`message_id`, optional `phone_number_id`); emits `read` if needed, then `played` once. Returns `played: false` for a repeat play.
 - `GET /_palomar/conversations`: chronological message records (each includes its
   user, business number, direction, status, and optional failure).
 - `GET /_palomar/webhooks`: signed captures and delivery attempt records.

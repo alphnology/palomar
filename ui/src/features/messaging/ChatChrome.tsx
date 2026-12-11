@@ -64,7 +64,7 @@ export function MessageMeta({
           aria-hidden="true"
         >
           <path d="m2 7 3 3 8-8" />
-          {(message.status === "read" || message.status === "delivered") && (
+          {["delivered", "read", "played"].includes(message.status) && (
             <path d="m9 9 2 2 8-8" />
           )}
         </svg>
@@ -113,7 +113,7 @@ export function ConversationList({
       message.wa_id === session.wa_id &&
       message.rich?.type !== "reaction" &&
       (message.direction === "inbound" ||
-        ["delivered", "read"].includes(message.status))
+        ["delivered", "read", "played"].includes(message.status))
     )
       latest.set(message.phone_number_id, { message, order });
   });

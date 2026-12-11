@@ -217,7 +217,8 @@
   margin-left: 12px;
 }
 
-.status-read {
+.status-read,
+.status-played {
   color: var(--info-text);
 }
 

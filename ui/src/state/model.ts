@@ -30,7 +30,7 @@ export function appendMessage(
   protectedTargets.add(target(message));
   const settled = messages.findIndex(
     (retained) =>
-      ["delivered", "read", "failed"].includes(retained.status) &&
+      ["delivered", "read", "played", "failed"].includes(retained.status) &&
       !protectedTargets.has(retained.id),
   );
   const index = settled === -1 ? 0 : settled;

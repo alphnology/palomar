@@ -318,7 +318,8 @@
   color: var(--wa-text-soft);
   line-height: 14px;
 }
-.simulator-app .status-read .delivery-ticks {
+.simulator-app .status-read .delivery-ticks,
+.simulator-app .status-played .delivery-ticks {
   color: var(--wa-tick-read);
 }
 .simulator-app .message-actions {

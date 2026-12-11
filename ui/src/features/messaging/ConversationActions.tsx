@@ -33,7 +33,7 @@ export function indexReactions(
       message.phone_number_id !== phone ||
       message.wa_id !== user ||
       message.rich?.type !== "reaction" ||
-      !["delivered", "read"].includes(message.status)
+      !["delivered", "read", "played"].includes(message.status)
     )
       continue;
     const { message_id, emoji } = message.rich.data;
@@ -176,7 +176,7 @@ export function ReactionPanel({
   const eligible = (state?.data.messages ?? [])
     .filter(
       (message) =>
-        ["delivered", "read"].includes(message.status) &&
+        ["delivered", "read", "played"].includes(message.status) &&
         message.rich?.type !== "reaction" &&
         Number(message.timestamp) >= cutoff,
     )

@@ -30,7 +30,10 @@ SDK references; emulator bounds are intentionally explicit.
 ```
 
 Inbound media uses an uploaded ID owned by the receiving business number. Audio may
-carry `"voice": true` for a recorded voice note; the signed webhook's `audio` object always
+carry `"voice": true` for a recorded voice note. A business voice message reaches Meta's
+[`played` status](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/status)
+after `read` when the simulated user plays it (`POST /_palomar/sessions/{wa_id}/play`);
+`played` is reported once and carries no pricing. For inbound audio, the signed webhook's `audio` object always
 includes `voice` (`false` when unset), following Meta's audio webhook template, which lists
 it without an "only included if" note. The
 simulator's paperclip stores a local file through `POST /_palomar/media` and sends it;

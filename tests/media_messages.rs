@@ -618,3 +618,86 @@ async fn the_voice_flag_marks_audio_voice_messages_in_both_directions() {
     input["audio"]["voice"] = json!("yes");
     assert_eq!(send(&app, input).await.0, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test(start_paused = true)]
+async fn playing_a_delivered_voice_message_reads_it_then_reports_played_once() {
+    let (app, _) = application(&[]);
+    let ogg = b"OggS\0\x02\0\0OpusHead\x01\x01";
+    let media = upload(&app, "audio/ogg; codecs=opus", ogg).await;
+    let mut voice = payload("audio", &media);
+    voice["audio"]["voice"] = json!(true);
+    let id = send(&app, voice).await.1["messages"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let basic = send(&app, payload("audio", &media)).await.1["messages"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let play = |message: &str| json!({"message_id": message});
+    let path = "/_palomar/sessions/15551230001/play";
+    // Not delivered yet.
+    assert_eq!(
+        call(&app, Method::POST, path, Some(play(&id))).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    tick(100).await;
+    tick(100).await;
+    tick(100).await;
+    let (status, body) = call(&app, Method::POST, path, Some(play(&id))).await;
+    assert_eq!(
+        (status, body),
+        (StatusCode::OK, json!({"success": true, "played": true}))
+    );
+    let hooks = call(&app, Method::GET, "/_palomar/webhooks", None).await.1;
+    let statuses: Vec<_> = hooks["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|hook| {
+            let body: Value = serde_json::from_str(hook["body"].as_str().unwrap()).unwrap();
+            let status = body["entry"][0]["changes"][0]["value"]["statuses"][0].clone();
+            (status["id"] == id).then_some(status)
+        })
+        .collect();
+    let names: Vec<_> = statuses
+        .iter()
+        .map(|status| status["status"].clone())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            json!("sent"),
+            json!("delivered"),
+            json!("read"),
+            json!("played")
+        ]
+    );
+    // Meta prices only sent and delivered/read; played carries no pricing.
+    assert!(statuses[3].get("pricing").is_none());
+    // A second play emits nothing.
+    assert_eq!(
+        call(&app, Method::POST, path, Some(play(&id))).await.1,
+        json!({"success": true, "played": false})
+    );
+    assert_eq!(
+        call(&app, Method::GET, "/_palomar/webhooks", None).await.1["data"]
+            .as_array()
+            .unwrap()
+            .len(),
+        hooks["data"].as_array().unwrap().len()
+    );
+    // Basic audio cannot be played.
+    assert_eq!(
+        call(&app, Method::POST, path, Some(play(&basic))).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    let recorded = messages(&app).await;
+    let voice = recorded
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|message| message["id"] == id)
+        .unwrap();
+    assert_eq!(voice["status"], "played");
+}

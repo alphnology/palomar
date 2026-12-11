@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     engine::EngineError,
     media_send::{MediaKind, SentMedia},
-    model::{Db, Direction, MessageContent, MessageStatus},
+    model::{Db, Direction, MessageContent},
     template_components::{self, Button, Component, HeaderFormat, ParameterFormat},
     templates::{Category, Status},
 };
@@ -436,10 +436,7 @@ impl ButtonReply {
                         && message.phone_number_id == phone
                         && message.wa_id == recipient
                         && message.direction == Direction::Outbound
-                        && matches!(
-                            message.status,
-                            MessageStatus::Delivered | MessageStatus::Read
-                        )
+                        && message.status.is_delivered()
                 })
             })
             .and_then(|message| match &message.content {

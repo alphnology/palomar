@@ -144,7 +144,7 @@ export interface FiredFault {
   recipient: string | null;
 }
 export type MessageStatus =
-  "accepted" | "sent" | "delivered" | "read" | "failed";
+  "accepted" | "sent" | "delivered" | "read" | "played" | "failed";
 export interface RenderedTemplate {
   id: string;
   name: string;

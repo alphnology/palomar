@@ -15,6 +15,8 @@ pub enum MessageStatus {
     Sent,
     Delivered,
     Read,
+    /// The first play of a business voice message; follows `read`.
+    Played,
     Failed,
 }
 
@@ -27,7 +29,13 @@ impl MessageStatus {
             (Self::Accepted, Self::Sent | Self::Failed)
                 | (Self::Sent, Self::Delivered | Self::Failed)
                 | (Self::Delivered, Self::Read)
+                | (Self::Read, Self::Played)
         )
+    }
+    /// Delivered to the user's device, whether or not it has been read or played.
+    #[must_use]
+    pub const fn is_delivered(self) -> bool {
+        matches!(self, Self::Delivered | Self::Read | Self::Played)
     }
     /// Advance only along a valid lifecycle edge; rejected transitions leave the status unchanged.
     pub fn transition_to(&mut self, next: Self) -> bool {

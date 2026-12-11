@@ -320,6 +320,27 @@ pub(crate) async fn read(
         .map_err(|error| GraphError::engine(&trace, error))
 }
 
+pub(crate) async fn play(
+    State(state): State<AppState>,
+    Extension(trace): Extension<RequestId>,
+    path: Result<Path<String>, PathRejection>,
+    request: Request,
+) -> Result<Json<Value>, GraphError> {
+    let Path(recipient) =
+        path.map_err(|_| GraphError::invalid(&trace, "Invalid route encoding."))?;
+    let params = Params::parse(request, &trace).await?;
+    let result = (|| {
+        state.play_outbound(
+            params.string("phone_number_id")?.unwrap_or(PHONE_ID),
+            wa_id(&recipient)?,
+            params.required("message_id")?,
+        )
+    })();
+    result
+        .map(|played| Json(json!({"success": true, "played": played})))
+        .map_err(|error| GraphError::engine(&trace, error))
+}
+
 pub(crate) async fn templates(State(state): State<AppState>) -> Json<Value> {
     Json(json!({"data":state.inner.db.read().templates.values().collect::<Vec<_>>()}))
 }

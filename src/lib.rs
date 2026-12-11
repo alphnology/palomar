@@ -174,6 +174,7 @@ pub fn router(state: AppState) -> Router {
             post(control::inbound),
         )
         .route("/_palomar/sessions/{wa_id}/read", post(control::read))
+        .route("/_palomar/sessions/{wa_id}/play", post(control::play))
         .route(
             "/{version}/{id}/message_qrdls/{code}",
             any(graph::qr::individual),

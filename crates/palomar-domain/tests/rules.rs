@@ -19,11 +19,15 @@ fn delivery_cannot_skip_steps_rewind_or_leave_a_terminal_state() {
     assert!(status.transition_to(MessageStatus::Delivered));
     assert!(!status.transition_to(MessageStatus::Failed));
     assert!(status.transition_to(MessageStatus::Read));
+    assert!(!status.transition_to(MessageStatus::Read));
+    assert!(status.transition_to(MessageStatus::Played));
+    assert!(status.is_delivered());
     for next in [
         MessageStatus::Accepted,
         MessageStatus::Sent,
         MessageStatus::Delivered,
         MessageStatus::Read,
+        MessageStatus::Played,
         MessageStatus::Failed,
     ] {
         assert!(!status.transition_to(next));

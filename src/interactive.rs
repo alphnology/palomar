@@ -3,7 +3,7 @@
 
 use crate::{
     engine::EngineError,
-    model::{Db, Direction, MessageContent, MessageStatus},
+    model::{Db, Direction, MessageContent},
     params::Params,
     rich_messages::RichContent,
 };
@@ -328,10 +328,7 @@ impl Reply {
                     && message.phone_number_id == phone
                     && message.wa_id == recipient
                     && message.direction == Direction::Outbound
-                    && matches!(
-                        message.status,
-                        MessageStatus::Delivered | MessageStatus::Read
-                    )
+                    && message.status.is_delivered()
             })
         });
         let Some(crate::model::Message {

@@ -55,7 +55,7 @@ const MEDIA_ACCEPT = [
 function statusLabel(message: Message): string {
   if (message.status === "failed")
     return `Failed (#${message.error?.code ?? "unknown"})`;
-  return `${message.status[0]?.toUpperCase()}${message.status.slice(1)}${message.status === "read" || message.status === "delivered" ? " ✓✓" : message.status === "sent" ? " ✓" : ""}`;
+  return `${message.status[0]?.toUpperCase()}${message.status.slice(1)}${["delivered", "read", "played"].includes(message.status) ? " ✓✓" : message.status === "sent" ? " ✓" : ""}`;
 }
 
 export function ChatPhone({
@@ -117,7 +117,8 @@ export function ChatPhone({
       (message) =>
         message.direction === "inbound" ||
         message.status === "delivered" ||
-        message.status === "read",
+        message.status === "read" ||
+        message.status === "played",
     );
   // A wa.me/QR link with pre-filled text opened this chat; WhatsApp then
   // dismisses the ice breakers.

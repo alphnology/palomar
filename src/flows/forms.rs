@@ -7,7 +7,7 @@ use crate::{
     engine::{EngineError, MessageContext, Outbound, Submission},
     errors::GraphError,
     events::{EventBus, EventKind},
-    model::{Db, Direction, MessageContent, MessageStatus},
+    model::{Db, Direction, MessageContent},
     params::{Params, wa_id},
     state::{AppState, RequestId},
 };
@@ -152,7 +152,7 @@ fn offer(db: &Db, id: &str, phone: &str, user: &str) -> Result<Sent, EngineError
                 && m.phone_number_id == phone
                 && m.wa_id == user
                 && m.direction == Direction::Outbound
-                && matches!(m.status, MessageStatus::Delivered | MessageStatus::Read)
+                && m.status.is_delivered()
         })
         .and_then(|m| match &m.content {
             MessageContent::Flow { flow, .. } if flow.endpoint => Some(flow.as_ref().clone()),

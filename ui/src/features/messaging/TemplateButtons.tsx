@@ -23,7 +23,7 @@ export function TemplateButtons({
   const buttons = message.template?.buttons ?? [];
   if (!buttons.length) return null;
   // Meta reports quick-reply taps only for a template message the user has received.
-  const received = ["delivered", "read"].includes(message.status);
+  const received = ["delivered", "read", "played"].includes(message.status);
   return (
     <div className="template-buttons">
       {buttons.map((button, index) => {

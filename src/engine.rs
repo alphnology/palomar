@@ -506,6 +506,60 @@ impl AppState {
         })
     }
 
+    /// A simulated user plays a business voice message. Meta reports `played` once, the
+    /// first time, after `read`; playing a delivered message reads it first. Returns
+    /// whether a `played` status was emitted.
+    pub(crate) fn play_outbound(
+        &self,
+        phone: &str,
+        recipient: &str,
+        id: &str,
+    ) -> Result<bool, EngineError> {
+        self.mutate(|db, events| {
+            self.ensure_running()?;
+            validate_phone(db, phone)?;
+            if !db
+                .sessions
+                .get(recipient)
+                .is_some_and(|session| session.online)
+            {
+                return Err(EngineError::Invalid(
+                    "The simulated user must exist and be online to play messages.",
+                ));
+            }
+            let message = db
+                .messages
+                .iter()
+                .find(|message| {
+                    message.id == id
+                        && message.phone_number_id == phone
+                        && message.wa_id == recipient
+                        && message.direction == Direction::Outbound
+                })
+                .ok_or(EngineError::Invalid(
+                    "Play a business message sent to this user.",
+                ))?;
+            if !matches!(&message.content, MessageContent::Media { media, .. } if media.voice) {
+                return Err(EngineError::Invalid("Only voice messages can be played."));
+            }
+            match message.status {
+                MessageStatus::Played => Ok(false),
+                MessageStatus::Delivered => {
+                    self.transition(db, events, id, MessageStatus::Read, None)?;
+                    self.transition(db, events, id, MessageStatus::Played, None)?;
+                    Ok(true)
+                }
+                MessageStatus::Read => {
+                    self.transition(db, events, id, MessageStatus::Played, None)?;
+                    Ok(true)
+                }
+                _ => Err(EngineError::Invalid(
+                    "A voice message can be played once it is delivered.",
+                )),
+            }
+        })
+    }
+
     pub(crate) fn read_outbound(&self, phone: &str, recipient: &str) -> Result<usize, EngineError> {
         self.mutate(|db, events| {
             self.ensure_running()?;
@@ -596,7 +650,10 @@ impl AppState {
                 message.read_due = Some(tokio::time::Instant::now() + delay);
                 self.wake_activity();
             }
-        } else if matches!(next, MessageStatus::Read | MessageStatus::Failed) {
+        } else if matches!(
+            next,
+            MessageStatus::Read | MessageStatus::Played | MessageStatus::Failed
+        ) {
             message.read_due = None;
         }
         let timestamp = self.now().to_string();
@@ -727,7 +784,7 @@ fn ensure_room(db: &Db, incoming: &MessageContent) -> Result<Option<usize>, Engi
         .chain(reaction_target(incoming))
         .collect();
     db.messages.iter().position(|message| {
-        matches!(message.status, MessageStatus::Delivered | MessageStatus::Read | MessageStatus::Failed)
+        (message.status.is_delivered() || message.status == MessageStatus::Failed)
             && !protected.contains(message.id.as_str())
     }).map(Some).ok_or(EngineError::Throughput(
         "Retained messages are pending or needed by pending reactions; retry after delivery progresses.",

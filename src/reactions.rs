@@ -2,7 +2,7 @@
 
 use crate::{
     engine::EngineError,
-    model::{Db, MessageContent, MessageStatus},
+    model::{Db, MessageContent},
     params::Params,
     rich_messages::RichContent,
 };
@@ -41,10 +41,7 @@ impl Reaction {
             message.id == self.message_id
                 && message.phone_number_id == phone
                 && message.wa_id == user
-                && matches!(
-                    message.status,
-                    MessageStatus::Delivered | MessageStatus::Read
-                )
+                && message.status.is_delivered()
                 && !matches!(
                     message.content,
                     MessageContent::Rich {

@@ -391,7 +391,7 @@ function message(value: unknown): value is Message {
     [value.template, value.media, value.rich, value.flow].filter(
       (item) => item !== undefined,
     ).length <= 1 &&
-    ["accepted", "sent", "delivered", "read", "failed"].includes(
+    ["accepted", "sent", "delivered", "read", "played", "failed"].includes(
       String(value.status),
     ) &&
     typeof value.timestamp === "string" &&
