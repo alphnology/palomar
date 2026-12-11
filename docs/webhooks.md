@@ -51,6 +51,19 @@ keeps app fields and WABA activation separate; deleting the WABA subscription di
 forwarding for new captures. The [Meta collection](https://www.postman.com/meta/whatsapp-business-platform/request/13382743-1293399e-36eb-47a3-8b15-4a0fe8f2a9c4)
 provides the WABA override reference.
 
+On Meta the app's field subscription is set once in the App Dashboard, so many clients
+only call `POST /{waba}/subscribed_apps` and set a phone `webhook_configuration`. Against
+Palomar that leaves every capture `not_subscribed`, because no app fields are subscribed.
+Subscribe them once, then redeliver any held capture with
+`POST /_palomar/webhooks/{id}/redeliver`:
+
+```sh
+curl -X POST -H 'Authorization: Bearer EMULATOR_TOKEN' \
+  http://127.0.0.1:4590/v26.0/1000000000000001/subscriptions \
+  -d object=whatsapp_business_account -d callback_url=https://app.example/webhook \
+  -d verify_token=token -d fields=messages,message_template_status_update
+```
+
 Every capture preserves its exact UTF-8 `body` and `X-Hub-Signature-256` HMAC-SHA256
 header. Signature verification uses `PALOMAR_APP_SECRET`; do not reformat the body before
 checking its signature. Signed POSTs contain no Graph authorization token.
