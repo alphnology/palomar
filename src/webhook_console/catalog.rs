@@ -118,6 +118,12 @@ pub(super) const FIELDS: &[Field] = &[
     field("flows", "Flow events (not implemented)", false, &[]),
     field("calls", "Call events (not implemented)", false, &[]),
     field(
+        "smb_message_echoes",
+        "WhatsApp Business app message echoes (not implemented)",
+        false,
+        &[],
+    ),
+    field(
         "user_preferences",
         "User preferences (not implemented)",
         false,

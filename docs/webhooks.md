@@ -101,7 +101,8 @@ Each catalog row shows its support level, version, Test action, and subscription
 Only `v26.0` is currently implemented. Other versions are rejected rather than relabeled.
 `messages` and `message_template_status_update` have live producers and synthetic tests.
 `account_update` and `phone_number_quality_update` offer **Synthetic test only**
-scenarios. The remaining entries are explicitly **Not implemented**: subscriptions
+scenarios. The remaining entries, including `smb_message_echoes` (WhatsApp Business
+app echoes for coexistence numbers), are explicitly **Not implemented**: subscriptions
 can be saved, but no events are produced for those fields yet.
 
 **Test** opens a payload preview for an owned phone/account. Message scenarios include

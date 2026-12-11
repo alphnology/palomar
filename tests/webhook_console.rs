@@ -554,3 +554,35 @@ async fn management_tests_require_app_callback_and_owned_phone() {
         "15550009999"
     );
 }
+#[tokio::test]
+async fn smb_message_echoes_is_catalogued_and_saved_with_the_app_subscription() {
+    let (app, _, _) = app();
+    let catalog = call(&app, "GET", "/_palomar/webhook-fields", Value::Null)
+        .await
+        .1;
+    assert!(
+        catalog["data"].as_array().unwrap().iter().any(|field| {
+            field["name"] == "smb_message_echoes" && field["scenarios"] == json!([])
+        })
+    );
+    let saved = call(
+        &app,
+        "POST",
+        "/v26.0/1000000000000001/subscriptions",
+        json!({"object":"whatsapp_business_account","callback_url":"http://receiver.test/cb","verify_token":"verify","fields":"messages,smb_message_echoes"}),
+    )
+    .await;
+    assert_eq!(saved.0, StatusCode::OK, "{saved:?}");
+    let graph = call(
+        &app,
+        "GET",
+        "/v26.0/1000000000000001/subscriptions",
+        Value::Null,
+    )
+    .await
+    .1;
+    assert_eq!(
+        graph["data"][0]["fields"],
+        json!([{"name":"messages","version":"v26.0"},{"name":"smb_message_echoes","version":"v26.0"}])
+    );
+}

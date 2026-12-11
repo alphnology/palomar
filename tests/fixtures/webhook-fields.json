@@ -169,6 +169,16 @@
       ]
     },
     {
+      "description": "WhatsApp Business app message echoes (not implemented)",
+      "live": false,
+      "name": "smb_message_echoes",
+      "requires_phone": false,
+      "scenarios": [],
+      "versions": [
+        "v26.0"
+      ]
+    },
+    {
       "description": "User preferences (not implemented)",
       "live": false,
       "name": "user_preferences",
