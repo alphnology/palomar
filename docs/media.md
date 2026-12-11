@@ -40,8 +40,11 @@ These limits follow the [supported media families](https://docs.aws.amazon.com/s
 Palomar checks basic signatures, UTF-8 text, and an Ogg Opus marker. It does not
 fully decode containers, validate codecs, or enforce sticker dimensions. Signature
 fixtures deliberately exercise this subset; acceptance does not prove Meta acceptance.
-Outbound messages support uploaded IDs as described below. Inbound media, external
-URL fetching and Range requests are not implemented yet. Opt-in checkpoints retain media files across restarts (see Persistence).
+Outbound messages accept an uploaded ID ([Sending uploaded media](#sending-uploaded-media))
+or a `link` that Palomar downloads before sending ([Sending media by link](#sending-media-by-link)).
+Simulated users send inbound media from files stored with `POST /_palomar/media`
+(see [messaging](messaging.md#structured-messages-and-inbound-attachments)). Range requests on downloads are not implemented.
+Opt-in checkpoints retain media files across restarts (see Persistence).
 
 Storage is in memory: at most 128 files and 128 MiB total by default. Configure
 `--media-store-bytes` between 1 byte and 512 MiB. Full storage returns HTTP 429;
