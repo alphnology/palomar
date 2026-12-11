@@ -262,6 +262,14 @@ pub(super) fn details(state: &AppState, id: &str) -> Result<Value, EngineError> 
         .phone_settings
         .get(id)
         .ok_or(EngineError::Invalid("Unknown business phone number."))?;
+    // NOT_APPLICABLE is a documented platform value; Meta does not say when it applies, so
+    // Palomar reports it until the number is registered on Cloud API. Meta documents no
+    // throughput levels, so throughput keeps its default.
+    let platform_type = if settings.registration() == Registration::Registered {
+        "CLOUD_API"
+    } else {
+        "NOT_APPLICABLE"
+    };
     let mut details = json!({
         "id": id,
         "display_phone_number": phone.display_number,
@@ -276,7 +284,7 @@ pub(super) fn details(state: &AppState, id: &str) -> Result<Value, EngineError> 
         "health_status": super::nodes::health_status(&db, &phone.waba_id, Some(id)),
         "webhook_configuration": super::nodes::webhook_configuration(&db, &phone.waba_id, id),
         "throughput": {"level": "STANDARD"},
-        "platform_type": "CLOUD_API",
+        "platform_type": platform_type,
         "conversational_automation": settings.conversational_automation(),
     });
     if let Some(change) = settings.name_change() {

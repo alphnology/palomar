@@ -74,6 +74,11 @@ async fn deregistration_gates_new_messages_and_registration_requires_the_saved_p
     assert_eq!(post(&app, "/deregister", json!({})).await.0, StatusCode::OK);
     assert_eq!(post(&app, "/deregister", json!({})).await.0, StatusCode::OK);
     assert_eq!(settings(&app).await["registration"], "deregistered");
+    let provisioning = format!("{PHONE}?fields=status,throughput,platform_type");
+    assert_eq!(
+        call(&app, Method::GET, &provisioning, None).await.1,
+        json!({"id":"1000000000000201","status":"DISCONNECTED","throughput":{"level":"STANDARD"},"platform_type":"NOT_APPLICABLE"})
+    );
     let (status, error) = post(&app, "/messages", message()).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(error["error"]["code"], 133_010);
@@ -107,6 +112,10 @@ async fn deregistration_gates_new_messages_and_registration_requires_the_saved_p
         .await
         .0,
         StatusCode::OK
+    );
+    assert_eq!(
+        call(&app, Method::GET, &provisioning, None).await.1,
+        json!({"id":"1000000000000201","status":"CONNECTED","throughput":{"level":"STANDARD"},"platform_type":"CLOUD_API"})
     );
     assert_eq!(post(&app, "/messages", message()).await.0, StatusCode::OK);
 }

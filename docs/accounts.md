@@ -131,7 +131,9 @@ The limits use [Meta's v23 OpenAPI profile schema](https://github.com/facebook/o
 Phone node reads retain their original default fields. Explicit `fields` additionally
 expose `status`, `code_verification_status`, `quality_rating`, `name_status`,
 `whatsapp_business_manager_messaging_limit` (and the deprecated `messaging_limit_tier`),
-`health_status`, `webhook_configuration`, `throughput`, and `platform_type`. The same
+`health_status`, `webhook_configuration`, `throughput`, and `platform_type`.
+`platform_type` is `NOT_APPLICABLE` until the number is registered, then `CLOUD_API`;
+Meta lists that value but does not document when it applies. The same
 fields work on `GET /{waba}/phone_numbers`, and an unknown field fails either read.
 `webhook_configuration` lists only the configured `phone_number`,
 `whatsapp_business_account`, and `application` callbacks. Registration and verification
