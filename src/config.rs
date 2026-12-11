@@ -76,6 +76,8 @@ pub struct Config {
     pub media_store_bytes: u64,
     #[arg(skip)]
     public_url: Option<reqwest::Url>,
+    #[arg(skip)]
+    allowed_origins: Vec<reqwest::Url>,
     /// Token accepted in strict mode. Set through the environment, not argv.
     #[arg(skip = SecretString::from("EMULATOR_TOKEN"))]
     token: SecretString,
@@ -96,6 +98,23 @@ pub enum ConfigError {
     InvalidAppSecret,
     #[error("PALOMAR_PUBLIC_URL must be an HTTP(S) origin without credentials, query, or fragment")]
     InvalidPublicUrl,
+    #[error(
+        "PALOMAR_ALLOWED_ORIGINS must be comma-separated HTTP(S) origins without credentials, query, or fragment"
+    )]
+    InvalidAllowedOrigins,
+}
+
+/// A bare HTTP(S) origin: no credentials, path, query, or fragment.
+fn parse_origin(value: &str) -> Option<reqwest::Url> {
+    let url = reqwest::Url::parse(value).ok()?;
+    (matches!(url.scheme(), "http" | "https")
+        && url.host_str().is_some()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.path() == "/"
+        && url.query().is_none()
+        && url.fragment().is_none())
+    .then_some(url)
 }
 
 impl Config {
@@ -115,10 +134,15 @@ impl Config {
             Err(std::env::VarError::NotPresent) => Ok(config),
             Err(std::env::VarError::NotUnicode(_)) => Err(ConfigError::InvalidAppSecret),
         }?;
-        match std::env::var("PALOMAR_PUBLIC_URL") {
+        let config = match std::env::var("PALOMAR_PUBLIC_URL") {
             Ok(url) => config.with_public_url(&url),
             Err(std::env::VarError::NotPresent) => Ok(config),
             Err(std::env::VarError::NotUnicode(_)) => Err(ConfigError::InvalidPublicUrl),
+        }?;
+        match std::env::var("PALOMAR_ALLOWED_ORIGINS") {
+            Ok(origins) => config.with_allowed_origins(&origins),
+            Err(std::env::VarError::NotPresent) => Ok(config),
+            Err(std::env::VarError::NotUnicode(_)) => Err(ConfigError::InvalidAllowedOrigins),
         }
     }
 
@@ -139,19 +163,28 @@ impl Config {
     /// # Errors
     /// Rejects URLs with paths, credentials, queries, or fragments.
     pub fn with_public_url(mut self, value: &str) -> Result<Self, ConfigError> {
-        let url = reqwest::Url::parse(value).map_err(|_| ConfigError::InvalidPublicUrl)?;
-        if !matches!(url.scheme(), "http" | "https")
-            || url.host_str().is_none()
-            || !url.username().is_empty()
-            || url.password().is_some()
-            || url.path() != "/"
-            || url.query().is_some()
-            || url.fragment().is_some()
-        {
-            return Err(ConfigError::InvalidPublicUrl);
-        }
-        self.public_url = Some(url);
+        self.public_url = Some(parse_origin(value).ok_or(ConfigError::InvalidPublicUrl)?);
         Ok(self)
+    }
+
+    /// Accept further origins this instance is reached at (a LAN hostname next to the
+    /// public URL, say). Media URLs and the advertised base URL still use the public URL.
+    ///
+    /// # Errors
+    /// Rejects an empty list and any entry that is not a bare HTTP(S) origin.
+    pub fn with_allowed_origins(mut self, value: &str) -> Result<Self, ConfigError> {
+        let origins = value
+            .split(',')
+            .map(|entry| parse_origin(entry.trim()))
+            .collect::<Option<Vec<_>>>()
+            .ok_or(ConfigError::InvalidAllowedOrigins)?;
+        self.allowed_origins = origins;
+        Ok(self)
+    }
+
+    /// Origins accepted in addition to the public URL and loopback.
+    pub(crate) fn allowed_origins(&self) -> &[reqwest::Url] {
+        &self.allowed_origins
     }
 
     /// The origin clients should use: the public URL, or the listener with an

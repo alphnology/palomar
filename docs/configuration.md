@@ -25,6 +25,7 @@ Flags override their corresponding environment variables. Defaults are determini
 | `--media-store-bytes` | `PALOMAR_MEDIA_STORE_BYTES` | `134217728` (128 MiB) |
 | `--allow-http-flow-endpoints` | `PALOMAR_ALLOW_HTTP_FLOW_ENDPOINTS` | `false` |
 | Environment only | `PALOMAR_PUBLIC_URL` | Listener origin |
+| Environment only | `PALOMAR_ALLOWED_ORIGINS` | None |
 
 `lenient` accepts any nonempty nonreserved token without whitespace as an admin.
 `strict` accepts the configured admin token and valid issued credentials. Tokens
@@ -49,7 +50,10 @@ never reissues an ID a client already stored; other resource IDs restart with th
 Requests require a loopback Host/authority or the exact configured listener/public
 origin. `localhost`, loopback IPs (including IPv6), and mapped loopback Docker ports
 are accepted. For LAN/proxy names, set `PALOMAR_PUBLIC_URL` to the intended origin;
-binding `0.0.0.0` does not allow arbitrary hostnames. Forwarded headers are not trusted.
+binding `0.0.0.0` does not allow arbitrary hostnames. When the same instance is reached
+under more than one name (a container service name and a LAN hostname, say), list the
+others in `PALOMAR_ALLOWED_ORIGINS`, comma-separated (for example
+`http://palomar:4590,http://devbox.lan:4590`); media URLs still use the public origin. Forwarded headers are not trusted.
 Browser Origin must match the request/public origin; the loopback Vite origin on
 HTTP port 5173 is also allowed through the development proxy. Null/hostile origins
 and cross-site requests without a trusted Origin are rejected before bodies or SSE.

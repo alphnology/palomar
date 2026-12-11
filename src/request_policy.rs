@@ -58,12 +58,17 @@ pub(crate) fn check(
         return Err(reject());
     }
     let public = origin(&config.base_url()).ok_or_else(reject)?;
-    let is_public = origin(&format!("{}://{authority}", public.scheme()))
-        .is_some_and(|candidate| candidate.origin() == public.origin());
-    if !loopback(authority.host()) && !is_public {
+    let addressed = |trusted: &&reqwest::Url| {
+        origin(&format!("{}://{authority}", trusted.scheme()))
+            .is_some_and(|candidate| candidate.origin() == trusted.origin())
+    };
+    let named = std::iter::once(&public)
+        .chain(config.allowed_origins())
+        .find(addressed);
+    if !loopback(authority.host()) && named.is_none() {
         return Err(reject());
     }
-    let scheme = if is_public { public.scheme() } else { "http" };
+    let scheme = named.map_or("http", |trusted| trusted.scheme());
     let own = origin(&format!("{scheme}://{authority}")).ok_or_else(reject)?;
     let mut origins = request.headers().get_all(header::ORIGIN).iter();
     let browser_origin = origins
@@ -188,6 +193,52 @@ mod tests {
             )
             .is_err()
         );
+    }
+    #[test]
+    fn allowed_origins_are_accepted_next_to_the_public_url() {
+        for invalid in [
+            "",
+            "http://devbox:4590,",
+            "http://devbox:4590/path",
+            "ftp://devbox",
+        ] {
+            assert!(
+                config().with_allowed_origins(invalid).is_err(),
+                "{invalid:?}"
+            );
+        }
+        let config = config()
+            .with_public_url("http://10.0.0.5:4590")
+            .unwrap()
+            .with_allowed_origins("http://devbox:4590, https://emulator.test")
+            .unwrap();
+        for (host, origin, allowed) in [
+            ("10.0.0.5:4590", None, true),
+            ("devbox:4590", None, true),
+            ("devbox:4590", Some("http://devbox:4590"), true),
+            ("emulator.test", Some("https://emulator.test"), true),
+            ("devbox:4591", None, false),
+            ("devbox.attacker.test:4590", None, false),
+            ("devbox:4590", Some("http://evil.test"), false),
+        ] {
+            let mut request = Request::builder()
+                .method("POST")
+                .uri("/_palomar/reset")
+                .header("host", host);
+            if let Some(value) = origin {
+                request = request.header("origin", value);
+            }
+            assert_eq!(
+                check(
+                    &config,
+                    &request.body(Body::empty()).unwrap(),
+                    &RequestId("allowed".into())
+                )
+                .is_ok(),
+                allowed,
+                "{host} {origin:?}"
+            );
+        }
     }
     #[test]
     fn read_only_document_navigations_and_health_probes_are_allowed() {
