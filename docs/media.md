@@ -80,6 +80,11 @@ curl -H 'Authorization: Bearer EMULATOR_TOKEN' -H 'Content-Type: application/jso
   -d '{"messaging_product":"whatsapp","to":"15551230001","type":"document","document":{"id":"MEDIA_ID","caption":"Your document","filename":"report.txt"}}'
 ```
 
+Audio objects accept Meta's optional boolean
+[`voice`](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/audio-messages):
+`true` sends a voice message (Meta requires an Ogg/Opus file), `false` or omitted sends
+basic audio. Other media types reject `voice`.
+
 Use `type=image|document|audio|video|sticker` with a matching object. The uploaded ID
 must exist and belong to the sending phone. JPEG/PNG map to image, WebP to sticker,
 audio/video MIME families to their corresponding types, and the supported text/PDF/

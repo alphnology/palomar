@@ -83,6 +83,10 @@ pub(crate) struct MediaInput {
     caption: Option<String>,
     #[serde(default)]
     filename: Option<String>,
+    /// Audio only: `true` marks a voice message (Meta requires Ogg/Opus but documents no
+    /// rejection for other files, only failed transcription).
+    #[serde(default)]
+    voice: Option<bool>,
 }
 #[derive(Debug)]
 pub(crate) struct MediaSend {
@@ -102,6 +106,9 @@ pub(crate) struct SentMedia {
     /// empty until the download succeeds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<String>,
+    /// A voice message rather than a basic audio message (audio only).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub voice: bool,
 }
 
 impl SentMedia {
@@ -123,6 +130,7 @@ impl SentMedia {
             sha256: String::new(),
             file_size: 0,
             link: Some(link),
+            voice: false,
         })
     }
 }
@@ -159,6 +167,7 @@ pub(crate) fn uploaded(
         sha256: stored.sha256.clone(),
         file_size: stored.file_size,
         link: None,
+        voice: false,
     })
 }
 
@@ -169,6 +178,11 @@ impl MediaSend {
         {
             return Err(EngineError::Invalid(
                 "Audio and sticker messages do not support captions.",
+            ));
+        }
+        if self.input.voice.is_some() && self.kind != MediaKind::Audio {
+            return Err(EngineError::Invalid(
+                "Only audio messages support the voice flag.",
             ));
         }
         if self.input.filename.is_some() && self.kind != MediaKind::Document {
@@ -187,7 +201,8 @@ impl MediaSend {
             ));
         }
         let filename = self.input.filename.as_deref();
-        let media = match (self.input.id, self.input.link) {
+        let voice = self.input.voice.unwrap_or(false);
+        let mut media = match (self.input.id, self.input.link) {
             (Some(id), None) => uploaded(db, phone, self.kind, &id, filename)?,
             (None, Some(link)) => {
                 if !crate::media_links::valid_link(&link) {
@@ -203,6 +218,7 @@ impl MediaSend {
                 ));
             }
         };
+        media.voice = voice;
         Ok(MessageContent::Media { body, media })
     }
 }
@@ -234,6 +250,7 @@ mod tests {
                 link: None,
                 caption: None,
                 filename: None,
+                voice: None,
             },
         }
     }

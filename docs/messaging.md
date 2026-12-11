@@ -29,7 +29,10 @@ SDK references; emulator bounds are intentionally explicit.
 {"messaging_product":"whatsapp","to":"15551230001","type":"location","location":{"latitude":19.4326,"longitude":-99.1332,"name":"Centro"}}
 ```
 
-Inbound media uses an uploaded ID owned by the receiving business number. The
+Inbound media uses an uploaded ID owned by the receiving business number. Audio may
+carry `"voice": true` for a recorded voice note; the signed webhook's `audio` object always
+includes `voice` (`false` when unset), following Meta's audio webhook template, which lists
+it without an "only included if" note. The
 simulator's paperclip stores a local file through `POST /_palomar/media` and sends it;
 the same size and format checks as Graph uploads apply, and the file counts toward the
 media budget. No file is fetched from an external URL.

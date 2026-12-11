@@ -180,6 +180,8 @@ export interface SentMedia {
   /** Media sent by link: `id` is empty, and type, hash and size stay empty until
    * Palomar downloads the link before sending. */
   link?: string;
+  /** Audio sent or received as a voice message rather than a basic audio file. */
+  voice?: boolean;
 }
 export interface Location {
   latitude: number;

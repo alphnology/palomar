@@ -579,3 +579,42 @@ async fn invalid_offline_and_blocked_inbound_media_have_expected_side_effects() 
         json!([])
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn the_voice_flag_marks_audio_voice_messages_in_both_directions() {
+    let (app, _) = application(&[]);
+    let ogg = b"OggS\0\x02\0\0OpusHead\x01\x01";
+    let voice = upload(&app, "audio/ogg; codecs=opus", ogg).await;
+    // Business send, as Meta's audio messages example: {"id": ..., "voice": true}.
+    let mut input = payload("audio", &voice);
+    input["audio"]["voice"] = json!(true);
+    let (status, sent) = send(&app, input).await;
+    assert_eq!(status, StatusCode::OK, "{sent}");
+    assert_eq!(messages(&app).await[0]["media"]["voice"], true);
+
+    // Inbound: the signed webhook carries `voice` on the audio object, true or false.
+    let inbound = "/_palomar/sessions/15551230001/messages";
+    for flag in [Some(true), Some(false), None] {
+        let mut input = payload("audio", &voice);
+        if let Some(flag) = flag {
+            input["audio"]["voice"] = json!(flag);
+        }
+        let (status, body) = call(&app, Method::POST, inbound, Some(input)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let hooks = call(&app, Method::GET, "/_palomar/webhooks", None).await.1;
+        let hook = hooks["data"].as_array().unwrap().last().unwrap();
+        let body: Value = serde_json::from_str(hook["body"].as_str().unwrap()).unwrap();
+        let audio = &body["entry"][0]["changes"][0]["value"]["messages"][0]["audio"];
+        assert_eq!(audio["voice"], flag.unwrap_or(false));
+        assert_eq!(audio["mime_type"], "audio/ogg; codecs=opus");
+    }
+
+    // Only audio takes the flag, and it must be a boolean.
+    let image = upload(&app, "image/png", b"\x89PNG\r\n\x1a\nabc").await;
+    let mut input = payload("image", &image);
+    input["image"]["voice"] = json!(true);
+    assert_eq!(send(&app, input).await.0, StatusCode::BAD_REQUEST);
+    let mut input = payload("audio", &voice);
+    input["audio"]["voice"] = json!("yes");
+    assert_eq!(send(&app, input).await.0, StatusCode::BAD_REQUEST);
+}

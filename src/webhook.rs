@@ -257,6 +257,10 @@ pub(crate) fn inbound_value(db: &Db, message: &Message) -> Value {
         if media.kind == crate::media_send::MediaKind::Sticker {
             attachment["animated"] = json!(false);
         }
+        // Meta's audio webhook template lists `voice` without an "only included if" note.
+        if media.kind == crate::media_send::MediaKind::Audio {
+            attachment["voice"] = json!(media.voice);
+        }
         inbound[key] = attachment;
     }
     if let Some(reply) = &message.reply_to {

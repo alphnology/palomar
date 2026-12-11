@@ -304,7 +304,8 @@ function sentMedia(value: unknown): value is SentMedia {
       ? /^[a-f0-9]{64}$/.test(value.sha256)
       : typeof value.link === "string" &&
         (value.sha256 === "" || /^[a-f0-9]{64}$/.test(value.sha256))) &&
-    integer(value.file_size)
+    integer(value.file_size) &&
+    (value.voice === undefined || typeof value.voice === "boolean")
   );
 }
 function rich(value: unknown): value is RichContent {
