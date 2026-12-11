@@ -485,11 +485,15 @@ impl AppState {
                 events.publish(EventKind::MessageChanged(message.clone()));
                 return Ok(message);
             }
-            let webhook = self.capture(
-                db,
-                &message.timestamp,
-                &webhook::inbound_value(db, &message),
-            )?;
+            let mut value = webhook::inbound_value(db, &message);
+            // Meta's inbound media webhooks carry the download URL next to the media ID.
+            if let MessageContent::Media { media, .. } = &message.content {
+                let url = self
+                    .media_url(&media.id)
+                    .map_err(|_| EngineError::Invalid("Media is not available."))?;
+                value["messages"][0][media.kind.as_str()]["url"] = serde_json::json!(url);
+            }
+            let webhook = self.capture(db, &message.timestamp, &value)?;
             // The window runs from the customer's newest message, so a backdated
             // inbound never moves an existing anchor backwards.
             let anchor = db

@@ -28,6 +28,9 @@ and numeric `file_size`. GET supports `fields`; GET/DELETE optionally check
 `phone_number_id` ownership. Download URLs expire after five minutes and still
 require token authentication. Retrieve metadata again to refresh an expired URL.
 Downloads preserve bytes and use attachment/no-store/nosniff headers.
+Inbound media webhooks carry the same signed, expiring download URL as `url` in the media
+object, next to `id`, `mime_type` and `sha256`, as in Meta's
+[media webhook references](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/image).
 
 | Formats | File limit |
 |---|---|

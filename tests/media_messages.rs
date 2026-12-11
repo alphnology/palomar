@@ -505,7 +505,36 @@ async fn inbound_media_emits_downloadable_cloud_payload_and_opens_service_window
         assert_eq!(inbound[kind]["id"], id);
         assert_eq!(inbound[kind]["mime_type"], mime);
         assert_eq!(inbound[kind]["sha256"], message["data"]["media"]["sha256"]);
-        assert!(inbound[kind].get("url").is_none());
+        // Meta's media webhooks carry the download URL; Palomar's matches GET /{media-id}
+        // at the same instant (the test clock is fixed).
+        let metadata = call(&app, Method::GET, &format!("/v26.0/{id}"), None)
+            .await
+            .1;
+        let url = inbound[kind]["url"].as_str().unwrap();
+        assert_eq!(url, metadata["url"]);
+        let download = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(url.strip_prefix("http://127.0.0.1:4590").unwrap_or(url))
+                    .header("host", "localhost:4590")
+                    .header("authorization", "Bearer EMULATOR_TOKEN")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(download.status(), StatusCode::OK);
+        assert_eq!(
+            download
+                .into_body()
+                .collect()
+                .await
+                .unwrap()
+                .to_bytes()
+                .as_ref(),
+            bytes
+        );
         if kind == "document" {
             assert_eq!(inbound[kind]["caption"], "From the user");
             assert_eq!(inbound[kind]["filename"], "sample.bin");

@@ -446,11 +446,20 @@ impl AppState {
             .get(id)
             .filter(|media| owner.is_none_or(|owner| owner == media.phone_number_id))
             .ok_or(MediaError::Missing)?;
+        Ok(
+            json!({"id":id,"url":self.media_url(id)?,"mime_type":media.mime_type,"sha256":media.sha256,"file_size":media.file_size,"messaging_product":"whatsapp"}),
+        )
+    }
+
+    /// A signed, expiring download URL for stored media, as `GET /{media-id}` returns and
+    /// inbound media webhooks carry.
+    pub(crate) fn media_url(&self, id: &str) -> Result<String, MediaError> {
         let expires = self.now().saturating_add(URL_LIFETIME);
         let signature = self.media_signature(id, expires)?;
-        Ok(
-            json!({"id":id,"url":format!("{}/_media/{id}?expires={expires}&signature={signature}",self.inner.config.base_url()),"mime_type":media.mime_type,"sha256":media.sha256,"file_size":media.file_size,"messaging_product":"whatsapp"}),
-        )
+        Ok(format!(
+            "{}/_media/{id}?expires={expires}&signature={signature}",
+            self.inner.config.base_url()
+        ))
     }
 
     pub(crate) fn delete_media(&self, id: &str, owner: Option<&str>) -> Result<Value, MediaError> {
