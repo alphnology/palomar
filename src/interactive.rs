@@ -118,9 +118,15 @@ fn label(value: &str, maximum: usize) -> bool {
 
 impl Interactive {
     pub fn parse(params: &Params) -> Result<Self, EngineError> {
-        let value = params
+        let mut value = params
             .object("interactive")?
             .ok_or(EngineError::Missing("interactive is required."))?;
+        // Graph decodes a JSON-encoded string `action`, which clients such as Chatwoot send.
+        if let Some(serde_json::Value::String(action)) = value.get("action") {
+            let action = serde_json::from_str(action)
+                .map_err(|_| EngineError::Invalid("Expected a JSON object parameter."))?;
+            value.insert("action".into(), action);
+        }
         let value: Self = serde_json::from_value(serde_json::Value::Object(value)).map_err(|_| EngineError::Invalid("Use a button, list, cta_url, or location_request_message interactive message with a matching action."))?;
         value.validate()?;
         Ok(value)

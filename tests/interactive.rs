@@ -74,6 +74,19 @@ fn reply(parent: &str, kind: &str, choice: Value) -> Value {
 }
 
 #[tokio::test(start_paused = true)]
+async fn json_encoded_string_actions_are_accepted_like_objects() {
+    let (app, _) = application(&[]);
+    for mut interactive in [button(), list()] {
+        interactive["action"] = Value::String(interactive["action"].to_string());
+        let (status, accepted) = send(&app, interactive).await;
+        assert_eq!(status, StatusCode::OK, "{accepted}");
+    }
+    let mut broken = button();
+    broken["action"] = json!("{not json");
+    assert_eq!(send(&app, broken).await.0, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test(start_paused = true)]
 async fn button_and_list_choices_round_trip_with_context_and_exact_payloads() {
     let (app, _) = application(&[]);
     for (interactive, kind, choice) in [

@@ -41,7 +41,8 @@ The portal and simulator also include location and basic contact-card composers.
 
 ## Reply buttons and lists
 
-Send `type:"interactive"` with a button or list `interactive` object. Text body is
+Send `type:"interactive"` with a button or list `interactive` object; as on Graph, `action`
+may also be a JSON-encoded string. Text body is
 required (1–1024 characters); optional text headers/footers allow 1–60 characters.
 Button messages support 1–3 `type:"reply"` buttons with unique IDs (up to 256
 characters) and titles (up to 20). List messages support at most 10 total rows across
