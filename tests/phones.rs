@@ -739,3 +739,42 @@ async fn name_update_webhooks(app: &Router) -> Vec<Value> {
         .collect();
     values
 }
+
+#[tokio::test]
+async fn chatwoot_health_fields_are_served_alone_and_together() {
+    let app = router(state());
+    for field in [
+        "account_mode",
+        "is_on_biz_app",
+        "last_onboarded_time",
+        "platform_type",
+    ] {
+        let (status, body) =
+            call(&app, Method::GET, &format!("{PHONE}?fields={field}"), None).await;
+        assert_eq!(status, StatusCode::OK, "{field}: {body}");
+    }
+    let (status, phone) = call(
+        &app,
+        Method::GET,
+        &format!("{PHONE}?fields=status,quality_rating,messaging_limit_tier,code_verification_status,platform_type,throughput,account_mode,last_onboarded_time,is_on_biz_app"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{phone}");
+    assert_eq!(phone["account_mode"], "LIVE");
+    assert_eq!(phone["is_on_biz_app"], false);
+    // Embedded Signup onboarding is not emulated, so the field has no value.
+    assert!(phone.get("last_onboarded_time").is_none());
+    let (status, waba) = call(
+        &app,
+        Method::GET,
+        "/v26.0/1000000000000101?fields=id,name,account_review_status,owner_business_info",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{waba}");
+    assert_eq!(
+        waba["owner_business_info"],
+        json!({"id":"1000000000000000","name":"Emulator Business"})
+    );
+}

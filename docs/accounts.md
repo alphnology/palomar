@@ -133,8 +133,13 @@ expose `status`, `code_verification_status`, `quality_rating`, `name_status`,
 `whatsapp_business_manager_messaging_limit` (and the deprecated `messaging_limit_tier`),
 `health_status`, `webhook_configuration`, `throughput`, and `platform_type`.
 `platform_type` is `NOT_APPLICABLE` until the number is registered, then `CLOUD_API`;
-Meta lists that value but does not document when it applies. The same
+Meta lists that value but does not document when it applies. `account_mode` is
+`LIVE` and `is_on_biz_app` is `false` (emulated numbers are Cloud API numbers, not
+WhatsApp Business app ones). `last_onboarded_time` is accepted but never returned,
+because it dates Embedded Signup onboarding, which Palomar does not emulate. The same
 fields work on `GET /{waba}/phone_numbers`, and an unknown field fails either read.
+WABA reads with `fields` also expose `owner_business_info` as the owning business's
+`{id, name}`; Meta's marketing-messages onboarding status inside it is not modeled.
 `webhook_configuration` lists only the configured `phone_number`,
 `whatsapp_business_account`, and `application` callbacks. Registration and verification
 are stateful; quality, approval, limit, health (always `AVAILABLE`, with phone, WABA,

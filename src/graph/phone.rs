@@ -236,7 +236,10 @@ fn configure(params: &Params) -> Result<Command, EngineError> {
 }
 
 /// Phone fields Meta returns only once a display name change was requested.
-pub(super) const OPTIONAL_FIELDS: &[&str] = &["new_display_name", "new_name_status"];
+/// `last_onboarded_time` dates Embedded Signup onboarding, which Palomar does not emulate,
+/// so the field is accepted but never has a value.
+pub(super) const OPTIONAL_FIELDS: &[&str] =
+    &["new_display_name", "new_name_status", "last_onboarded_time"];
 
 fn select(value: &mut Value, fields: &str) -> Result<(), EngineError> {
     let selected: Vec<_> = fields.split(',').map(str::trim).collect();
@@ -285,6 +288,9 @@ pub(super) fn details(state: &AppState, id: &str) -> Result<Value, EngineError> 
         "webhook_configuration": super::nodes::webhook_configuration(&db, &phone.waba_id, id),
         "throughput": {"level": "STANDARD"},
         "platform_type": platform_type,
+        // Emulated numbers are live Cloud API numbers, not WhatsApp Business app ones.
+        "account_mode": "LIVE",
+        "is_on_biz_app": false,
         "conversational_automation": settings.conversational_automation(),
     });
     if let Some(change) = settings.name_change() {

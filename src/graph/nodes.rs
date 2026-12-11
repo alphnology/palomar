@@ -66,7 +66,20 @@ pub(super) fn waba_details(db: &Db, id: &str, name: &str) -> Value {
         "business_verification_status": "verified",
         "whatsapp_business_manager_messaging_limit": MESSAGING_LIMIT,
         "health_status": health_status(db, id, None),
+        // Meta's sample also carries a marketing-messages onboarding status, which
+        // Palomar does not model.
+        "owner_business_info": owner_business_info(db, id),
     })
+}
+
+fn owner_business_info(db: &Db, waba_id: &str) -> Value {
+    db.wabas
+        .get(waba_id)
+        .and_then(|waba| db.businesses.get(&waba.business_id))
+        .map_or(
+            Value::Null,
+            |business| json!({"id": business.id, "name": business.name}),
+        )
 }
 
 /// A stable namespace per WABA in Meta's 8-4-4-4-12 underscore-separated hex form.
