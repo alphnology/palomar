@@ -15,6 +15,7 @@ Local administration and SSE use `/_palomar/*`.
   status, correlation ID, and server-resolved WABA attribution when applicable). Raw URLs, headers, bodies, and tokens are omitted.
 - `GET /_palomar/events`: live Server-Sent Events (SSE) for both UIs.
 - `GET /portal` and `GET /simulator`: embedded React shells (with `embed-ui`).
+- `GET /{version}/me/permissions`: the calling token's granted permissions (`whatsapp_business_management`, plus `whatsapp_business_messaging` unless it is an issued read-only credential). This is the generic Graph API permissions edge, which the WhatsApp docs do not cover; the response follows its standard `{"permission","status":"granted"}` shape.
 - `GET /{version}/debug_token`: app-authenticated configured/issued token introspection; see [configuration](configuration.md#token-introspection).
 - `GET /{version}/{id}`: business, app, WABA, phone, catalog, or uploaded media metadata.
 - `GET/POST /_palomar/credentials`, `DELETE /_palomar/credentials/{id}`: issue/list/revoke scoped local tokens.

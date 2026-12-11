@@ -86,6 +86,10 @@ async fn dispatch(
         crate::http_faults::apply(state, trace, id, edge, &method).await?;
         return crate::credentials::debug_token(state, trace, &method, &params).map(Json);
     }
+    if id == "me" && edge == Some("permissions") {
+        let permissions = crate::credentials::me_permissions(state, trace, &method, &params)?;
+        return Ok(Json(permissions));
+    }
     state.authorize_graph(params.token(), id, &method, trace)?;
     crate::http_faults::apply(state, trace, id, edge, &method).await?;
     // Credentials may be revoked while an injected delay is pending.

@@ -245,17 +245,7 @@ pub(crate) fn debug_token(
     {
         return Ok(json!({"data":{"is_valid":false}}));
     }
-    let scopes = if credential
-        .as_ref()
-        .is_some_and(|credential| matches!(credential.access, Access::ReadOnly))
-    {
-        vec!["whatsapp_business_management"]
-    } else {
-        vec![
-            "whatsapp_business_management",
-            "whatsapp_business_messaging",
-        ]
-    };
+    let scopes = granted_scopes(credential.as_ref());
     let granular: Vec<Value> = scopes
         .iter()
         .map(|scope| match &credential {
@@ -273,6 +263,41 @@ pub(crate) fn debug_token(
         data["issued_at"] = json!(credential.issued_at);
     }
     Ok(json!({ "data": data }))
+}
+
+/// `GET /me/permissions` lists the calling token's granted permissions in the generic
+/// Graph permissions-edge shape, which the Cloud API docs do not cover. Issued read-only
+/// credentials lack `whatsapp_business_messaging`; every other accepted token holds both.
+pub(crate) fn me_permissions(
+    state: &AppState,
+    trace: &RequestId,
+    method: &Method,
+    params: &Params,
+) -> Result<Value, GraphError> {
+    let token = params
+        .token()
+        .filter(|token| state.accepts_token(token))
+        .ok_or_else(|| GraphError::auth(trace))?;
+    if *method != Method::GET {
+        return Err(GraphError::invalid(trace, "permissions supports GET only."));
+    }
+    let credential = state.inner.credentials.lock().lookup(token, state.now());
+    let data: Vec<Value> = granted_scopes(credential.as_ref())
+        .into_iter()
+        .map(|permission| json!({"permission": permission, "status": "granted"}))
+        .collect();
+    Ok(json!({ "data": data }))
+}
+
+fn granted_scopes(credential: Option<&Metadata>) -> Vec<&'static str> {
+    if credential.is_some_and(|credential| matches!(credential.access, Access::ReadOnly)) {
+        vec!["whatsapp_business_management"]
+    } else {
+        vec![
+            "whatsapp_business_management",
+            "whatsapp_business_messaging",
+        ]
+    }
 }
 
 /// Meta authenticates `debug_token` with a System User token or an app token. A token

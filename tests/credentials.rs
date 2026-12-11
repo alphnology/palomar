@@ -578,3 +578,42 @@ async fn deleting_an_empty_waba_revokes_its_credentials_without_touching_other_a
         1
     );
 }
+
+#[tokio::test]
+async fn me_permissions_lists_the_calling_tokens_granted_permissions() {
+    let (app, _) = application("strict");
+    let both = json!({"data":[
+        {"permission":"whatsapp_business_management","status":"granted"},
+        {"permission":"whatsapp_business_messaging","status":"granted"}
+    ]});
+    let admin = call(
+        &app,
+        Method::GET,
+        "/v26.0/me/permissions",
+        "EMULATOR_TOKEN",
+        None,
+    )
+    .await;
+    assert_eq!(admin, (StatusCode::OK, both));
+
+    let issued = issue(&app, "read_only").await;
+    let read_only = issued["access_token"].as_str().unwrap();
+    let limited = call(&app, Method::GET, "/v26.0/me/permissions", read_only, None).await;
+    assert_eq!(
+        limited,
+        (
+            StatusCode::OK,
+            json!({"data":[{"permission":"whatsapp_business_management","status":"granted"}]})
+        )
+    );
+
+    let unknown = call(
+        &app,
+        Method::GET,
+        "/v26.0/me/permissions",
+        "not-a-token",
+        None,
+    )
+    .await;
+    assert_eq!(unknown.0, StatusCode::UNAUTHORIZED);
+}
