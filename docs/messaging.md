@@ -10,7 +10,8 @@ Graph sends and `POST /_palomar/sessions/{wa_id}/messages` now accept `location`
 and `contacts` alongside text and uploaded-ID media. Inbound actions use the optional
 `phone_number_id` (seeded phone by default), require an online session and registered
 business number, and support reply context. Business templates and callback data are
-rejected for inbound messages. Unblocked inbound messages open the service window;
+rejected for inbound messages. An object parameter sent as JSON `null` (for
+example `"context": null`) counts as omitted, for clients that serialize unset fields. Unblocked inbound messages open the service window;
 blocked messages remain local without a webhook or window refresh.
 
 Location payloads require finite latitude (−90…90) and longitude (−180…180), as

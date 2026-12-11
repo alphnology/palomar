@@ -127,7 +127,9 @@ impl Params {
 
     pub(crate) fn object(&self, key: &str) -> Result<Option<Map<String, Value>>, EngineError> {
         match self.values.get(key) {
-            None => Ok(None),
+            // Clients and SDKs that serialize unset fields send `"context": null`; Meta does not
+            // document null handling, so treat it as omitted rather than as a malformed object.
+            None | Some(Value::Null) => Ok(None),
             Some(Value::Object(object)) => Ok(Some(object.clone())),
             Some(Value::String(value)) => serde_json::from_str(value)
                 .map(Some)

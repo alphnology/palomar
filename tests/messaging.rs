@@ -557,3 +557,20 @@ async fn full_history_preserves_incoming_and_pending_reaction_targets_until_sett
     state.shutdown();
     state.wait_for_shutdown().await;
 }
+
+#[tokio::test(start_paused = true)]
+async fn null_object_parameters_are_treated_as_omitted() {
+    let (app, state, _) = application(&[]);
+    let mut body = text(USER);
+    body["context"] = Value::Null;
+    let (status, sent) = call(&app, Method::POST, SEND, Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{sent}");
+    let mut body = text(USER);
+    body["context"] = json!("not-an-object");
+    assert_eq!(
+        call(&app, Method::POST, SEND, Some(body)).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    state.shutdown();
+    state.wait_for_shutdown().await;
+}
