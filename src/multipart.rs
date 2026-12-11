@@ -147,9 +147,17 @@ fn headers(bytes: &[u8]) -> Result<BTreeMap<String, String>, MediaError> {
             return Err(invalid());
         }
         let name = name.to_ascii_lowercase();
+        // RFC 7578 deprecates Content-Transfer-Encoding, but common clients (Ruby's
+        // multipart-post, used by Faraday) still send `binary`. The identity encodings
+        // leave the bytes as they are; encodings that would need decoding are refused.
         if name == "content-transfer-encoding"
-            || headers.insert(name, value.trim().into()).is_some()
+            && !["binary", "8bit", "7bit"]
+                .iter()
+                .any(|identity| value.trim().eq_ignore_ascii_case(identity))
         {
+            return Err(invalid());
+        }
+        if headers.insert(name, value.trim().into()).is_some() {
             return Err(invalid());
         }
     }
@@ -304,6 +312,26 @@ mod tests {
         let upload = decode(&body(content), "multipart/form-data; boundary=bound").unwrap();
         assert_eq!(upload.data.as_ref(), content);
         assert_eq!(upload.filename, "caf\u{e9};name.txt");
+    }
+
+    #[test]
+    fn accepts_identity_transfer_encodings_like_ruby_multipart_post() {
+        let text = String::from_utf8(body(b"sample").to_vec()).unwrap();
+        for encoding in ["binary", "8bit", "7bit", "BINARY"] {
+            let case = text.replace(
+                "Content-Type: text/plain",
+                &format!("Content-Length: 6\r\nContent-Type: text/plain\r\nContent-Transfer-Encoding: {encoding}"),
+            );
+            assert!(
+                decode(&Bytes::from(case), "multipart/form-data; boundary=bound").is_ok(),
+                "{encoding} should be accepted"
+            );
+        }
+        let quoted = text.replace(
+            "Content-Type: text/plain",
+            "Content-Type: text/plain\r\nContent-Transfer-Encoding: quoted-printable",
+        );
+        assert!(decode(&Bytes::from(quoted), "multipart/form-data; boundary=bound").is_err());
     }
 
     #[test]

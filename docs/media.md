@@ -53,9 +53,11 @@ with a 100 MiB plus 64 KiB multipart envelope and the usual 30-second request de
 Reset cancels pending uploads and clears files; IDs are not reused within a process.
 Snapshots, `GET /_palomar/media`, and live events contain metadata only.
 
-The isolated multipart decoder accepts browser FormData and curl's one-file subset:
-CRLF framing, up to eight parts, 8 KiB headers and scalar fields, no duplicate fields,
-transfer encodings, preamble, epilogue, or nested multipart. It is not a general
+The isolated multipart decoder accepts browser FormData, curl and Ruby multipart-post
+(Faraday) one-file uploads: CRLF framing, up to eight parts, 8 KiB headers and scalar
+fields. A part may declare the identity transfer encodings `binary`, `8bit` or `7bit`;
+other transfer encodings, duplicate fields, preamble, epilogue and nested multipart are
+rejected. It is not a general
 multipart implementation; replacing it with `multer` remains a follow-up when that
 dependency is available. Malformed bodies return Graph error envelopes.
 
