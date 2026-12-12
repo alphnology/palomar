@@ -45,10 +45,14 @@ Local administration and SSE use `/_palomar/*`.
   (`response` `accept` or `reject`, and `is_permanent` when accepting): the user answers
   a call permission request (`context.message_id`), or decides from the business profile
   without a context. Palomar adds `expiration_timestamp` and `response_source`.
+- `POST /_palomar/calls/{id}/answer`: the simulated user answers a ringing
+  business-initiated call.
 - `POST /_palomar/calls/{id}/hangup`: the simulated user hangs up a ringing or answered
-  call. Every ending sends one `calls` `terminate` webhook with status `COMPLETED`;
-  answered calls add `start_time`, `end_time`, and `duration`. Calls are kept in memory
-  only (not checkpointed); the simulator chat header shows Call and Hang up.
+  call, or declines a ringing business-initiated call. Every ending sends one `calls`
+  `terminate` webhook with status `COMPLETED`; answered calls add `start_time`,
+  `end_time`, and `duration`. Calls are kept in memory only (not checkpointed); the
+  simulator chat header shows Call and Hang up, and Answer and Decline for an incoming
+  business call.
 - `POST /_palomar/sessions/{wa_id}/play`: play a delivered business voice message (`message_id`, optional `phone_number_id`); emits `read` if needed, then `played` once. Returns `played: false` for a repeat play.
 - `GET /_palomar/conversations`: chronological message records (each includes its
   user, business number, direction, status, and optional failure).
@@ -77,9 +81,17 @@ Local administration and SSE use `/_palomar/*`.
   and may carry `biz_opaque_callback_data`), `reject`, and `terminate`. Signaling only:
   Palomar is not a WebRTC peer, so its SDP offer is fixed and no audio flows. Calling
   must be enabled (`138000` otherwise); wrong-state actions, unknown call IDs, and
-  malformed SDP get code 100. `connect` checks the user's call permission (`138006`
-  without one) but placing business-initiated calls is not emulated yet; recording and
-  transcription are not emulated.
+  malformed SDP get code 100. `connect` places a call to a user (`to`, or `recipient`
+  with a BSUID) with an SDP offer and optional `biz_opaque_callback_data`, and returns
+  `calls[0].id`. It needs the user's call permission (`138006`), a simulated user
+  (`138001`), no other call with that user (`138003`), and fewer than 100 connected
+  calls to the user in 24 hours (`138012`). About a second later Palomar sends `connect`
+  with the user's SDP answer and, when the user is online, the `RINGING` status; the
+  simulator user answers (`ACCEPTED`) or declines (`REJECTED`, then `terminate`), and an
+  unanswered call ends after 45 seconds. Only `terminate` applies to a
+  business-initiated call. Four consecutive declined or missed business-initiated calls
+  revoke the user's permission with an automatic `call_permission_reply` (`reject`).
+  Recording and transcription are not emulated.
 - `GET /{version}/{phone}/call_permissions?user_wa_id=` (or `recipient=` with a BSUID):
   the user's permission (`no_permission`, `temporary` with `expiration_time`, or
   `permanent`; Meta documents only the first two values) and the

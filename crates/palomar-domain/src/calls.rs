@@ -1,14 +1,16 @@
 //! Calling API call lifecycle, signaling only.
 //!
 //! A user-initiated call rings until the business pre-accepts, accepts or rejects it,
-//! the user hangs up, or the ring timeout passes. An accepted call is ongoing until
-//! either side ends it. Every ending produces exactly one terminate event; Meta reports
-//! all of them as `COMPLETED`, with `start_time`, `end_time` and `duration` only when the
-//! call was answered.
+//! the user hangs up, or the ring timeout passes. A business-initiated call rings the
+//! user until they answer or decline it, the business terminates it, or the ring timeout
+//! passes. An answered call is ongoing until either side ends it. Every ending produces
+//! exactly one terminate event; Meta reports all of them as `COMPLETED`, with
+//! `start_time`, `end_time` and `duration` only when the call was answered.
 
 use serde::{Deserialize, Serialize};
 
-/// Meta lets the business answer for about 30 to 60 seconds after `connect`.
+/// Meta lets the business answer for about 30 to 60 seconds after `connect`; Palomar
+/// rings business-initiated calls for as long.
 pub const RING_TIMEOUT_SECONDS: u64 = 45;
 
 /// `biz_opaque_callback_data` is at most 512 characters.
@@ -18,12 +20,14 @@ pub const MAX_CALLBACK_DATA: usize = 512;
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum Direction {
     UserInitiated,
+    BusinessInitiated,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum State {
-    /// The business has not answered yet.
+    /// Not answered yet: by the business for a user-initiated call, by the user for a
+    /// business-initiated one.
     Ringing,
     /// The business sent its SDP answer with `pre_accept`; media may connect, but the
     /// call is not answered until `accept`.
@@ -41,6 +45,8 @@ pub enum EndReason {
     BusinessRejected,
     BusinessTerminated,
     UserHungUp,
+    /// The user declined a business-initiated call.
+    UserDeclined,
     NotAnswered,
 }
 
@@ -59,7 +65,8 @@ pub struct Call {
     pub end_time: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end_reason: Option<EndReason>,
-    /// The SDP answer given with `pre_accept`; `accept` must repeat it.
+    /// The SDP answer given with `pre_accept`; `accept` must repeat it. Unused for a
+    /// business-initiated call, whose answer Palomar sends.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answer_sdp: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -112,6 +119,22 @@ impl Call {
         }
     }
 
+    /// A call the business places with `connect`; it rings the user at once.
+    #[must_use]
+    pub fn business_initiated(
+        id: String,
+        phone_number_id: String,
+        wa_id: String,
+        now: u64,
+        callback_data: Option<String>,
+    ) -> Self {
+        Self {
+            direction: Direction::BusinessInitiated,
+            biz_opaque_callback_data: callback_data,
+            ..Self::user_initiated(id, phone_number_id, wa_id, now)
+        }
+    }
+
     #[must_use]
     pub fn active(&self) -> bool {
         self.state != State::Ended
@@ -126,6 +149,10 @@ impl Call {
     pub fn act(&mut self, action: Action, now: u64) -> Result<Option<Ending>, CallError> {
         match (action, self.state) {
             (_, State::Ended) => Err(CallError("The call has already ended.")),
+            (Action::Terminate, _) => Ok(Some(self.end(EndReason::BusinessTerminated, now))),
+            (_, _) if self.direction == Direction::BusinessInitiated => Err(CallError(
+                "Only terminate applies to a business-initiated call.",
+            )),
             (Action::PreAccept { .. }, State::PreAccepted) => {
                 Err(CallError("The call has already been pre-accepted."))
             }
@@ -152,20 +179,52 @@ impl Call {
             (Action::Reject, State::Ringing | State::PreAccepted) => {
                 Ok(Some(self.end(EndReason::BusinessRejected, now)))
             }
-            (Action::Terminate, _) => Ok(Some(self.end(EndReason::BusinessTerminated, now))),
         }
     }
 
-    /// The `WhatsApp` user hangs up, ringing or answered.
+    /// The `WhatsApp` user answers a ringing business-initiated call.
+    ///
+    /// # Errors
+    /// The call is user-initiated, or not ringing.
+    pub fn answer(&mut self, now: u64) -> Result<(), CallError> {
+        if self.direction != Direction::BusinessInitiated {
+            return Err(CallError("Only a business-initiated call can be answered."));
+        }
+        if self.state != State::Ringing {
+            return Err(CallError("The call is not ringing."));
+        }
+        self.state = State::Ongoing;
+        self.start_time = Some(now);
+        Ok(())
+    }
+
+    /// The `WhatsApp` user hangs up: an answered call, a call they placed, or a ringing
+    /// business-initiated call, which declines it.
     ///
     /// # Errors
     /// The call has already ended.
     pub fn hang_up(&mut self, now: u64) -> Result<Ending, CallError> {
-        if self.active() {
-            Ok(self.end(EndReason::UserHungUp, now))
-        } else {
-            Err(CallError("The call has already ended."))
+        if !self.active() {
+            return Err(CallError("The call has already ended."));
         }
+        let reason =
+            if self.direction == Direction::BusinessInitiated && self.state == State::Ringing {
+                EndReason::UserDeclined
+            } else {
+                EndReason::UserHungUp
+            };
+        Ok(self.end(reason, now))
+    }
+
+    /// A business-initiated call the user declined or missed; Meta counts these toward
+    /// revoking the user's call permission.
+    #[must_use]
+    pub fn unanswered(&self) -> bool {
+        self.direction == Direction::BusinessInitiated
+            && matches!(
+                self.end_reason,
+                Some(EndReason::UserDeclined | EndReason::NotAnswered)
+            )
     }
 
     /// Ends a call nobody answered in time; `None` when it was answered or ended already.
@@ -253,6 +312,42 @@ mod tests {
         let mut hung_up = ringing();
         assert_eq!(hung_up.hang_up(103).unwrap().answered, None);
         assert!(hung_up.hang_up(104).is_err());
+    }
+
+    #[test]
+    fn business_calls_are_answered_or_declined_by_the_user_and_only_terminated_by_the_business() {
+        let placed = || {
+            Call::business_initiated(
+                "wacid.2".into(),
+                "201".into(),
+                "15550001".into(),
+                100,
+                Some("ticket-9".into()),
+            )
+        };
+        let mut call = placed();
+        assert!(call.act(accept("a"), 101).is_err());
+        assert!(call.act(Action::Reject, 101).is_err());
+        call.answer(105).unwrap();
+        assert!(call.answer(106).is_err());
+        let ending = call.act(Action::Terminate, 125).unwrap().unwrap();
+        assert_eq!(ending.answered, Some((105, 125, 20)));
+        assert_eq!(ending.biz_opaque_callback_data.as_deref(), Some("ticket-9"));
+        assert!(!call.unanswered());
+
+        let mut declined = placed();
+        assert_eq!(declined.hang_up(103).unwrap().answered, None);
+        assert_eq!(declined.end_reason, Some(EndReason::UserDeclined));
+        assert!(declined.unanswered());
+
+        let mut missed = placed();
+        assert!(missed.ring_timeout(145).is_some());
+        assert!(missed.unanswered());
+
+        let mut cancelled = placed();
+        cancelled.act(Action::Terminate, 104).unwrap();
+        assert!(!cancelled.unanswered());
+        assert!(ringing().answer(101).is_err());
     }
 
     #[test]

@@ -6,10 +6,15 @@
 
 use std::time::Duration;
 
-use palomar_domain::calls::{Action, Call, CallError, Ending, RING_TIMEOUT_SECONDS};
+use palomar_domain::{
+    call_permissions::START_CALL_LIMIT,
+    calls::{Action, Call, CallError, Direction, EndReason, Ending, RING_TIMEOUT_SECONDS, State},
+};
 
 use crate::{
-    call_webhooks::{Caller, callback_permission, user_connect, user_terminate},
+    call_webhooks::{
+        Caller, automatic_permission_reply, business_connect, call_status, terminate, user_connect,
+    },
     engine::{CallingCode, EngineError, validate_phone},
     events::{EventBus, EventKind},
     model::Db,
@@ -19,6 +24,10 @@ use crate::{
 
 /// Ended calls kept for the simulator and the activity log; active calls are never evicted.
 const RETAINED_CALLS: usize = 100;
+
+/// Meta sends a business-initiated call's `connect` once the call is set up, after the
+/// API response; Chatwoot ignores a `connect` for a call it has not stored yet.
+const CONNECT_DELAY: Duration = Duration::from_secs(1);
 
 impl AppState {
     /// A simulated user calls a business number: Meta sends `connect` with the user's SDP
@@ -120,12 +129,7 @@ impl AppState {
     pub(crate) fn hang_up_call(&self, call_id: &str) -> Result<Call, EngineError> {
         self.mutate(|db, events| {
             self.ensure_running()?;
-            let mut call = db
-                .calls
-                .iter()
-                .find(|call| call.id == call_id)
-                .cloned()
-                .ok_or(EngineError::Invalid("Unknown call."))?;
+            let mut call = find(db, call_id)?;
             let ending = call
                 .hang_up(self.now())
                 .map_err(|CallError(details)| EngineError::Invalid(details))?;
@@ -134,18 +138,71 @@ impl AppState {
         })
     }
 
-    /// `connect` needs calling enabled and the user's call permission.
-    pub(crate) fn check_business_call(&self, phone: &str, wa_id: &str) -> Result<(), EngineError> {
-        let db = self.inner.db.read();
-        validate_phone(&db, phone)?;
-        if !crate::call_permissions::calling_enabled(&db, phone) {
-            return Err(EngineError::Calling(CallingCode::Disabled));
-        }
-        if crate::call_permissions::granted(&db, phone, wa_id, self.now()) {
-            Ok(())
-        } else {
-            Err(EngineError::Calling(CallingCode::NoPermission))
-        }
+    /// The business calls a user with `connect`: the user must be a `WhatsApp` user who
+    /// granted call permission, within the daily connected-call limit, and not already on
+    /// a call with the number. Their phone rings until answered, declined, terminated or
+    /// timed out.
+    pub(crate) fn start_business_call(
+        &self,
+        phone: &str,
+        wa_id: &str,
+        callback_data: Option<String>,
+    ) -> Result<Call, EngineError> {
+        let call =
+            self.mutate(|db, events| {
+                self.ensure_running()?;
+                validate_phone(db, phone)?;
+                let now = self.now();
+                if !crate::call_permissions::calling_enabled(db, phone) {
+                    return Err(EngineError::Calling(CallingCode::Disabled));
+                }
+                if !db.sessions.contains_key(wa_id) {
+                    return Err(EngineError::Calling(CallingCode::Uncallable));
+                }
+                let permissions = crate::call_permissions::permissions(db, phone, wa_id);
+                if permissions.is_none_or(|permissions| permissions.active(now).is_none()) {
+                    return Err(EngineError::Calling(CallingCode::NoPermission));
+                }
+                if permissions.is_some_and(|permissions| {
+                    permissions.start_call_usage(now) >= START_CALL_LIMIT
+                }) {
+                    return Err(EngineError::Calling(CallingCode::CallLimit));
+                }
+                if db.calls.iter().any(|call| {
+                    call.active() && call.phone_number_id == phone && call.wa_id == wa_id
+                }) {
+                    return Err(EngineError::Calling(CallingCode::Duplicate));
+                }
+                let call = Call::business_initiated(
+                    self.resource_id("wacid.palomar"),
+                    phone.into(),
+                    wa_id.into(),
+                    now,
+                    callback_data,
+                );
+                store(db, events, call.clone());
+                Ok(call)
+            })?;
+        self.spawn_business_connect(call.id.clone());
+        self.spawn_ring_timeout(call.id.clone());
+        Ok(call)
+    }
+
+    /// The simulated user answers a business-initiated call: Meta reports `ACCEPTED`.
+    pub(crate) fn answer_call(&self, call_id: &str) -> Result<Call, EngineError> {
+        self.mutate(|db, events| {
+            self.ensure_running()?;
+            let mut call = find(db, call_id)?;
+            let now = self.now();
+            call.answer(now)
+                .map_err(|CallError(details)| EngineError::Invalid(details))?;
+            crate::call_permissions::permissions_mut(db, &call.phone_number_id, &call.wa_id)
+                .business_call_answered(now);
+            let webhook = self.status_webhook(db, &call, "ACCEPTED", now)?;
+            store(db, events, call.clone());
+            self.record_webhook(db, events, webhook);
+            Ok(call)
+        })
     }
 
     /// With callback permission enabled, a user's call grants the business a temporary
@@ -174,24 +231,71 @@ impl AppState {
         else {
             return Ok(None);
         };
-        let value = callback_permission(
+        let value = automatic_permission_reply(
             db,
             waba,
             &call.phone_number_id,
             caller,
-            &self.message_id(),
-            &call.id,
-            call.created_at,
-            expires_at,
+            (&self.message_id(), call.created_at),
+            Some((&call.id, expires_at)),
         );
-        Webhook::capture(
-            self.resource_id("webhook"),
-            call.created_at.to_string(),
-            waba,
-            &value,
-            self.inner.config.app_secret(),
-        )
-        .map(Some)
+        self.message_webhook(waba, call.created_at, &value)
+            .map(Some)
+    }
+
+    /// Sends a business-initiated call's `connect` with the user's SDP answer, and
+    /// `RINGING` when the user is online to hear it, unless the call already ended.
+    fn spawn_business_connect(&self, call_id: String) {
+        let state = self.clone();
+        let epoch = self.inner.engine.epoch.lock().clone();
+        let due = tokio::time::Instant::now() + CONNECT_DELAY;
+        self.inner.engine.tasks.spawn(async move {
+            tokio::select! {
+                biased;
+                () = epoch.cancelled() => return,
+                () = tokio::time::sleep_until(due) => {}
+            }
+            let result = state.mutate(|db, events| -> Result<(), EngineError> {
+                let Some(call) = db.calls.iter().find(|call| call.id == call_id).cloned() else {
+                    return Ok(());
+                };
+                if !call.active() {
+                    return Ok(());
+                }
+                let now = state.now();
+                let waba = db.phone_waba(&call.phone_number_id)?.to_owned();
+                let name = user_name(db, &call.wa_id);
+                let callee = Caller {
+                    wa_id: &call.wa_id,
+                    name: &name,
+                };
+                let value = business_connect(
+                    db,
+                    &waba,
+                    &call.phone_number_id,
+                    &callee,
+                    &call.id,
+                    now,
+                    call.biz_opaque_callback_data.as_deref(),
+                );
+                let connect = state.call_webhook(&waba, now, &value)?;
+                let online = db
+                    .sessions
+                    .get(&call.wa_id)
+                    .is_some_and(|session| session.online);
+                let ringing = (online && call.state == State::Ringing)
+                    .then(|| state.status_webhook(db, &call, "RINGING", now))
+                    .transpose()?;
+                state.record_webhook(db, events, connect);
+                if let Some(ringing) = ringing {
+                    state.record_webhook(db, events, ringing);
+                }
+                Ok(())
+            });
+            if let Err(error) = result {
+                tracing::error!(%error, "business call connect failed");
+            }
+        });
     }
 
     fn spawn_ring_timeout(&self, call_id: String) {
@@ -220,7 +324,9 @@ impl AppState {
         });
     }
 
-    /// Stores the call's new state and, when it ended, sends `terminate`.
+    /// Stores the call's new state and, when it ended, sends `terminate`: after
+    /// `REJECTED` when the user declined a business-initiated call, and before an
+    /// automatic revocation when it was the 4th unanswered business-initiated call in a row.
     fn finish(
         &self,
         db: &mut Db,
@@ -228,28 +334,84 @@ impl AppState {
         call: Call,
         ending: Option<&Ending>,
     ) -> Result<(), EngineError> {
-        let webhook = match ending {
-            Some(ending) => {
-                let waba = db.phone_waba(&call.phone_number_id)?.to_owned();
-                let name = db
-                    .sessions
-                    .get(&call.wa_id)
-                    .map_or_else(|| call.wa_id.clone(), |session| session.name.clone());
-                let caller = Caller {
-                    wa_id: &call.wa_id,
-                    name: &name,
-                };
-                let value =
-                    user_terminate(db, &waba, &call.phone_number_id, &caller, &call.id, ending);
-                Some(self.call_webhook(&waba, ending.timestamp, &value)?)
-            }
-            None => None,
+        let Some(ending) = ending else {
+            store(db, events, call);
+            return Ok(());
         };
+        let waba = db.phone_waba(&call.phone_number_id)?.to_owned();
+        let name = user_name(db, &call.wa_id);
+        let user = Caller {
+            wa_id: &call.wa_id,
+            name: &name,
+        };
+        let mut webhooks = Vec::new();
+        if call.end_reason == Some(EndReason::UserDeclined) {
+            webhooks.push(self.status_webhook(db, &call, "REJECTED", ending.timestamp)?);
+        }
+        let value = terminate(
+            db,
+            &waba,
+            &call.phone_number_id,
+            &user,
+            (&call.id, call.direction),
+            ending,
+        );
+        webhooks.push(self.call_webhook(&waba, ending.timestamp, &value)?);
+        if call.unanswered()
+            && crate::call_permissions::permissions_mut(db, &call.phone_number_id, &call.wa_id)
+                .business_call_unanswered()
+        {
+            let value = automatic_permission_reply(
+                db,
+                &waba,
+                &call.phone_number_id,
+                &user,
+                (&self.message_id(), ending.timestamp),
+                None,
+            );
+            webhooks.push(self.message_webhook(&waba, ending.timestamp, &value)?);
+        }
         store(db, events, call);
-        if let Some(webhook) = webhook {
+        for webhook in webhooks {
             self.record_webhook(db, events, webhook);
         }
         Ok(())
+    }
+
+    fn status_webhook(
+        &self,
+        db: &Db,
+        call: &Call,
+        status: &str,
+        timestamp: u64,
+    ) -> Result<Webhook, EngineError> {
+        debug_assert_eq!(call.direction, Direction::BusinessInitiated);
+        let waba = db.phone_waba(&call.phone_number_id)?;
+        let value = call_status(
+            db,
+            waba,
+            &call.phone_number_id,
+            (&call.id, &call.wa_id),
+            status,
+            timestamp,
+            call.biz_opaque_callback_data.as_deref(),
+        );
+        self.call_webhook(waba, timestamp, &value)
+    }
+
+    fn message_webhook(
+        &self,
+        waba: &str,
+        timestamp: u64,
+        value: &serde_json::Value,
+    ) -> Result<Webhook, EngineError> {
+        Webhook::capture(
+            self.resource_id("webhook"),
+            timestamp.to_string(),
+            waba,
+            value,
+            self.inner.config.app_secret(),
+        )
     }
 
     fn call_webhook(
@@ -267,6 +429,20 @@ impl AppState {
             self.inner.config.app_secret(),
         )
     }
+}
+
+fn find(db: &Db, call_id: &str) -> Result<Call, EngineError> {
+    db.calls
+        .iter()
+        .find(|call| call.id == call_id)
+        .cloned()
+        .ok_or(EngineError::Invalid("Unknown call."))
+}
+
+fn user_name(db: &Db, wa_id: &str) -> String {
+    db.sessions
+        .get(wa_id)
+        .map_or_else(|| wa_id.to_owned(), |session| session.name.clone())
 }
 
 /// Replaces or appends the call and evicts the oldest ended calls past the bound.

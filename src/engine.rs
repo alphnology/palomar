@@ -82,6 +82,12 @@ pub(crate) enum CallingCode {
     RequestLimit,
     /// `138017`: the user already granted permanent call permission.
     PermanentPermission,
+    /// `138001`: the callee is not a `WhatsApp` user Palomar simulates.
+    Uncallable,
+    /// `138003`: a call with the user is already in progress.
+    Duplicate,
+    /// `138012`: 100 business-initiated calls to the user connected in 24 hours.
+    CallLimit,
 }
 
 impl CallingCode {
@@ -113,6 +119,24 @@ impl CallingCode {
                 138_017,
                 "Call permission request can't be sent because a permanent permission already exists.",
                 "Call permission request cannot be sent because a permanent permission has already been approved by the user for this business account phone number.",
+            ),
+            Self::Uncallable => (
+                StatusCode::BAD_REQUEST,
+                138_001,
+                "Receiver Uncallable",
+                "Receiver is unable to receive calls.",
+            ),
+            Self::Duplicate => (
+                StatusCode::BAD_REQUEST,
+                138_003,
+                "Duplicate call",
+                "A call is already ongoing with the receiver.",
+            ),
+            Self::CallLimit => (
+                StatusCode::BAD_REQUEST,
+                138_012,
+                "Business Initiated Calls Limit Hit",
+                "Limit reached for maximum business initiated calls allowed in 24 hours.",
             ),
         }
     }

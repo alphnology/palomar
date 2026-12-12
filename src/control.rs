@@ -473,7 +473,20 @@ pub(crate) async fn start_call(
         .map_err(|error| GraphError::engine(&trace, error))
 }
 
-/// The simulated user hangs up a ringing or answered call.
+/// The simulated user answers a business-initiated call.
+pub(crate) async fn answer_call(
+    State(state): State<AppState>,
+    Extension(trace): Extension<RequestId>,
+    path: Result<Path<String>, PathRejection>,
+) -> Result<Json<Value>, GraphError> {
+    let Path(id) = path.map_err(|_| GraphError::invalid(&trace, "Invalid route encoding."))?;
+    state
+        .answer_call(&id)
+        .map(|call| Json(json!({"data": call})))
+        .map_err(|error| GraphError::engine(&trace, error))
+}
+
+/// The simulated user hangs up a call, or declines a ringing business-initiated call.
 pub(crate) async fn hang_up_call(
     State(state): State<AppState>,
     Extension(trace): Extension<RequestId>,

@@ -184,6 +184,7 @@ pub fn router(state: AppState) -> Router {
             post(control::start_call),
         )
         .route("/_palomar/calls/{id}/hangup", post(control::hang_up_call))
+        .route("/_palomar/calls/{id}/answer", post(control::answer_call))
         .route(
             "/{version}/{id}/message_qrdls/{code}",
             any(graph::qr::individual),

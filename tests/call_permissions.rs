@@ -221,9 +221,10 @@ async fn an_accepted_request_grants_a_temporary_permission_for_seven_days() {
     );
     assert_eq!(permission["actions"][1]["action_name"], "start_call");
     assert_eq!(permission["actions"][1]["can_perform_action"], true);
-    // With permission, connect passes the permission check (placing calls comes later).
+    // With permission, the business can place the call.
     let (status, body) = harness.connect().await;
-    assert_eq!((status, code(&body)), (StatusCode::BAD_REQUEST, 100));
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body["calls"][0]["id"].as_str().is_some());
 
     harness.advance(7 * DAY);
     assert_eq!(

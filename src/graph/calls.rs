@@ -1,7 +1,7 @@
 //! `POST /{phone}/calls`: the business side of a call's signaling. Palomar answers
-//! user-initiated calls (`pre_accept`, `accept`, `reject`, `terminate`); placing a call
-//! (`connect`) checks the user's call permission (`138006` without one) but is not
-//! emulated further yet. `GET /{phone}/call_permissions` reports a user's permission.
+//! user-initiated calls (`pre_accept`, `accept`, `reject`, `terminate`) and places calls
+//! to users who granted call permission (`connect`, then `terminate`).
+//! `GET /{phone}/call_permissions` reports a user's permission.
 //! Request validation failures are Graph's invalid-parameter error (code 100); a number
 //! whose calling is not enabled gets `138000`.
 
@@ -40,20 +40,19 @@ pub(super) fn dispatch(
         .ok_or(EngineError::Parameter("action is required."))?;
     if action_name == "connect" {
         let user = user(state, id, params, "to")?;
-        state.check_business_call(id, &user)?;
-        return Err(EngineError::Parameter(
-            "Business-initiated calls are not emulated yet.",
-        ));
+        sdp(params, "offer")?;
+        let call = state.start_business_call(id, &user, callback_data(params)?)?;
+        return Ok(json!({"messaging_product": "whatsapp", "calls": [{"id": call.id}]}));
     }
     let call_id = params
         .string("call_id")?
         .ok_or(EngineError::Parameter("call_id is required."))?;
     let action = match action_name {
         "pre_accept" => Action::PreAccept {
-            sdp: answer_sdp(params)?,
+            sdp: sdp(params, "answer")?,
         },
         "accept" => Action::Accept {
-            sdp: answer_sdp(params)?,
+            sdp: sdp(params, "answer")?,
             callback_data: callback_data(params)?,
         },
         "reject" => Action::Reject,
@@ -68,14 +67,18 @@ pub(super) fn dispatch(
     Ok(json!({"messaging_product": "whatsapp", "success": true}))
 }
 
-/// The business's SDP answer. Palomar is not a WebRTC peer, so it checks only that the
-/// description is an RFC 8866 session with an audio stream.
-fn answer_sdp(params: &Params) -> Result<String, EngineError> {
+/// The business's SDP offer or answer. Palomar is not a WebRTC peer, so it checks only
+/// that the description is an RFC 8866 session with an audio stream.
+fn sdp(params: &Params, sdp_type: &str) -> Result<String, EngineError> {
     let session = params
         .object("session")?
         .ok_or(EngineError::Parameter("session is required."))?;
-    if session.get("sdp_type").and_then(Value::as_str) != Some("answer") {
-        return Err(EngineError::Parameter("session.sdp_type must be answer."));
+    if session.get("sdp_type").and_then(Value::as_str) != Some(sdp_type) {
+        return Err(EngineError::Parameter(if sdp_type == "offer" {
+            "session.sdp_type must be offer."
+        } else {
+            "session.sdp_type must be answer."
+        }));
     }
     let sdp = session
         .get("sdp")

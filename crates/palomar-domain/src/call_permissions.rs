@@ -6,7 +6,8 @@
 //! ones last until revoked. Businesses may send at most 1 request per 24 hours and 2
 //! per 7 days; a connected call resets those limits. A request can be answered (and the
 //! answer changed) until 7 days after it was sent or last answered, and only while it is
-//! the newest request.
+//! the newest request. With permission, the business may connect 100 calls to the user
+//! per 24 hours; 4 consecutive unanswered business-initiated calls revoke the permission.
 
 use serde::{Deserialize, Serialize};
 
@@ -15,6 +16,10 @@ const DAY: u64 = 24 * 60 * 60;
 const REQUEST_SECONDS: u64 = 7 * DAY;
 /// Request limits: (`time_period`, window in seconds, maximum sends).
 pub const REQUEST_LIMITS: [(&str, u64, usize); 2] = [("PT24H", DAY, 1), ("P7D", 7 * DAY, 2)];
+/// Connected business-initiated calls allowed per 24 hours (`138012` beyond).
+pub const START_CALL_LIMIT: usize = 100;
+/// Consecutive unanswered business-initiated calls that revoke the permission.
+const UNANSWERED_REVOKE: u32 = 4;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Permissions {
@@ -25,6 +30,20 @@ pub struct Permissions {
     pub requests_sent: Vec<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub latest_request: Option<Request>,
+    /// When business-initiated calls connected, within the last 24 hours.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub calls_connected: Vec<u64>,
+    /// Business-initiated calls declined or missed since the last answered one.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub unanswered_calls: u32,
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes the field by reference."
+)]
+const fn is_zero(count: &u32) -> bool {
+    *count == 0
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -163,6 +182,35 @@ impl Permissions {
     pub fn connected_call(&mut self) {
         self.requests_sent.clear();
     }
+
+    /// Business-initiated calls connected in the 24 hours before `now`.
+    #[must_use]
+    pub fn start_call_usage(&self, now: u64) -> usize {
+        self.calls_connected
+            .iter()
+            .filter(|at| now.saturating_sub(**at) < DAY)
+            .count()
+    }
+
+    /// The user answered a business-initiated call.
+    pub fn business_call_answered(&mut self, now: u64) {
+        self.connected_call();
+        self.unanswered_calls = 0;
+        self.calls_connected
+            .retain(|at| now.saturating_sub(*at) < DAY);
+        self.calls_connected.push(now);
+    }
+
+    /// The user declined or missed a business-initiated call. Returns `true` when this
+    /// revoked the permission.
+    pub fn business_call_unanswered(&mut self) -> bool {
+        self.unanswered_calls += 1;
+        if self.unanswered_calls < UNANSWERED_REVOKE {
+            return false;
+        }
+        self.unanswered_calls = 0;
+        self.grant.take().is_some()
+    }
 }
 
 #[cfg(test)]
@@ -189,6 +237,23 @@ mod tests {
         assert_eq!(permissions.can_request(NOW + 7 * DAY), Ok(()));
         permissions.connected_call();
         assert_eq!(permissions.can_request(NOW + DAY + 1), Ok(()));
+    }
+
+    #[test]
+    fn four_consecutive_unanswered_calls_revoke_and_an_answer_resets_the_count() {
+        let mut permissions = Permissions::default();
+        permissions.callback(NOW);
+        for _ in 0..3 {
+            assert!(!permissions.business_call_unanswered());
+        }
+        permissions.business_call_answered(NOW + 10);
+        assert_eq!(permissions.start_call_usage(NOW + 10), 1);
+        assert_eq!(permissions.start_call_usage(NOW + 10 + DAY), 0);
+        for _ in 0..3 {
+            assert!(!permissions.business_call_unanswered());
+        }
+        assert!(permissions.business_call_unanswered());
+        assert_eq!(permissions.active(NOW + 20), None);
     }
 
     #[test]

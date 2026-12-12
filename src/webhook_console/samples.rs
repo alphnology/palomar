@@ -1,12 +1,12 @@
 //! Synthetic samples never create or modify domain resources.
 use super::catalog::{VERSION, definition};
 use crate::{
-    call_webhooks::{Caller, user_connect, user_terminate},
+    call_webhooks::{Caller, terminate, user_connect},
     engine::EngineError,
     model::Db,
     webhook::{Webhook, WebhookField},
 };
-use palomar_domain::calls::Ending;
+use palomar_domain::calls::{Direction, Ending};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -175,12 +175,12 @@ impl TestCommand {
                     answered: None,
                     biz_opaque_callback_data: None,
                 };
-                Ok(user_terminate(
+                Ok(terminate(
                     db,
                     &self.waba_id,
                     phone,
                     &caller,
-                    &call_id,
+                    (&call_id, Direction::UserInitiated),
                     &ending,
                 ))
             }

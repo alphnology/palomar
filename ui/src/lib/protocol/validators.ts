@@ -249,6 +249,7 @@ const CALL_END_REASONS = [
   "business_rejected",
   "business_terminated",
   "user_hung_up",
+  "user_declined",
   "not_answered",
 ];
 function optionalInteger(value: unknown): boolean {
@@ -260,7 +261,8 @@ function call(value: unknown): value is Call {
     typeof value.id === "string" &&
     typeof value.phone_number_id === "string" &&
     typeof value.wa_id === "string" &&
-    value.direction === "USER_INITIATED" &&
+    (value.direction === "USER_INITIATED" ||
+      value.direction === "BUSINESS_INITIATED") &&
     CALL_STATES.includes(String(value.state)) &&
     integer(value.created_at) &&
     optionalInteger(value.start_time) &&

@@ -3,7 +3,9 @@
 //! automatic callback permission when a user calls, and `GET /{phone}/call_permissions`.
 //! Permissions are checkpointed with the rest of the state.
 
-use palomar_domain::call_permissions::{Permissions, REQUEST_LIMITS, RequestRefusal};
+use palomar_domain::call_permissions::{
+    Permissions, REQUEST_LIMITS, RequestRefusal, START_CALL_LIMIT,
+};
 use serde_json::{Value, json};
 
 use crate::{
@@ -12,9 +14,6 @@ use crate::{
     model::{Db, MessageContent},
     rich_messages::RichContent,
 };
-
-/// The connected business-initiated calls a number may make per user in 24 hours.
-const START_CALL_LIMIT: usize = 100;
 
 pub(crate) fn permissions<'a>(db: &'a Db, phone: &str, wa_id: &str) -> Option<&'a Permissions> {
     db.call_permissions.get(phone)?.get(wa_id)
@@ -32,11 +31,6 @@ pub(crate) fn calling_enabled(db: &Db, phone: &str) -> bool {
     db.phone_settings
         .get(phone)
         .is_some_and(|settings| settings.calling().enabled())
-}
-
-/// Whether the user lets the business call them at `now`.
-pub(crate) fn granted(db: &Db, phone: &str, wa_id: &str, now: u64) -> bool {
-    permissions(db, phone, wa_id).is_some_and(|permissions| permissions.active(now).is_some())
 }
 
 pub(crate) const fn is_request(content: &MessageContent) -> bool {
@@ -105,6 +99,7 @@ pub(crate) fn state(db: &Db, phone: &str, wa_id: &str, now: u64) -> Result<Value
         None => json!({"status": "no_permission"}),
     };
     let usage = current.usage(now);
+    let calls = current.start_call_usage(now);
     let request_limits: Vec<Value> = REQUEST_LIMITS
         .iter()
         .zip(usage)
@@ -123,8 +118,8 @@ pub(crate) fn state(db: &Db, phone: &str, wa_id: &str, now: u64) -> Result<Value
             },
             {
                 "action_name": "start_call",
-                "can_perform_action": current.active(now).is_some(),
-                "limits": [{"time_period": "PT24H", "max_allowed": START_CALL_LIMIT, "current_usage": 0}],
+                "can_perform_action": current.active(now).is_some() && calls < START_CALL_LIMIT,
+                "limits": [{"time_period": "PT24H", "max_allowed": START_CALL_LIMIT, "current_usage": calls}],
             },
         ],
     }))

@@ -131,7 +131,7 @@ export interface Call {
   id: string;
   phone_number_id: string;
   wa_id: string;
-  direction: "USER_INITIATED";
+  direction: "USER_INITIATED" | "BUSINESS_INITIATED";
   state: "ringing" | "pre_accepted" | "ongoing" | "ended";
   created_at: number;
   start_time?: number;
@@ -140,6 +140,7 @@ export interface Call {
     | "business_rejected"
     | "business_terminated"
     | "user_hung_up"
+    | "user_declined"
     | "not_answered";
   answer_sdp?: string;
   biz_opaque_callback_data?: string;

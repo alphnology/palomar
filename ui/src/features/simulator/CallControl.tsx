@@ -7,6 +7,7 @@ const CALL_LABELS: Record<Call["state"], string> = {
   ongoing: "In call",
   ended: "Call ended",
 };
+const INCOMING = "Incoming call…";
 
 /** The user's live call with this business number, if any. */
 export function activeCall(
@@ -24,7 +25,8 @@ export function activeCall(
 
 /**
  * Voice call signaling from the simulated user: call the business while its calling is
- * enabled, then hang up. Palomar sends the `calls` webhooks; no audio flows.
+ * enabled, answer or decline the business's calls, and hang up. Palomar sends the
+ * `calls` webhooks; no audio flows.
  */
 export function CallControl({
   state,
@@ -40,6 +42,29 @@ export function CallControl({
   action: (path: string, method: string, payload: unknown) => Promise<boolean>;
 }) {
   const call = activeCall(state, session, phone);
+  const callPath = (verb: string) =>
+    `/_palomar/calls/${encodeURIComponent(call?.id ?? "")}/${verb}`;
+  if (call?.direction === "BUSINESS_INITIATED" && call.state === "ringing")
+    return (
+      <span className="chat-call" role="status">
+        <span>{INCOMING}</span>
+        <Button
+          disabled={disabled}
+          aria-label={`Answer the call as ${session.name}`}
+          onClick={() => void action(callPath("answer"), "POST", {})}
+        >
+          Answer
+        </Button>
+        <Button
+          variant="danger"
+          disabled={disabled}
+          aria-label={`Decline the call as ${session.name}`}
+          onClick={() => void action(callPath("hangup"), "POST", {})}
+        >
+          Decline
+        </Button>
+      </span>
+    );
   if (call)
     return (
       <span className="chat-call" role="status">
@@ -48,13 +73,7 @@ export function CallControl({
           variant="danger"
           disabled={disabled}
           aria-label={`Hang up the call as ${session.name}`}
-          onClick={() =>
-            void action(
-              `/_palomar/calls/${encodeURIComponent(call.id)}/hangup`,
-              "POST",
-              {},
-            )
-          }
+          onClick={() => void action(callPath("hangup"), "POST", {})}
         >
           Hang up
         </Button>
