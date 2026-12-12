@@ -52,6 +52,63 @@ it("summarizes captures by field and event", () => {
   });
 });
 
+it("summarizes call events and call permission replies", () => {
+  const call = (value: unknown) =>
+    hook("webhook.c", { calls: [value] }, "calls");
+  expect(
+    captureSummary(
+      call({ event: "connect", direction: "USER_INITIATED", from: "155501" }),
+    ).summary,
+  ).toBe("Call connect · from 155501");
+  expect(
+    captureSummary(
+      call({
+        event: "terminate",
+        direction: "BUSINESS_INITIATED",
+        to: "155501",
+        duration: 30,
+      }),
+    ).summary,
+  ).toBe("Call terminate · to 155501 · 30 s");
+  expect(
+    captureSummary(
+      call({ event: "terminate", direction: "USER_INITIATED", from: "155501" }),
+    ).summary,
+  ).toBe("Call terminate · from 155501 · not answered");
+  expect(
+    captureSummary(
+      hook(
+        "webhook.s",
+        {
+          statuses: [
+            { type: "call", status: "RINGING", recipient_id: "155501" },
+          ],
+        },
+        "calls",
+      ),
+    ).summary,
+  ).toBe("Call RINGING · to 155501");
+  expect(
+    captureSummary(
+      hook("webhook.p", {
+        messages: [
+          {
+            type: "interactive",
+            from: "155501",
+            interactive: {
+              type: "call_permission_reply",
+              call_permission_reply: {
+                response: "reject",
+                response_source: "automatic",
+              },
+            },
+          },
+        ],
+      }),
+    ).summary,
+  ).toBe("Call permission reject · automatic · from 155501");
+});
+
 it("builds a curl command that replays the exact signed bytes", () => {
   const command = curlCommand(hook("webhook.4", { note: "it's" }));
   expect(command).toContain("curl -X POST 'http://127.0.0.1:3000/webhook'");

@@ -644,3 +644,68 @@ async fn call_samples_follow_the_calling_reference_and_phone_overrides() {
         assert_eq!(capture["endpoint"], "http://receiver.test/phone");
     }
 }
+
+#[tokio::test]
+async fn business_call_and_permission_samples_follow_the_calling_reference() {
+    let (app, _, _) = app();
+    configure(&app).await;
+    let preview = |field: &'static str, scenario: &'static str| {
+        let app = app.clone();
+        async move {
+            let response = call(
+                &app,
+                "POST",
+                "/_palomar/webhook-tests/preview",
+                command(field, scenario),
+            )
+            .await;
+            assert_eq!(response.0, StatusCode::OK, "{scenario}");
+            let body: Value = serde_json::from_str(response.1["body"].as_str().unwrap()).unwrap();
+            body["entry"][0]["changes"][0]["value"].clone()
+        }
+    };
+    let connect = preview("calls", "business_connect").await;
+    let event = &connect["calls"][0];
+    assert_eq!(event["direction"], "BUSINESS_INITIATED");
+    assert_eq!(event["to"], "15551230001");
+    assert_eq!(event["from"], connect["metadata"]["display_phone_number"]);
+    assert_eq!(event["to_user_id"], connect["contacts"][0]["user_id"]);
+    assert_eq!(event["session"]["sdp_type"], "answer");
+    for (scenario, status) in [
+        ("ringing", "RINGING"),
+        ("accepted", "ACCEPTED"),
+        ("rejected", "REJECTED"),
+    ] {
+        let value = preview("calls", scenario).await;
+        let entry = &value["statuses"][0];
+        assert_eq!(
+            (entry["type"].as_str(), entry["status"].as_str()),
+            (Some("call"), Some(status))
+        );
+        assert_eq!(entry["recipient_id"], "15551230001");
+        assert!(entry["id"].as_str().unwrap().starts_with("wacid."));
+        assert!(value.get("contacts").is_none());
+    }
+    let reply = preview("messages", "call_permission_reply").await;
+    let message = &reply["messages"][0];
+    assert_eq!(message["type"], "interactive");
+    assert_eq!(
+        message["context"]["id"],
+        "wamid.test.call_permission_request"
+    );
+    let answer = &message["interactive"]["call_permission_reply"];
+    assert_eq!(
+        (
+            answer["response"].as_str(),
+            answer["response_source"].as_str()
+        ),
+        (Some("accept"), Some("user_action"))
+    );
+    let expires: u64 = answer["expiration_timestamp"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let sent: u64 = message["timestamp"].as_str().unwrap().parse().unwrap();
+    assert_eq!(expires - sent, 7 * 24 * 60 * 60);
+}

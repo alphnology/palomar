@@ -41,10 +41,24 @@ function summarize(webhook: Webhook): {
   const value = object(change.value);
   const status = object((value.statuses as unknown[] | undefined)?.[0]);
   const message = object((value.messages as unknown[] | undefined)?.[0]);
+  const call = object((value.calls as unknown[] | undefined)?.[0]);
+  if (text(call.event)) return { field, summary: callSummary(call) };
   if (text(status.status))
     return {
       field,
-      summary: `Status ${text(status.status)} · to ${text(status.recipient_id)}`,
+      summary: `${text(status.type) === "call" ? "Call" : "Status"} ${text(status.status)} · to ${text(status.recipient_id)}`,
+    };
+  const permission = object(object(message.interactive).call_permission_reply);
+  if (text(permission.response))
+    return {
+      field,
+      summary: [
+        `Call permission ${text(permission.response)}`,
+        text(permission.response_source) === "automatic" ? "automatic" : "",
+        `from ${text(message.from)}`,
+      ]
+        .filter(Boolean)
+        .join(" · "),
     };
   if (text(message.type))
     return {
@@ -57,6 +71,21 @@ function summarize(webhook: Webhook): {
     field,
     summary: [event, name].filter(Boolean).join(" · ") || "Event",
   };
+}
+
+/** `connect`/`terminate`: who called whom, and how a terminated call ended. */
+function callSummary(call: Json): string {
+  const business = text(call.direction) === "BUSINESS_INITIATED";
+  const user = business ? text(call.to) : text(call.from);
+  const parts = [
+    `Call ${text(call.event)}`,
+    business ? `to ${user}` : `from ${user}`,
+  ];
+  if (text(call.event) === "terminate")
+    parts.push(
+      typeof call.duration === "number" ? `${call.duration} s` : "not answered",
+    );
+  return parts.join(" · ");
 }
 
 /** A curl command that replays the exact signed bytes against a local receiver. */

@@ -18,6 +18,7 @@ it("accepts the Rust catalog and distinguishes available tests from unimplemente
     "delivered",
     "read",
     "failed",
+    "call_permission_reply",
   ]);
   expect(
     fields.find((field) => field.name === "account_alerts")?.scenarios,

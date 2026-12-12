@@ -1,7 +1,7 @@
 //! Synthetic samples never create or modify domain resources.
 use super::catalog::{VERSION, definition};
 use crate::{
-    call_webhooks::{Caller, terminate, user_connect},
+    call_webhooks::{Caller, business_connect, call_status, terminate, user_connect},
     engine::EngineError,
     model::Db,
     webhook::{Webhook, WebhookField},
@@ -87,6 +87,14 @@ impl TestCommand {
                 if self.scenario == "received" {
                     value["contacts"] = contacts;
                     value["messages"] = json!([{"from":TEST_USER,"from_user_id":user_id,"id":format!("wamid.test.{id}"),"timestamp":timestamp,"type":"text","text":{"body":"Hello from the Palomar webhook tester"}}]);
+                } else if self.scenario == "call_permission_reply" {
+                    // The user allows calls for 7 days in answer to a request.
+                    let expires =
+                        seconds(&timestamp)? + palomar_domain::call_permissions::PERMISSION_SECONDS;
+                    value["contacts"] = contacts;
+                    value["messages"] = json!([{"from":TEST_USER,"from_user_id":user_id,"id":format!("wamid.test.{id}"),"timestamp":timestamp,"type":"interactive",
+                        "context":{"from":metadata_number(db, phone),"id":"wamid.test.call_permission_request"},
+                        "interactive":{"type":"call_permission_reply","call_permission_reply":{"response":"accept","is_permanent":false,"expiration_timestamp":expires.to_string(),"response_source":"user_action"}}}]);
                 } else {
                     let mut status = json!({"id":format!("wamid.test.{id}"),"recipient_id":TEST_USER,"status":self.scenario,"timestamp":timestamp});
                     if self.scenario == "failed" {
@@ -148,7 +156,9 @@ impl TestCommand {
         Ok(capture)
     }
 
-    /// A user-initiated call from the test user; `connect` carries the SDP offer.
+    /// Call events with the test user: a user-initiated call (`connect` with the SDP
+    /// offer, `terminate`), or a business-initiated one (`connect` with the user's SDP
+    /// answer, then the `RINGING`, `ACCEPTED` or `REJECTED` status).
     fn call_value(&self, db: &Db, id: &str, timestamp: &str) -> Result<Value, EngineError> {
         let phone = self.phone_number_id.as_ref().ok_or(EngineError::Missing(
             "Choose a business phone for call tests.",
@@ -169,9 +179,7 @@ impl TestCommand {
             )),
             "terminate" => {
                 let ending = Ending {
-                    timestamp: timestamp
-                        .parse()
-                        .map_err(|_| EngineError::Internal("Webhook timestamp is invalid."))?,
+                    timestamp: seconds(timestamp)?,
                     answered: None,
                     biz_opaque_callback_data: None,
                 };
@@ -184,7 +192,36 @@ impl TestCommand {
                     &ending,
                 ))
             }
+            "business_connect" => Ok(business_connect(
+                db,
+                &self.waba_id,
+                phone,
+                &caller,
+                &call_id,
+                seconds(timestamp)?,
+                None,
+            )),
+            status @ ("ringing" | "accepted" | "rejected") => Ok(call_status(
+                db,
+                &self.waba_id,
+                phone,
+                (&call_id, TEST_USER),
+                &status.to_ascii_uppercase(),
+                seconds(timestamp)?,
+                None,
+            )),
             _ => Err(EngineError::Invalid("Unsupported call test scenario.")),
         }
     }
+}
+
+fn seconds(timestamp: &str) -> Result<u64, EngineError> {
+    timestamp
+        .parse()
+        .map_err(|_| EngineError::Internal("Webhook timestamp is invalid."))
+}
+
+/// The business display number a reply's context names as its sender.
+fn metadata_number(db: &Db, phone: &str) -> Value {
+    crate::webhook::metadata(db, phone)["display_phone_number"].clone()
 }

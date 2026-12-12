@@ -10,7 +10,8 @@
         "sent",
         "delivered",
         "read",
-        "failed"
+        "failed",
+        "call_permission_reply"
       ],
       "versions": [
         "v26.0"
@@ -159,13 +160,17 @@
       ]
     },
     {
-      "description": "User-initiated call connect and terminate events (signaling only, no media)",
+      "description": "Call connect, terminate and status events for user- and business-initiated calls (signaling only, no media)",
       "live": true,
       "name": "calls",
       "requires_phone": true,
       "scenarios": [
         "connect",
-        "terminate"
+        "terminate",
+        "business_connect",
+        "ringing",
+        "accepted",
+        "rejected"
       ],
       "versions": [
         "v26.0"

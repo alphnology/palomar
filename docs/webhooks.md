@@ -112,15 +112,19 @@ keep their previous field behavior unless `preserve_fields: true` is supplied.
 
 Each catalog row shows its support level, version, Test action, and subscription state.
 Only `v26.0` is currently implemented. Other versions are rejected rather than relabeled.
-`messages` and `message_template_status_update` have live producers and synthetic tests.
+`messages`, `calls` and `message_template_status_update` have live producers and
+synthetic tests.
 `account_update` and `phone_number_quality_update` offer **Synthetic test only**
 scenarios. The remaining entries, including `smb_message_echoes` (WhatsApp Business
 app echoes for coexistence numbers), are explicitly **Not implemented**: subscriptions
 can be saved, but no events are produced for those fields yet.
 
 **Test** opens a payload preview for an owned phone/account. Message scenarios include
-received text and sent/delivered/read/failed status; template scenarios include
-approved/rejected/paused/disabled. Sending uses the current verified effective callback,
+received text, sent/delivered/read/failed status, and a `call_permission_reply` (the user
+allows calls for 7 days); template scenarios include approved/rejected/paused/disabled.
+Call scenarios are a user-initiated `connect` (SDP offer) and `terminate`, and a
+business-initiated `business_connect` (SDP answer) and the `ringing`, `accepted` and
+`rejected` call statuses. Sending uses the current verified effective callback,
 exact-body HMAC signing, bounded retry/capacity, reset cancellation, and the journal.
 A synthetic test may deliver while unsubscribed; it does not activate subscriptions,
 create simulated users/messages/templates, consume faults, or open service windows.

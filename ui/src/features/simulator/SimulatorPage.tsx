@@ -4,6 +4,7 @@ import { PAGE_SIZE, ShowMore } from "../../components/ui/Primitives";
 import { ChatPhone } from "../messaging/ChatPhone";
 import { SessionManager } from "./SessionManager";
 import { ConversationDetails } from "./ConversationDetails";
+import { callLabel, sessionCall } from "./CallControl";
 import type { LiveModel } from "../../state/model";
 
 /** Side-by-side phones stop being useful past a few users; focus the first instead. */
@@ -133,7 +134,10 @@ export function Simulator({
                 <span className="avatar">{session.name.slice(0, 1)}</span>
                 <span>
                   {session.name}
-                  <small>+{session.wa_id}</small>
+                  <small>
+                    +{session.wa_id}
+                    <SessionCallNote state={state} waId={session.wa_id} />
+                  </small>
                 </span>
                 <span
                   className={`dot ${session.online ? "online" : ""}`}
@@ -210,4 +214,16 @@ export function Simulator({
       </div>
     </>
   );
+}
+
+/** A user's live call, shown under their number in the session list. */
+export function SessionCallNote({
+  state,
+  waId,
+}: {
+  state: LiveModel["snapshot"];
+  waId: string;
+}) {
+  const call = state && sessionCall(state, waId);
+  return call ? <> · {callLabel(call)}</> : null;
 }

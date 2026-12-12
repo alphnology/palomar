@@ -52,7 +52,9 @@ Local administration and SSE use `/_palomar/*`.
   `terminate` webhook with status `COMPLETED`; answered calls add `start_time`,
   `end_time`, and `duration`. Calls are kept in memory only (not checkpointed); the
   simulator chat header shows Call and Hang up, and Answer and Decline for an incoming
-  business call.
+  business call; the simulator's user list tags users on a live call, and the Overview
+  activity feed lists calls with how each ended. The webhook journal summarizes call
+  events, call statuses and call permission replies.
 - `POST /_palomar/sessions/{wa_id}/play`: play a delivered business voice message (`message_id`, optional `phone_number_id`); emits `read` if needed, then `played` once. Returns `played: false` for a repeat play.
 - `GET /_palomar/conversations`: chronological message records (each includes its
   user, business number, direction, status, and optional failure).

@@ -8,6 +8,42 @@ const CALL_LABELS: Record<Call["state"], string> = {
   ended: "Call ended",
 };
 const INCOMING = "Incoming call…";
+const END_LABELS: Record<NonNullable<Call["end_reason"]>, string> = {
+  business_rejected: "rejected by the business",
+  business_terminated: "ended by the business",
+  user_hung_up: "ended by the user",
+  user_declined: "declined by the user",
+  not_answered: "not answered",
+};
+
+/** The state a live call shows to the simulated user. */
+export function callLabel(call: Call): string {
+  return call.direction === "BUSINESS_INITIATED" && call.state === "ringing"
+    ? INCOMING
+    : CALL_LABELS[call.state];
+}
+
+/** One line for the activity feed: who called, and how the call ended. */
+export function describeCall(call: Call): string {
+  const who =
+    call.direction === "BUSINESS_INITIATED"
+      ? "Business called the user"
+      : "User called the business";
+  if (call.state !== "ended") return `${who} · ${callLabel(call)}`;
+  const reason = call.end_reason ? END_LABELS[call.end_reason] : "ended";
+  const length =
+    call.start_time !== undefined && call.end_time !== undefined
+      ? ` after ${call.end_time - call.start_time} s`
+      : "";
+  return `${who} · ${reason}${length}`;
+}
+
+/** The user's live call with any business number, for the session list. */
+export function sessionCall(state: Snapshot, waId: string): Call | undefined {
+  return state.data.calls?.find(
+    (call) => call.state !== "ended" && call.wa_id === waId,
+  );
+}
 
 /** The user's live call with this business number, if any. */
 export function activeCall(
@@ -47,7 +83,7 @@ export function CallControl({
   if (call?.direction === "BUSINESS_INITIATED" && call.state === "ringing")
     return (
       <span className="chat-call" role="status">
-        <span>{INCOMING}</span>
+        <span>{callLabel(call)}</span>
         <Button
           disabled={disabled}
           aria-label={`Answer the call as ${session.name}`}
@@ -68,7 +104,7 @@ export function CallControl({
   if (call)
     return (
       <span className="chat-call" role="status">
-        <span>{CALL_LABELS[call.state]}</span>
+        <span>{callLabel(call)}</span>
         <Button
           variant="danger"
           disabled={disabled}

@@ -2,6 +2,8 @@ import { registrationLabel } from "../phones/labels";
 import type { LiveModel } from "../../state/model";
 import { Card, PageTitle, CopyButton } from "../../components/ui/Primitives";
 import { Link, portalHref } from "../../app/router";
+import { describeCall } from "../simulator/CallControl";
+import type { Call, Message } from "../../protocol";
 // CopyButton handles plain-http origins, where the clipboard API is missing.
 function Resource({ label, value }: { label: string; value: string }) {
   return (
@@ -17,6 +19,28 @@ function Resource({ label, value }: { label: string; value: string }) {
 /** The overview summarizes; the Phone numbers page lists and manages every number. */
 const OVERVIEW_PHONE_IDS = 3;
 const OVERVIEW_PHONE_ROWS = 10;
+const ACTIVITY_ROWS = 8;
+
+type Activity =
+  | { kind: "message"; at: number; message: Message }
+  | { kind: "call"; at: number; call: Call };
+
+/** The newest messages and calls, newest first. */
+export function recentActivity(messages: Message[], calls: Call[]): Activity[] {
+  const items: Activity[] = [
+    ...messages.slice(-ACTIVITY_ROWS).map((message) => ({
+      kind: "message" as const,
+      at: Number(message.timestamp),
+      message,
+    })),
+    ...calls.map((call) => ({
+      kind: "call" as const,
+      at: call.end_time ?? call.start_time ?? call.created_at,
+      call,
+    })),
+  ];
+  return items.sort((a, b) => b.at - a.at).slice(0, ACTIVITY_ROWS);
+}
 export function OverviewPage({ model }: { model: LiveModel }) {
   const state = model.snapshot;
   if (!state)
@@ -126,7 +150,7 @@ export function OverviewPage({ model }: { model: LiveModel }) {
           title="Live activity"
           detail="Captured events for this account, newest first."
         >
-          {state.data.messages.length === 0 ? (
+          {state.data.messages.length === 0 && !state.data.calls?.length ? (
             <p className="empty">
               No messages yet.{" "}
               <Link href={portalHref(waba.id, "messages")}>
@@ -137,24 +161,34 @@ export function OverviewPage({ model }: { model: LiveModel }) {
             </p>
           ) : (
             <ul className="activity-list">
-              {state.data.messages
-                .slice(-8)
-                .reverse()
-                .map((message) => (
-                  <li key={message.id}>
-                    <span
-                      className={`tag ${message.status === "failed" ? "status-failed" : ""}`}
-                    >
-                      {message.direction} · {message.status}
-                    </span>
-                    <p>
-                      {message.body || message.media?.filename || "Message"}
-                    </p>
-                    <small>
-                      +{message.wa_id} · {message.phone_number_id}
-                    </small>
-                  </li>
-                ))}
+              {recentActivity(state.data.messages, state.data.calls ?? []).map(
+                (item) =>
+                  item.kind === "call" ? (
+                    <li key={item.call.id}>
+                      <span className="tag">call · {item.call.state}</span>
+                      <p>{describeCall(item.call)}</p>
+                      <small>
+                        +{item.call.wa_id} · {item.call.phone_number_id}
+                      </small>
+                    </li>
+                  ) : (
+                    <li key={item.message.id}>
+                      <span
+                        className={`tag ${item.message.status === "failed" ? "status-failed" : ""}`}
+                      >
+                        {item.message.direction} · {item.message.status}
+                      </span>
+                      <p>
+                        {item.message.body ||
+                          item.message.media?.filename ||
+                          "Message"}
+                      </p>
+                      <small>
+                        +{item.message.wa_id} · {item.message.phone_number_id}
+                      </small>
+                    </li>
+                  ),
+              )}
             </ul>
           )}
         </Card>

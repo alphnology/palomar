@@ -37,7 +37,14 @@ pub(super) const FIELDS: &[Field] = &[
         "messages",
         "Incoming messages and outgoing delivery statuses",
         true,
-        &["received", "sent", "delivered", "read", "failed"],
+        &[
+            "received",
+            "sent",
+            "delivered",
+            "read",
+            "failed",
+            "call_permission_reply",
+        ],
     ),
     field(
         "message_template_status_update",
@@ -118,9 +125,16 @@ pub(super) const FIELDS: &[Field] = &[
     field("flows", "Flow events (not implemented)", false, &[]),
     field(
         "calls",
-        "User-initiated call connect and terminate events (signaling only, no media)",
+        "Call connect, terminate and status events for user- and business-initiated calls (signaling only, no media)",
         true,
-        &["connect", "terminate"],
+        &[
+            "connect",
+            "terminate",
+            "business_connect",
+            "ringing",
+            "accepted",
+            "rejected",
+        ],
     ),
     field(
         "smb_message_echoes",
