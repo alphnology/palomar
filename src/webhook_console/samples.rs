@@ -1,12 +1,13 @@
 //! Synthetic samples never create or modify domain resources.
 use super::catalog::{VERSION, definition};
 use crate::{
+    call_webhooks::{Caller, user_connect, user_terminate_unanswered},
     engine::EngineError,
     model::Db,
     webhook::{Webhook, WebhookField},
 };
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 
 const TEST_USER: &str = "15551230001";
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -131,6 +132,7 @@ impl TestCommand {
                     "Name updates come from reviewing a requested display name.",
                 ));
             }
+            WebhookField::Calls => self.call_value(db, &id, &timestamp)?,
             WebhookField::TemplateStatus => {
                 let mut value = json!({"event":self.scenario.to_ascii_uppercase(),"message_template_id":900_000_000_000_001_u64,"message_template_name":"palomar_test_template","message_template_language":"en_US","message_template_category":"UTILITY","reason":"NONE"});
                 if self.scenario == "rejected" {
@@ -143,5 +145,36 @@ impl TestCommand {
             Webhook::capture_field(id, timestamp, &self.waba_id, field, &value, secret)?;
         capture.test = Some(test);
         Ok(capture)
+    }
+
+    /// A user-initiated call from the test user; `connect` carries the SDP offer.
+    fn call_value(&self, db: &Db, id: &str, timestamp: &str) -> Result<Value, EngineError> {
+        let phone = self.phone_number_id.as_ref().ok_or(EngineError::Missing(
+            "Choose a business phone for call tests.",
+        ))?;
+        let caller = Caller {
+            wa_id: TEST_USER,
+            name: "Palomar test user",
+        };
+        let call_id = format!("wacid.test.{id}");
+        match self.scenario.as_str() {
+            "connect" => Ok(user_connect(
+                db,
+                &self.waba_id,
+                phone,
+                &caller,
+                &call_id,
+                timestamp,
+            )),
+            "terminate" => Ok(user_terminate_unanswered(
+                db,
+                &self.waba_id,
+                phone,
+                &caller,
+                &call_id,
+                timestamp,
+            )),
+            _ => Err(EngineError::Invalid("Unsupported call test scenario.")),
+        }
     }
 }

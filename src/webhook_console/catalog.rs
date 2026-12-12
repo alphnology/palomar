@@ -27,7 +27,7 @@ const fn field(
         live,
         requires_phone: matches!(
             name.as_bytes(),
-            b"messages" | b"phone_number_quality_update"
+            b"messages" | b"calls" | b"phone_number_quality_update"
         ),
         scenarios,
     }
@@ -116,7 +116,12 @@ pub(super) const FIELDS: &[Field] = &[
         &["onboarding", "throughput_upgrade"],
     ),
     field("flows", "Flow events (not implemented)", false, &[]),
-    field("calls", "Call events (not implemented)", false, &[]),
+    field(
+        "calls",
+        "User-initiated call connect and terminate events (signaling only, no media)",
+        true,
+        &["connect", "terminate"],
+    ),
     field(
         "smb_message_echoes",
         "WhatsApp Business app message echoes (not implemented)",

@@ -589,7 +589,7 @@ impl Checkpoint {
                 .as_str()
                 .unwrap_or_default()
                 .into();
-            if matches!(webhook.field, WebhookField::Messages)
+            if matches!(webhook.field, WebhookField::Messages | WebhookField::Calls)
                 && db
                     .phone_numbers
                     .get(&webhook.phone)

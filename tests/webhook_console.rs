@@ -376,7 +376,7 @@ async fn every_catalogued_test_scenario_uses_the_selected_field_envelope() {
             assert_eq!(preview.0, StatusCode::OK);
             assert_eq!(
                 preview.1["endpoint"],
-                if field["name"] == "messages" {
+                if field["name"] == "messages" || field["name"] == "calls" {
                     "http://receiver.test/phone"
                 } else {
                     "http://receiver.test/cb"
@@ -585,4 +585,62 @@ async fn smb_message_echoes_is_catalogued_and_saved_with_the_app_subscription() 
         graph["data"][0]["fields"],
         json!([{"name":"messages","version":"v26.0"},{"name":"smb_message_echoes","version":"v26.0"}])
     );
+}
+
+#[tokio::test]
+async fn call_samples_follow_the_calling_reference_and_phone_overrides() {
+    let (app, _, _) = app();
+    configure(&app).await;
+    assert_eq!(call(&app,"PUT","/_palomar/webhook",json!({"scope":"phone","phone_number_id":"1000000000000201","callback_url":"http://receiver.test/phone","verify_token":"verify","preserve_fields":true})).await.0,StatusCode::OK);
+    for scenario in ["connect", "terminate"] {
+        assert_eq!(
+            call(
+                &app,
+                "POST",
+                "/_palomar/webhook-tests",
+                command("calls", scenario)
+            )
+            .await
+            .0,
+            StatusCode::OK
+        );
+    }
+    let webhooks = snapshot(&app).await["data"]["webhooks"].clone();
+    let values: Vec<Value> = webhooks
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|capture| {
+            let body: Value = serde_json::from_str(capture["body"].as_str().unwrap()).unwrap();
+            assert_eq!(body["entry"][0]["changes"][0]["field"], "calls");
+            body["entry"][0]["changes"][0]["value"].clone()
+        })
+        .collect();
+    let connect = values
+        .iter()
+        .find(|value| value["calls"][0]["event"] == "connect")
+        .unwrap();
+    let call_event = &connect["calls"][0];
+    assert_eq!(connect["metadata"]["phone_number_id"], "1000000000000201");
+    assert_eq!(connect["contacts"][0]["wa_id"], "15551230001");
+    assert_eq!(call_event["from"], "15551230001");
+    assert_eq!(
+        call_event["from_user_id"],
+        connect["contacts"][0]["user_id"]
+    );
+    assert_eq!(call_event["direction"], "USER_INITIATED");
+    assert!(call_event["id"].as_str().unwrap().starts_with("wacid."));
+    assert_eq!(call_event["session"]["sdp_type"], "offer");
+    let sdp = call_event["session"]["sdp"].as_str().unwrap();
+    assert!(sdp.starts_with("v=0\r\n") && sdp.contains("m=audio ") && sdp.ends_with("\r\n"));
+    let terminate = values
+        .iter()
+        .find(|value| value["calls"][0]["event"] == "terminate")
+        .unwrap();
+    assert_eq!(terminate["calls"][0]["status"], "COMPLETED");
+    assert!(terminate["calls"][0].get("duration").is_none());
+    assert!(terminate["calls"][0].get("session").is_none());
+    for capture in webhooks.as_array().unwrap() {
+        assert_eq!(capture["endpoint"], "http://receiver.test/phone");
+    }
 }

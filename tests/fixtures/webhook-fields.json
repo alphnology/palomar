@@ -159,11 +159,14 @@
       ]
     },
     {
-      "description": "Call events (not implemented)",
-      "live": false,
+      "description": "User-initiated call connect and terminate events (signaling only, no media)",
+      "live": true,
       "name": "calls",
-      "requires_phone": false,
-      "scenarios": [],
+      "requires_phone": true,
+      "scenarios": [
+        "connect",
+        "terminate"
+      ],
       "versions": [
         "v26.0"
       ]

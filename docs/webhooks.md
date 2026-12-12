@@ -43,9 +43,9 @@ curl -X POST -H 'Authorization: Bearer EMULATOR_TOKEN' \
 
 WABA registration accepts `override_callback_uri` plus `verify_token`. Phone overrides
 use `{"webhook_configuration":{"override_callback_uri":"...","verify_token":"..."}}`.
-Message delivery selects **phone override → WABA override → app callback**. As on Meta,
-overrides apply only to override-capable fields; template status updates and the other
-implemented management fields always use the app callback.
+Message and call delivery select **phone override → WABA override → app callback**. As on
+Meta, overrides apply only to override-capable fields (`messages` and `calls`); template
+status updates and the other implemented management fields always use the app callback.
 Each capture requires its own field subscription as well as WABA activation. Graph registration
 keeps app fields and WABA activation separate; deleting the WABA subscription disables
 forwarding for new captures. The [Meta collection](https://www.postman.com/meta/whatsapp-business-platform/request/13382743-1293399e-36eb-47a3-8b15-4a0fe8f2a9c4)
