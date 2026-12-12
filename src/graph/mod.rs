@@ -2,6 +2,7 @@
 
 mod automation;
 mod blocks;
+mod calling;
 mod flows;
 mod media;
 mod messages;
@@ -204,6 +205,8 @@ fn phone_resource(
         blocks::dispatch(state, id, method, params)
     } else if edge == Some("conversational_automation") {
         automation::dispatch(state, id, method, params)
+    } else if edge == Some("settings") {
+        calling::dispatch(state, id, method, params)
     } else if edge == Some("message_qrdls") {
         qr::dispatch(state, id, None, method, params)
     } else if phone::handles(edge, method) {

@@ -56,6 +56,10 @@ Local administration and SSE use `/_palomar/*`.
 - `GET/POST /{version}/{phone}/whatsapp_business_profile`: read/patch business profiles.
 - `POST /{version}/{phone}/conversational_automation`: set the welcome-message toggle,
   ice breakers, and commands; read them with `GET /{version}/{phone}?fields=conversational_automation`.
+- `GET/POST /{version}/{phone}/settings`: read and update the Calling API settings
+  (`calling.status`, `call_icon_visibility`, `call_hours`, `callback_permission_status`),
+  validated as Meta documents. Only `calling` is emulated; SIP is rejected, and
+  `timezone_id` is checked for shape only. Calls themselves are not emulated yet.
 - `GET/POST/DELETE /{version}/{phone}/block_users`: manage a per-number block list.
 - `GET/POST/DELETE /{version}/{phone}/message_qrdls`: manage local QR preview records.
 - `GET/DELETE /{version}/{phone}/message_qrdls/{code}`: read/delete a specific record.

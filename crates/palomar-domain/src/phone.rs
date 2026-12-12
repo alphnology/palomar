@@ -4,6 +4,7 @@ use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize, Serializer};
 
 use crate::automation::{AutomationPatch, ConversationalAutomation};
+use crate::calling::{CallingPatch, CallingSettings};
 use crate::validation::ValidationError;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -114,6 +115,7 @@ pub struct ManagedPhone {
     name_change: Option<NameChange>,
     pin: Option<SecretString>,
     conversational_automation: ConversationalAutomation,
+    calling: CallingSettings,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -126,6 +128,7 @@ pub struct PhoneView {
     pub search_visibility: SearchVisibility,
     pub name_change: Option<NameChange>,
     pub conversational_automation: ConversationalAutomation,
+    pub calling: CallingSettings,
 }
 
 // Persisted/public state has one serialization path; secrets cannot leak via Db serialization.
@@ -140,6 +143,7 @@ impl Serialize for ManagedPhone {
             search_visibility: SearchVisibility,
             name_change: &'a Option<NameChange>,
             conversational_automation: &'a ConversationalAutomation,
+            calling: &'a CallingSettings,
         }
         Public {
             registration: self.registration,
@@ -149,6 +153,7 @@ impl Serialize for ManagedPhone {
             search_visibility: self.search_visibility,
             name_change: &self.name_change,
             conversational_automation: &self.conversational_automation,
+            calling: &self.calling,
         }
         .serialize(serializer)
     }
@@ -169,6 +174,9 @@ impl<'de> Deserialize<'de> for ManagedPhone {
             // Checkpoints written before conversational automation existed omit it.
             #[serde(default)]
             conversational_automation: ConversationalAutomation,
+            // Checkpoints written before calling settings existed omit them.
+            #[serde(default)]
+            calling: CallingSettings,
         }
         let value = Public::deserialize(deserializer)?;
         Ok(Self {
@@ -179,6 +187,7 @@ impl<'de> Deserialize<'de> for ManagedPhone {
             name_change: value.name_change,
             pin: None,
             conversational_automation: value.conversational_automation,
+            calling: value.calling,
         })
     }
 }
@@ -193,6 +202,7 @@ impl Default for ManagedPhone {
             name_change: None,
             pin: None,
             conversational_automation: ConversationalAutomation::default(),
+            calling: CallingSettings::default(),
         }
     }
 }
@@ -228,6 +238,11 @@ impl ManagedPhone {
     pub const fn conversational_automation(&self) -> &ConversationalAutomation {
         &self.conversational_automation
     }
+    /// Read the Cloud API Calling settings.
+    #[must_use]
+    pub const fn calling(&self) -> &CallingSettings {
+        &self.calling
+    }
 
     /// Expose the PIN only for a private checkpoint writer; never include it in diagnostics.
     #[must_use]
@@ -262,6 +277,7 @@ impl ManagedPhone {
             search_visibility: self.search_visibility,
             name_change: self.name_change.clone(),
             conversational_automation: self.conversational_automation.clone(),
+            calling: self.calling.clone(),
         }
     }
 }
@@ -296,6 +312,8 @@ pub enum Command {
     VerifyCode(String),
     UpdateProfile(ProfilePatch),
     ConfigureAutomation(AutomationPatch),
+    /// `POST /{phone-id}/settings` with a `calling` object.
+    ConfigureCalling(CallingPatch),
 }
 
 impl ManagedPhone {
@@ -370,6 +388,7 @@ impl ManagedPhone {
             }
             Command::UpdateProfile(patch) => patch.apply(&mut self.profile),
             Command::ConfigureAutomation(patch) => patch.apply(&mut self.conversational_automation),
+            Command::ConfigureCalling(patch) => patch.apply(&mut self.calling),
         }
         Ok(())
     }
@@ -419,6 +438,7 @@ impl std::fmt::Debug for Command {
             Self::VerifyCode(_) => "VerifyCode([redacted])",
             Self::UpdateProfile(_) => "UpdateProfile(..)",
             Self::ConfigureAutomation(_) => "ConfigureAutomation(..)",
+            Self::ConfigureCalling(_) => "ConfigureCalling(..)",
         })
     }
 }

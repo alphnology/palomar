@@ -35,6 +35,11 @@
           },
           "phone_settings": {
             "1000000000000201": {
+              "calling": {
+                "call_icon_visibility": "DEFAULT",
+                "callback_permission_status": "DISABLED",
+                "status": "DISABLED"
+              },
               "conversational_automation": {
                 "commands": [],
                 "enable_welcome_message": false,
@@ -151,6 +156,11 @@
         },
         "phone_settings": {
           "1000000000000201": {
+            "calling": {
+              "call_icon_visibility": "DEFAULT",
+              "callback_permission_status": "DISABLED",
+              "status": "DISABLED"
+            },
             "conversational_automation": {
               "commands": [],
               "enable_welcome_message": false,
@@ -353,6 +363,11 @@
   },
   {
     "data": {
+      "calling": {
+        "call_icon_visibility": "DEFAULT",
+        "callback_permission_status": "DISABLED",
+        "status": "DISABLED"
+      },
       "conversational_automation": {
         "commands": [],
         "enable_welcome_message": false,
@@ -399,6 +414,11 @@
         "waba_id": "1000000000000101"
       },
       "settings": {
+        "calling": {
+          "call_icon_visibility": "DEFAULT",
+          "callback_permission_status": "DISABLED",
+          "status": "DISABLED"
+        },
         "conversational_automation": {
           "commands": [],
           "enable_welcome_message": false,
