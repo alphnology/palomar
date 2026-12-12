@@ -1,3 +1,4 @@
+import { isDelivered } from "../lib/protocol/messages";
 import type {
   Message,
   RequestLog,
@@ -30,7 +31,7 @@ export function appendMessage(
   protectedTargets.add(target(message));
   const settled = messages.findIndex(
     (retained) =>
-      ["delivered", "read", "played", "failed"].includes(retained.status) &&
+      (isDelivered(retained.status) || retained.status === "failed") &&
       !protectedTargets.has(retained.id),
   );
   const index = settled === -1 ? 0 : settled;

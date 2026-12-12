@@ -15,6 +15,18 @@ const message = (id: number, status: Message["status"]): Message => ({
   error: null,
 });
 
+it.each(["played", "failed"] as const)(
+  "evicts %s history while preserving pending messages",
+  (status) => {
+    const full = Array.from({ length: MESSAGE_CAPACITY }, (_, index) =>
+      message(index, index === 1 ? status : "sent"),
+    );
+    const next = appendMessage(full, message(MESSAGE_CAPACITY, "accepted"));
+    expect(next[0]!.id).toBe("wamid.0");
+    expect(next.some((entry) => entry.id === "wamid.1")).toBe(false);
+  },
+);
+
 it("drops the oldest settled message when history is full, like the server", () => {
   const full = Array.from({ length: MESSAGE_CAPACITY }, (_, index) =>
     message(index, index === 0 ? "sent" : "delivered"),

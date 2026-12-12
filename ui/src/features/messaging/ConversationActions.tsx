@@ -1,3 +1,4 @@
+import { isDelivered } from "../../lib/protocol/messages";
 import { Button, Choices, ResultNotice } from "../../components/ui/Primitives";
 import { resultId } from "../../lib/api/messages";
 import { useCredential } from "../../state/credentials";
@@ -33,7 +34,7 @@ export function indexReactions(
       message.phone_number_id !== phone ||
       message.wa_id !== user ||
       message.rich?.type !== "reaction" ||
-      !["delivered", "read", "played"].includes(message.status)
+      !isDelivered(message.status)
     )
       continue;
     const { message_id, emoji } = message.rich.data;
@@ -176,7 +177,7 @@ export function ReactionPanel({
   const eligible = (state?.data.messages ?? [])
     .filter(
       (message) =>
-        ["delivered", "read", "played"].includes(message.status) &&
+        isDelivered(message.status) &&
         message.rich?.type !== "reaction" &&
         Number(message.timestamp) >= cutoff,
     )

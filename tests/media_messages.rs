@@ -730,3 +730,80 @@ async fn playing_a_delivered_voice_message_reads_it_then_reports_played_once() {
         .unwrap();
     assert_eq!(voice["status"], "played");
 }
+
+async fn assert_play_rejected(app: &Router, path: &str, body: Value) {
+    let before = messages(app).await;
+    let hooks = call(app, Method::GET, "/_palomar/webhooks", None).await.1;
+    assert_eq!(
+        call(app, Method::POST, path, Some(body)).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(messages(app).await, before);
+    assert_eq!(
+        call(app, Method::GET, "/_palomar/webhooks", None).await.1,
+        hooks
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn voice_playback_rejects_other_conversations_and_offline_users_without_effects() {
+    let (app, _) = application(&[]);
+    let media = upload(
+        &app,
+        "audio/ogg; codecs=opus",
+        b"OggS\0\x02\0\0OpusHead\x01\x01",
+    )
+    .await;
+    let mut input = payload("audio", &media);
+    input["audio"]["voice"] = json!(true);
+    let id = send(&app, input.clone()).await.1["messages"][0]["id"].clone();
+    let phone = call(
+        &app,
+        Method::POST,
+        "/_palomar/phone_numbers",
+        Some(json!({"display_phone_number":"+15550100002","verified_name":"Other number"})),
+    )
+    .await
+    .1["data"]["id"]
+        .clone();
+    assert_eq!(
+        call(
+            &app,
+            Method::POST,
+            &format!("/v26.0/{}/register", phone.as_str().unwrap()),
+            Some(json!({"messaging_product":"whatsapp","pin":"123456"}))
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    tick(100).await;
+    tick(100).await;
+    for (user, body) in [
+        ("15551230002", json!({"message_id":id})),
+        (
+            "15551230001",
+            json!({"message_id":id,"phone_number_id":phone}),
+        ),
+        ("15551230001", json!({"message_id":"missing"})),
+    ] {
+        assert_play_rejected(&app, &format!("/_palomar/sessions/{user}/play"), body).await;
+    }
+    let path = "/_palomar/sessions/15551230001";
+    let play = format!("{path}/play");
+    call(&app, Method::PATCH, path, Some(json!({"online":false}))).await;
+    assert_play_rejected(&app, &play, json!({"message_id":id})).await;
+    call(&app, Method::PATCH, path, Some(json!({"online":true}))).await;
+    call(&app, Method::POST, &format!("{path}/read"), None).await;
+    assert_eq!(
+        call(&app, Method::POST, &play, Some(json!({"message_id":id})))
+            .await
+            .1["played"],
+        true
+    );
+    // A failed voice message must never gain a read or played status.
+    call(&app, Method::POST, "/_palomar/faults", Some(json!({"recipient":"15551230001","message_type":"audio","mode":"async","code":131_026,"count":1}))).await;
+    let failed = send(&app, input).await.1["messages"][0]["id"].clone();
+    tick(100).await;
+    assert_play_rejected(&app, &play, json!({"message_id":failed})).await;
+}

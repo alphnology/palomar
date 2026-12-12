@@ -4,6 +4,17 @@ Inject failures, tune timing at runtime, and check real SDKs against the emulato
 For ready-made pytest and Node loops, see the
 [agent skill recipes](../skills/palomar/references/recipes.md).
 
+## Voice playback coverage
+
+`tests/media_messages.rs` covers ownership, online state, receipt ordering, and
+idempotence. `tests/persistence.rs` covers voice metadata, played receipts, signed
+history, and restore without delivery replay. UI protocol tests cover snapshot and
+incremental voice/played payloads. Browser tests decode the original local
+`ui/browser/fixtures/voice.ogg` silence fixture and exercise native audio playback,
+duplicate suppression, report errors/retry, and reset isolation. Browser requests
+and SSE updates are intercepted fixtures; the Rust router suites separately prove
+actual server transitions, not a combined live browser-to-Rust transport scenario.
+
 ## Fault injection
 
 Fail the next two text sends to Ana asynchronously:

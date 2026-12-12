@@ -1,3 +1,4 @@
+import { isDelivered } from "../../lib/protocol/messages";
 import { useState, useEffect } from "react";
 import { Button, Dialog } from "../../components/ui/Primitives";
 import type { Message } from "../../protocol";
@@ -24,11 +25,7 @@ export function FlowMessage({
       {flow.footer && <small>{flow.footer}</small>}
       <Button
         type="button"
-        disabled={
-          disabled ||
-          flow.completed ||
-          !["delivered", "read", "played"].includes(message.status)
-        }
+        disabled={disabled || flow.completed || !isDelivered(message.status)}
         onClick={() => setOpen(true)}
       >
         {flow.completed ? "Flow completed" : flow.cta}

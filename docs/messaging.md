@@ -39,6 +39,14 @@ it without an "only included if" note. The
 simulator's paperclip stores a local file through `POST /_palomar/media` and sends it;
 the same size and format checks as Graph uploads apply, and the file counts toward the
 media budget. No file is fetched from an external URL.
+
+In the simulator, preview an outbound voice attachment and start audio playback to
+report `played`. Opening a preview or loading metadata does not report playback.
+The user must be online and the message delivered or read. Basic audio, inbound
+voice notes, and portal inspection do not report a simulated user's playback.
+The receipt updates through the live event stream. If reporting fails, the message
+shows an error with **Retry playback report**; pause/resume does not retry it
+automatically. Repeating a successful report emits no additional played webhook.
 Signed webhook attachments contain `id`, `mime_type`, and `sha256`, captions where
 supported, document filenames, and `animated:false` for the supported static sticker
 simulation. Bots retrieve fresh metadata and signed download URLs through Graph.

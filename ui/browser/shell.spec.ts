@@ -490,6 +490,286 @@ const uploaded: Media = {
   created_at: "1700000000",
 };
 
+async function voiceChat(
+  page: Page,
+  options: {
+    voice?: boolean;
+    direction?: "inbound" | "outbound";
+    online?: boolean;
+  } = {},
+) {
+  const bytes = await readFile(resolve("browser/fixtures/voice.ogg"));
+  const media = {
+    ...uploaded,
+    filename: "voice.ogg",
+    mime_type: "audio/ogg",
+    file_size: bytes.length,
+  };
+  const message: Message = {
+    id: "wamid.voice.1",
+    phone_number_id: uploaded.phone_number_id,
+    wa_id: "15551230001",
+    direction: options.direction ?? "outbound",
+    body: "",
+    status: "delivered",
+    timestamp: "1700000000",
+    error: null,
+    callback_data: null,
+    reply_to: null,
+    media: {
+      id: media.id,
+      kind: "audio",
+      filename: media.filename,
+      mime_type: media.mime_type,
+      sha256: media.sha256,
+      file_size: media.file_size,
+      voice: options.voice ?? true,
+    },
+  };
+  const state: Snapshot = {
+    ...snapshot,
+    data: {
+      ...snapshot.data,
+      media: { [media.id]: media },
+      messages: [message],
+      sessions: {
+        ...snapshot.data.sessions,
+        "15551230001": {
+          ...snapshot.data.sessions["15551230001"]!,
+          online: options.online ?? true,
+        },
+      },
+    },
+  };
+  await useSnapshot(page, state);
+  await page.route("**/v26.0/media.palomar.1", (route) =>
+    route.fulfill({
+      json: {
+        url: "http://palomar.test/_media/media.palomar.1?expires=123&signature=abc",
+      },
+    }),
+  );
+  await page.route(/\/_media\/media\.palomar\.1\?/, (route) =>
+    route.fulfill({ contentType: "audio/ogg", body: bytes }),
+  );
+  return { message, state };
+}
+
+async function playVoice(page: Page) {
+  await page
+    .getByRole("button", { name: "Preview attachment", exact: true })
+    .click();
+  const audio = page.getByLabel("voice.ogg", { exact: true });
+  await expect
+    .poll(() => audio.evaluate((node) => (node as HTMLAudioElement).readyState))
+    .toBeGreaterThanOrEqual(2);
+  // Exercise native media controls with a real user gesture and decodable local audio.
+  await audio.click({ position: { x: 25, y: 25 } });
+  return audio;
+}
+
+test("voice playback reports the explicit conversation once and follows SSE receipts", async ({
+  page,
+}) => {
+  const { message } = await voiceChat(page);
+  let reports = 0;
+  let release!: () => void;
+  const response = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/_palomar/sessions/15551230001/play", async (route) => {
+    reports++;
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postDataJSON()).toEqual({
+      phone_number_id: message.phone_number_id,
+      message_id: message.id,
+    });
+    await response;
+    await route.fulfill({ json: { success: true, played: true } });
+  });
+  await page.goto("/simulator/users/15551230001?phone=1000000000000201");
+  const audio = await playVoice(page);
+  await expect.poll(() => reports).toBe(1);
+  await audio.dispatchEvent("playing");
+  await expect(page.locator(".status-played")).toHaveCount(0);
+  release();
+  // Receipt status is still delivered until an authoritative live update arrives.
+  await expect(page.locator(".status-delivered")).toBeVisible();
+  await page
+    .getByRole("button", { name: "Close preview of voice.ogg" })
+    .click();
+  await page
+    .getByRole("button", { name: "Preview attachment", exact: true })
+    .click();
+  await page.getByLabel("voice.ogg", { exact: true }).dispatchEvent("playing");
+  expect(reports).toBe(1);
+  for (const [id, status] of [
+    [2, "read"],
+    [3, "played"],
+  ] as const) {
+    await page.evaluate(
+      ({ id, message }) =>
+        window.dispatchEvent(
+          new CustomEvent("palomar:fixture-event", {
+            detail: JSON.stringify({
+              id,
+              type: "message_changed",
+              data: message,
+            }),
+          }),
+        ),
+      { id, message: { ...message, status } },
+    );
+  }
+  await expect(page.locator(".status-played")).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("voice-played.png") });
+  await page.getByLabel("voice.ogg", { exact: true }).dispatchEvent("playing");
+  expect(reports).toBe(1);
+});
+
+test("voice playback errors require an explicit retry and accept an already-played response", async ({
+  page,
+}) => {
+  await voiceChat(page);
+  let reports = 0;
+  await page.route("**/_palomar/sessions/15551230001/play", (route) => {
+    reports++;
+    return reports === 1
+      ? route.fulfill({
+          status: 503,
+          json: { error: { message: "Try again later" } },
+        })
+      : route.fulfill({ json: { success: true, played: false } });
+  });
+  await page.goto("/simulator/users/15551230001?phone=1000000000000201");
+  const audio = await playVoice(page);
+  await expect(page.getByRole("alert")).toContainText("Try again later");
+  await page.screenshot({
+    path: test.info().outputPath("voice-report-error.png"),
+  });
+  await audio.dispatchEvent("playing");
+  expect(reports).toBe(1);
+  await page.getByRole("button", { name: "Retry playback report" }).click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await audio.dispatchEvent("playing");
+  expect(reports).toBe(2);
+});
+
+for (const options of [
+  { voice: false },
+  { direction: "inbound" as const },
+  { online: false },
+]) {
+  test(`audio preview has no playback write for ${JSON.stringify(options)}`, async ({
+    page,
+  }) => {
+    await voiceChat(page, options);
+    let reports = 0;
+    await page.route("**/_palomar/sessions/*/play", (route) => {
+      reports++;
+      return route.fulfill({ json: { success: true, played: true } });
+    });
+    await page.goto("/simulator/users/15551230001?phone=1000000000000201");
+    const audio = await playVoice(page);
+    await expect
+      .poll(() => audio.evaluate((node) => (node as HTMLAudioElement).paused))
+      .toBe(false);
+    await audio.dispatchEvent("playing");
+    expect(reports).toBe(0);
+  });
+}
+
+test("reset discards a pending playback failure and permits reports in the new history", async ({
+  page,
+}) => {
+  const { state } = await voiceChat(page);
+  let reports = 0;
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/_palomar/sessions/15551230001/play", async (route) => {
+    reports++;
+    if (reports === 1) {
+      await pending;
+      await route.fulfill({
+        status: 503,
+        json: { error: { message: "Old history failure" } },
+      });
+    } else await route.fulfill({ json: { success: true, played: true } });
+  });
+  await page.goto("/simulator/users/15551230001?phone=1000000000000201");
+  await playVoice(page);
+  await expect.poll(() => reports).toBe(1);
+  await page.evaluate(
+    (state) =>
+      window.dispatchEvent(
+        new CustomEvent("palomar:fixture-event", {
+          detail: JSON.stringify({ id: 2, type: "state_reset", data: state }),
+        }),
+      ),
+    state,
+  );
+  release();
+  await expect(
+    page.getByRole("button", { name: "Preview attachment", exact: true }),
+  ).toBeVisible();
+  await playVoice(page);
+  await expect.poll(() => reports).toBe(2);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("changing users discards a pending voice playback failure", async ({
+  page,
+}) => {
+  await voiceChat(page);
+  let release!: () => void;
+  let requested = false;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/_palomar/sessions/15551230001/play", async (route) => {
+    requested = true;
+    await pending;
+    await route.fulfill({
+      status: 503,
+      json: { error: { message: "Previous user failure" } },
+    });
+  });
+  await page.goto("/simulator/users/15551230001?phone=1000000000000201");
+  await playVoice(page);
+  await expect.poll(() => requested).toBe(true);
+  // Client-side navigation unmounts Ana's view without replacing the fixture source.
+  await page.evaluate(() => {
+    window.history.pushState(
+      null,
+      "",
+      "/simulator/users/15551230002?phone=1000000000000201",
+    );
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  await expect(
+    page.getByRole("textbox", { name: "Message from Ben" }),
+  ).toBeVisible();
+  release();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByLabel("voice.ogg", { exact: true })).toHaveCount(0);
+});
+
+test("portal inspection does not report simulated voice playback", async ({
+  page,
+}) => {
+  await voiceChat(page);
+  let reports = 0;
+  await page.route("**/_palomar/sessions/*/play", (route) => {
+    reports++;
+    return route.fulfill({ json: { success: true, played: true } });
+  });
+  await page.goto("/portal/wabas/1000000000000101/messages");
+  await expect(page.getByRole("table")).toContainText("voice.ogg");
+  expect(reports).toBe(0);
+});
+
 test("portal sends uploaded media IDs with captions and document filenames", async ({
   page,
 }) => {

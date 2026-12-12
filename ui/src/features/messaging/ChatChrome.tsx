@@ -1,3 +1,4 @@
+import { isDelivered } from "../../lib/protocol/messages";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { PAGE_SIZE, ShowMore } from "../../components/ui/Primitives";
@@ -64,9 +65,7 @@ export function MessageMeta({
           aria-hidden="true"
         >
           <path d="m2 7 3 3 8-8" />
-          {["delivered", "read", "played"].includes(message.status) && (
-            <path d="m9 9 2 2 8-8" />
-          )}
+          {isDelivered(message.status) && <path d="m9 9 2 2 8-8" />}
         </svg>
       )}
     </span>
@@ -112,8 +111,7 @@ export function ConversationList({
     if (
       message.wa_id === session.wa_id &&
       message.rich?.type !== "reaction" &&
-      (message.direction === "inbound" ||
-        ["delivered", "read", "played"].includes(message.status))
+      (message.direction === "inbound" || isDelivered(message.status))
     )
       latest.set(message.phone_number_id, { message, order });
   });

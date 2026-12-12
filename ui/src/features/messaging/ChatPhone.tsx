@@ -1,3 +1,4 @@
+import { isDelivered } from "../../lib/protocol/messages";
 import { LongSelect } from "../../components/ui/LongSelect";
 import { useCredential } from "../../state/credentials";
 import {
@@ -24,6 +25,7 @@ import { FlowMessage } from "../flows/FlowMessage";
 import { Button, CopyButton } from "../../components/ui/Primitives";
 import { userChatHref } from "../../app/router";
 import { MediaAttachment } from "./MediaAttachment";
+import { canReportPlayback, useVoicePlayback } from "./useVoicePlayback";
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import type { Message, PhoneNumber, Session, Snapshot } from "../../protocol";
@@ -55,7 +57,7 @@ const MEDIA_ACCEPT = [
 function statusLabel(message: Message): string {
   if (message.status === "failed")
     return `Failed (#${message.error?.code ?? "unknown"})`;
-  return `${message.status[0]?.toUpperCase()}${message.status.slice(1)}${["delivered", "read", "played"].includes(message.status) ? " ✓✓" : message.status === "sent" ? " ✓" : ""}`;
+  return `${message.status[0]?.toUpperCase()}${message.status.slice(1)}${isDelivered(message.status) ? " ✓✓" : message.status === "sent" ? " ✓" : ""}`;
 }
 
 export function ChatPhone({
@@ -97,6 +99,10 @@ export function ChatPhone({
   const [ownPreview, setOwnPreview] = useState<string | null>(null);
   const previewMessage = shareOnPreview ? sharedPreview : ownPreview;
   const onPreview = shareOnPreview ?? setOwnPreview;
+  // History replacement invalidates loaded blobs even when message IDs are reused.
+  useEffect(() => {
+    onPreview(null);
+  }, [historyVersion, onPreview]);
   const pool = scope ?? Object.values(state.data.phone_numbers);
   const [showChats, setShowChats] = useState(
     variant === "mobile" && !pool.some((phone) => phone.id === initialPhoneId),
@@ -115,10 +121,7 @@ export function ChatPhone({
     )
     .filter(
       (message) =>
-        message.direction === "inbound" ||
-        message.status === "delivered" ||
-        message.status === "read" ||
-        message.status === "played",
+        message.direction === "inbound" || isDelivered(message.status),
     );
   // A wa.me/QR link with pre-filled text opened this chat; WhatsApp then
   // dismisses the ice breakers.
@@ -277,6 +280,13 @@ export function ChatPhone({
   // Controls stay enabled while a request is pending: disabling the focused
   // element would drop keyboard focus to the page body on every send.
   const ready = connected && !!phone;
+  const playback = useVoicePlayback(
+    phone?.id ?? "",
+    session.wa_id,
+    historyVersion,
+    ready && session.online,
+    messages,
+  );
   const enabled = ready && !pending;
   const canRead =
     ready &&
@@ -494,6 +504,25 @@ export function ChatPhone({
               )}
               {message.media && (
                 <MediaAttachment
+                  onPlaying={
+                    canReportPlayback(message)
+                      ? () => {
+                          void playback.report(message);
+                        }
+                      : undefined
+                  }
+                  playbackError={
+                    message.status === "played"
+                      ? undefined
+                      : playback.error(message.id)
+                  }
+                  retryPlayback={
+                    ready && session.online && canReportPlayback(message)
+                      ? () => {
+                          void playback.report(message, true);
+                        }
+                      : undefined
+                  }
                   media={message.media}
                   token={attachmentToken}
                   available={!!state.data.media[message.media.id]}

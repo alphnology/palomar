@@ -124,6 +124,129 @@ async fn downloaded(app: &Router, file: &str) -> axum::body::Bytes {
 }
 
 #[tokio::test(start_paused = true)]
+async fn played_voice_and_signed_history_survive_restore_without_replaying_statuses() {
+    let workspace = Workspace::new();
+    let (app, state) = application(&[]);
+    let media = upload(
+        &app,
+        "audio/ogg; codecs=opus",
+        b"OggS\0\x02\0\0OpusHead\x01\x01",
+    )
+    .await;
+    let mut voice = payload("audio", &media);
+    voice["audio"]["voice"] = json!(true);
+    let id = send(&app, voice).await.1["messages"][0]["id"].clone();
+    let basic = send(&app, payload("audio", &media)).await.1["messages"][0]["id"].clone();
+    for _ in 0..3 {
+        tokio::task::yield_now().await;
+        tokio::time::advance(std::time::Duration::from_millis(100)).await;
+        tokio::task::yield_now().await;
+    }
+    let play = "/_palomar/sessions/15551230001/play";
+    assert_eq!(
+        call(&app, Method::POST, play, Some(json!({"message_id":id})))
+            .await
+            .1["played"],
+        true
+    );
+    let hooks = call(&app, Method::GET, "/_palomar/webhooks", None).await.1;
+    state.save_checkpoint(&workspace.file()).unwrap();
+    let (restored_app, restored) = application(&[]);
+    restored.restore_checkpoint(&workspace.file()).unwrap();
+    tokio::task::yield_now().await;
+    tokio::time::advance(std::time::Duration::from_secs(60)).await;
+    let snapshot = call(&restored_app, Method::GET, "/_palomar/state", None)
+        .await
+        .1;
+    let messages = snapshot["data"]["messages"].as_array().unwrap();
+    let voice = messages.iter().find(|message| message["id"] == id).unwrap();
+    assert_eq!(voice["media"]["voice"], true);
+    assert_eq!(voice["status"], "played");
+    assert!(
+        messages
+            .iter()
+            .find(|message| message["id"] == basic)
+            .unwrap()["media"]
+            .get("voice")
+            .is_none()
+    );
+    assert_eq!(
+        call(&restored_app, Method::GET, "/_palomar/webhooks", None)
+            .await
+            .1,
+        hooks
+    );
+    assert_eq!(
+        call(
+            &restored_app,
+            Method::POST,
+            play,
+            Some(json!({"message_id":id}))
+        )
+        .await
+        .1["played"],
+        false
+    );
+    assert_eq!(
+        call(&restored_app, Method::GET, "/_palomar/webhooks", None)
+            .await
+            .1,
+        hooks
+    );
+    assert_eq!(
+        downloaded(&restored_app, &media).await,
+        b"OggS\0\x02\0\0OpusHead\x01\x01".as_slice()
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn historical_message_id_namespaces_remain_readable_and_counters_never_rewind() {
+    for run in ["", "deadbeef.", "000102030405060708090a0b0c0d0e0f."] {
+        let workspace = Workspace::new();
+        let (app, state) = application(&["--sent-delay-ms", "60000"]);
+        let first = send(
+            &app,
+            json!({"messaging_product":"whatsapp","to":"15551230001","text":{"body":"Before restart"}}),
+        )
+        .await
+        .1["messages"][0]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        state.save_checkpoint(&workspace.file()).unwrap();
+        let mut manifest: Value =
+            serde_json::from_slice(&std::fs::read(workspace.file()).unwrap()).unwrap();
+        let old_id = format!("wamid.palomar.{run}{}", first.rsplit('.').next().unwrap());
+        manifest["data"]["messages"][0]["id"] = json!(old_id);
+        std::fs::write(workspace.file(), serde_json::to_vec(&manifest).unwrap()).unwrap();
+        let (restored_app, restored) = application(&["--sent-delay-ms", "60000"]);
+        // Advance beyond the saved counter: loading must never rewind it.
+        for _ in 0..3 {
+            let (status, body) = send(&restored_app,
+                json!({"messaging_product":"whatsapp","to":"15551230001","text":{"body":"Allocate"}})).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+        }
+        restored.restore_checkpoint(&workspace.file()).unwrap();
+        let snapshot = call(&restored_app, Method::GET, "/_palomar/state", None)
+            .await
+            .1;
+        assert_eq!(snapshot["data"]["messages"][0]["id"], old_id);
+        let next = send(
+            &restored_app,
+            json!({"messaging_product":"whatsapp","to":"15551230001","text":{"body":"After restart"}}),
+        )
+        .await
+        .1["messages"][0]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let sequence = |id: &str| u64::from_str_radix(id.rsplit('.').next().unwrap(), 16).unwrap();
+        assert!(sequence(&next) > sequence(&old_id));
+        assert!(sequence(&next) >= 4);
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn checkpoints_restore_media_private_pins_structured_messages_and_unique_ids() {
     let workspace = Workspace::new();
     let (app, state) = application(&["--enforce-window", "--sent-delay-ms", "60000"]);

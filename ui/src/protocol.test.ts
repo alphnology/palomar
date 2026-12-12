@@ -3,6 +3,77 @@ import { applyEvent, initialModel, parseEvent } from "./protocol";
 import { snapshot } from "./test/fixtures";
 import type { Message, Webhook } from "./protocol";
 
+it("validates voice metadata and played status in snapshots and incremental events", () => {
+  const message: Message = {
+    id: "voice",
+    phone_number_id: "1000000000000201",
+    wa_id: "15551230001",
+    direction: "outbound",
+    body: "",
+    status: "played",
+    timestamp: "1700000000",
+    error: null,
+    callback_data: null,
+    reply_to: null,
+    media: {
+      id: "media",
+      kind: "audio",
+      voice: true,
+      filename: "voice.ogg",
+      mime_type: "audio/ogg",
+      sha256: "a".repeat(64),
+      file_size: 500,
+    },
+  };
+  for (const change of [
+    message,
+    { ...message, media: { ...message.media!, voice: false } },
+    { ...message, media: { ...message.media!, voice: undefined } },
+  ]) {
+    const incremental = { id: 2, type: "message_changed", data: change };
+    const full = {
+      id: 1,
+      type: "snapshot",
+      data: {
+        state: {
+          ...snapshot,
+          data: { ...snapshot.data, messages: [change] },
+        },
+        missed_events: 0,
+      },
+    };
+    expect(parseEvent(JSON.stringify(incremental)).type).toBe(
+      "message_changed",
+    );
+    expect(parseEvent(JSON.stringify(full)).type).toBe("snapshot");
+  }
+  for (const change of [
+    { ...message, status: "unknown" },
+    { ...message, media: { ...message.media!, voice: "true" } },
+  ]) {
+    expect(() =>
+      parseEvent(
+        JSON.stringify({ id: 2, type: "message_changed", data: change }),
+      ),
+    ).toThrow();
+    expect(() =>
+      parseEvent(
+        JSON.stringify({
+          id: 1,
+          type: "snapshot",
+          data: {
+            state: {
+              ...snapshot,
+              data: { ...snapshot.data, messages: [change] },
+            },
+            missed_events: 0,
+          },
+        }),
+      ),
+    ).toThrow();
+  }
+});
+
 const request = {
   id: "palomar-1",
   method: "GET",

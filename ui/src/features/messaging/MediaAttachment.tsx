@@ -10,6 +10,9 @@ export function MediaAttachment({
   disabled,
   activate,
   deactivate,
+  onPlaying,
+  playbackError,
+  retryPlayback,
 }: {
   media: SentMedia;
   token: string;
@@ -19,6 +22,9 @@ export function MediaAttachment({
   activate: () => void;
   /** Closes the loaded preview from its top-right corner; omitted, it has no close. */
   deactivate?: () => void;
+  onPlaying?: () => void;
+  playbackError?: string;
+  retryPlayback?: () => void;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
@@ -63,6 +69,7 @@ export function MediaAttachment({
             key={media.link ?? media.id}
             media={media}
             token={token}
+            onPlaying={onPlaying}
           />
           {deactivate && (
             <button
@@ -91,6 +98,16 @@ export function MediaAttachment({
             : "Preview attachment"}
         </button>
       )}
+      {playbackError && (
+        <div>
+          <p role="alert">Could not report voice playback: {playbackError}</p>
+          {retryPlayback && (
+            <button type="button" disabled={disabled} onClick={retryPlayback}>
+              Retry playback report
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -106,9 +123,11 @@ function linkHost(link: string) {
 function LoadedAttachment({
   media,
   token,
+  onPlaying,
 }: {
   media: SentMedia;
   token: string;
+  onPlaying?: () => void;
 }) {
   const [credential] = useState(token);
   const [url, setUrl] = useState<string | null>(null);
@@ -161,6 +180,7 @@ function LoadedAttachment({
       )}
       {!error && media.kind === "audio" && (
         <audio
+          onPlaying={onPlaying}
           controls
           src={url}
           preload="metadata"

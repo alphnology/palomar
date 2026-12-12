@@ -1,3 +1,4 @@
+import { isDelivered } from "../../lib/protocol/messages";
 import { CopyButton } from "../../components/ui/Primitives";
 import type { Message } from "../../protocol";
 
@@ -23,7 +24,7 @@ export function TemplateButtons({
   const buttons = message.template?.buttons ?? [];
   if (!buttons.length) return null;
   // Meta reports quick-reply taps only for a template message the user has received.
-  const received = ["delivered", "read", "played"].includes(message.status);
+  const received = isDelivered(message.status);
   return (
     <div className="template-buttons">
       {buttons.map((button, index) => {
