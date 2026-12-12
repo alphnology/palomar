@@ -62,7 +62,10 @@ binding `0.0.0.0` does not allow arbitrary hostnames. When the same instance is 
 under more than one name (a container service name and a LAN hostname, say), list the
 others in `PALOMAR_ALLOWED_ORIGINS`, comma-separated (for example
 `http://palomar:4590,http://devbox.lan:4590`); media URLs still use the public origin. Forwarded headers are not trusted.
-Browser Origin must match the request/public origin; the loopback Vite origin on
+Browser Origin must match a configured origin for the request authority or the
+public origin. HTTP and HTTPS may both be configured for the same hostname and
+explicit port; their list order does not affect acceptance. Other aliases are not
+general cross-origin exceptions. The loopback Vite origin on
 HTTP port 5173 is also allowed through the development proxy. Null/hostile origins
 and cross-site requests without a trusted Origin are rejected before bodies or SSE.
 Read-only top-level page navigations (GET/HEAD with `Sec-Fetch-Mode: navigate` and

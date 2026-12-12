@@ -12,17 +12,6 @@ fn loopback(host: &str) -> bool {
             .parse::<std::net::IpAddr>()
             .is_ok_and(|ip| ip.is_loopback())
 }
-fn origin(text: &str) -> Option<reqwest::Url> {
-    let url = reqwest::Url::parse(text).ok()?;
-    (matches!(url.scheme(), "http" | "https")
-        && url.host_str().is_some()
-        && url.username().is_empty()
-        && url.password().is_none()
-        && url.path() == "/"
-        && url.query().is_none()
-        && url.fragment().is_none())
-    .then_some(url)
-}
 pub(crate) fn check(
     config: &Config,
     request: &Request,
@@ -57,23 +46,20 @@ pub(crate) fn check(
     if authority.as_str().contains('@') {
         return Err(reject());
     }
-    let public = origin(&config.base_url()).ok_or_else(reject)?;
-    let addressed = |trusted: &&reqwest::Url| {
-        origin(&format!("{}://{authority}", trusted.scheme()))
+    let public = crate::origin::parse(&config.base_url()).ok_or_else(reject)?;
+    let addressed = |trusted: &reqwest::Url| {
+        crate::origin::parse(&format!("{}://{authority}", trusted.scheme()))
             .is_some_and(|candidate| candidate.origin() == trusted.origin())
     };
-    let named = std::iter::once(&public)
-        .chain(config.allowed_origins())
-        .find(addressed);
-    if !loopback(authority.host()) && named.is_none() {
+    let trusted = || std::iter::once(&public).chain(config.allowed_origins());
+    if !loopback(authority.host()) && !trusted().any(addressed) {
         return Err(reject());
     }
-    let scheme = named.map_or("http", |trusted| trusted.scheme());
-    let own = origin(&format!("{scheme}://{authority}")).ok_or_else(reject)?;
+    let local = crate::origin::parse(&format!("http://{authority}")).ok_or_else(reject)?;
     let mut origins = request.headers().get_all(header::ORIGIN).iter();
     let browser_origin = origins
         .next()
-        .map(|value| value.to_str().ok().and_then(origin));
+        .map(|value| value.to_str().ok().and_then(crate::origin::parse));
     if origins.next().is_some() {
         return Err(reject());
     }
@@ -85,7 +71,10 @@ pub(crate) fn check(
                 && value.port_or_known_default() == Some(5173)
                 && value.host_str().is_some_and(loopback)
                 && loopback(authority.host());
-            if value.origin() != own.origin() && value.origin() != public.origin() && !development {
+            let matching = trusted()
+                .any(|configured| addressed(configured) && value.origin() == configured.origin());
+            let local = loopback(authority.host()) && value.origin() == local.origin();
+            if !matching && !local && value.origin() != public.origin() && !development {
                 return Err(reject());
             }
             Some(value)
@@ -217,6 +206,7 @@ mod tests {
             ("devbox:4590", None, true),
             ("devbox:4590", Some("http://devbox:4590"), true),
             ("emulator.test", Some("https://emulator.test"), true),
+            ("emulator.test", Some("http://emulator.test"), false),
             ("devbox:4591", None, false),
             ("devbox.attacker.test:4590", None, false),
             ("devbox:4590", Some("http://evil.test"), false),

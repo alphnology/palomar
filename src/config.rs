@@ -104,19 +104,6 @@ pub enum ConfigError {
     InvalidAllowedOrigins,
 }
 
-/// A bare HTTP(S) origin: no credentials, path, query, or fragment.
-fn parse_origin(value: &str) -> Option<reqwest::Url> {
-    let url = reqwest::Url::parse(value).ok()?;
-    (matches!(url.scheme(), "http" | "https")
-        && url.host_str().is_some()
-        && url.username().is_empty()
-        && url.password().is_none()
-        && url.path() == "/"
-        && url.query().is_none()
-        && url.fragment().is_none())
-    .then_some(url)
-}
-
 impl Config {
     /// Resolve arguments and read the secret separately so clap never prints its value.
     ///
@@ -163,7 +150,7 @@ impl Config {
     /// # Errors
     /// Rejects URLs with paths, credentials, queries, or fragments.
     pub fn with_public_url(mut self, value: &str) -> Result<Self, ConfigError> {
-        self.public_url = Some(parse_origin(value).ok_or(ConfigError::InvalidPublicUrl)?);
+        self.public_url = Some(crate::origin::parse(value).ok_or(ConfigError::InvalidPublicUrl)?);
         Ok(self)
     }
 
@@ -175,7 +162,7 @@ impl Config {
     pub fn with_allowed_origins(mut self, value: &str) -> Result<Self, ConfigError> {
         let origins = value
             .split(',')
-            .map(|entry| parse_origin(entry.trim()))
+            .map(|entry| crate::origin::parse(entry.trim()))
             .collect::<Option<Vec<_>>>()
             .ok_or(ConfigError::InvalidAllowedOrigins)?;
         self.allowed_origins = origins;

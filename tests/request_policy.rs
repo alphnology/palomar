@@ -7,12 +7,74 @@ use clap::{CommandFactory, FromArgMatches};
 use http_body_util::BodyExt;
 use palomar::{config::Config, router, state::AppState};
 use tower::ServiceExt;
+
+#[tokio::test]
+async fn configured_schemes_sharing_an_authority_allow_mutations_in_either_order() {
+    for aliases in [
+        "http://alias.test:4590,https://alias.test:4590,http://devbox:4590",
+        "http://devbox:4590,https://alias.test:4590,http://alias.test:4590",
+    ] {
+        let matches = Config::command()
+            .mut_args(|arg| arg.env(None::<&str>))
+            .get_matches_from(["palomar"]);
+        let config = Config::from_arg_matches(&matches)
+            .unwrap()
+            .with_public_url("https://devbox:4590")
+            .unwrap()
+            .with_allowed_origins(aliases)
+            .unwrap();
+        let app = router(AppState::new(config).unwrap());
+        for (host, origin, allowed) in [
+            ("devbox:4590", "http://devbox:4590", true),
+            ("devbox:4590", "https://devbox:4590", true),
+            ("alias.test:4590", "http://alias.test:4590", true),
+            ("alias.test:4590", "https://alias.test:4590", true),
+            ("alias.test:4590", "https://devbox:4590", true),
+            ("devbox:4590", "https://alias.test:4590", false),
+            ("devbox:4591", "http://devbox:4591", false),
+            ("devbox:4590", "http://devbox:4591", false),
+            ("devbox.attacker.test:4590", "http://devbox:4590", false),
+        ] {
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(Method::PATCH)
+                        .uri("/_palomar/sessions/15551230001")
+                        .header("host", host)
+                        .header("origin", origin)
+                        .header("content-type", "application/json")
+                        .body(Body::from(if allowed {
+                            r#"{"online":false}"#
+                        } else {
+                            r#"{"online":true}"#
+                        }))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                response.status(),
+                if allowed {
+                    StatusCode::OK
+                } else {
+                    StatusCode::FORBIDDEN
+                },
+                "{host} {origin}"
+            );
+            assert_eq!(
+                snapshot(&app).await["data"]["sessions"]["15551230001"]["online"],
+                false
+            );
+        }
+    }
+}
 #[tokio::test]
 async fn hostile_requests_cannot_mutate_or_open_sensitive_streams() {
     let matches = Config::command()
         .mut_args(|arg| arg.env(None::<&str>))
         .get_matches_from(["palomar"]);
-    let app = router(AppState::new(Config::from_arg_matches(&matches).unwrap()));
+    let app = router(AppState::new(Config::from_arg_matches(&matches).unwrap()).unwrap());
     let before = snapshot(&app).await;
     for (method, path) in [
         (Method::POST, "/_palomar/reset"),
