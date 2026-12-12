@@ -84,9 +84,16 @@ async fn dispatch(
     }
     let params = Params::parse(request, trace).await?;
     if id == "debug_token" && edge.is_none() {
-        crate::credentials::authorize_introspection(state, trace, &params)?;
+        crate::credentials::authorize_app_reader(state, trace, &params)?;
         crate::http_faults::apply(state, trace, id, edge, &method).await?;
         return crate::credentials::debug_token(state, trace, &method, &params).map(Json);
+    }
+    // Graph resolves `app` to the app that owns the token; Palomar emulates one app.
+    if id == "app" && edge.is_none() && method == Method::GET {
+        crate::credentials::authorize_app_reader(state, trace, &params)?;
+        crate::http_faults::apply(state, trace, id, edge, &method).await?;
+        let app = app_node(&state.inner.db.read());
+        return select_fields(app, &params, trace, &[]);
     }
     if id == "me" && edge == Some("permissions") {
         let permissions = crate::credentials::me_permissions(state, trace, &method, &params)?;
@@ -265,7 +272,7 @@ fn read_node(
         (NodeKind::Business, Some("owned_whatsapp_business_accounts")) => {
             json!({"data":db.wabas.values().filter(|waba| waba.business_id == id).collect::<Vec<_>>()})
         }
-        (NodeKind::App, None) => json!({"id": db.app_id, "name": "Palomar"}),
+        (NodeKind::App, None) => app_node(&db),
         (NodeKind::Catalog, None) => json!({"id": db.catalog_id, "name": "Emulator Catalog"}),
         _ => {
             return Err(GraphError::invalid(
@@ -278,6 +285,10 @@ fn read_node(
         return Ok(Json(value));
     }
     select_fields(value, params, trace, &[])
+}
+
+fn app_node(db: &crate::model::Db) -> Value {
+    json!({"id": db.app_id, "name": "Palomar"})
 }
 
 fn select_fields(

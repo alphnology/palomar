@@ -223,7 +223,7 @@ pub(crate) fn debug_token(
     method: &Method,
     params: &Params,
 ) -> Result<Value, GraphError> {
-    authorize_introspection(state, trace, params)?;
+    authorize_app_reader(state, trace, params)?;
     if *method != Method::GET {
         return Err(GraphError::invalid(trace, "debug_token supports GET only."));
     }
@@ -300,10 +300,11 @@ fn granted_scopes(credential: Option<&Metadata>) -> Vec<&'static str> {
     }
 }
 
-/// Meta authenticates `debug_token` with a System User token or an app token. A token
-/// shaped like `{app_id}|{secret}` is always checked as an app token, even in lenient
-/// mode; any other token must pass normal Graph acceptance.
-pub(crate) fn authorize_introspection(
+/// Reads that any app or System User token may make: `debug_token`, and the `app` alias
+/// for the token's app. A token shaped like `{app_id}|{secret}` is always checked as an
+/// app token, even in lenient mode; any other token must pass normal Graph acceptance,
+/// including WABA-scoped tokens, which belong to the same app.
+pub(crate) fn authorize_app_reader(
     state: &AppState,
     trace: &RequestId,
     params: &Params,

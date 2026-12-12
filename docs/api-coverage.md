@@ -17,6 +17,7 @@ Local administration and SSE use `/_palomar/*`.
 - `GET /portal` and `GET /simulator`: embedded React shells (with `embed-ui`).
 - `GET /{version}/me/permissions`: the calling token's granted permissions (`whatsapp_business_management`, plus `whatsapp_business_messaging` unless it is an issued read-only credential). This is the generic Graph API permissions edge, which the WhatsApp docs do not cover; the response follows its standard `{"permission","status":"granted"}` shape.
 - `GET /{version}/debug_token`: app-authenticated configured/issued token introspection; see [configuration](configuration.md#token-introspection).
+- `GET /{version}/app`: the app that owns the token (`id`, `name`, `fields` selection), for any accepted token: the admin token, a WABA-scoped token, or an `{app_id}|{app_secret}` app token. Only GET resolves the alias.
 - `GET /{version}/{id}`: business, app, WABA, phone, catalog, or uploaded media metadata.
 - `GET/POST /_palomar/credentials`, `DELETE /_palomar/credentials/{id}`: issue/list/revoke scoped local tokens.
 - `GET/POST /_palomar/businesses`, `PATCH/DELETE /_palomar/businesses/{id}`: local business management.

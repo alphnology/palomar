@@ -617,3 +617,57 @@ async fn me_permissions_lists_the_calling_tokens_granted_permissions() {
     .await;
     assert_eq!(unknown.0, StatusCode::UNAUTHORIZED);
 }
+
+/// Graph resolves `app` to the app that owns the token; Chatwoot's calling health check
+/// reads it with the channel token before checking the app's webhook subscriptions.
+#[tokio::test]
+async fn the_app_alias_resolves_to_the_tokens_app_for_any_valid_token() {
+    let (app, _) = application("strict");
+    let scoped = issue(&app, "read_only").await["access_token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let expected = json!({"id": "1000000000000001", "name": "Palomar"});
+    for token in [
+        "EMULATOR_TOKEN",
+        scoped.as_str(),
+        "1000000000000001|emulator-app-secret",
+    ] {
+        let (status, body) = call(&app, Method::GET, "/v22.0/app", token, None).await;
+        assert_eq!((status, &body), (StatusCode::OK, &expected), "{token}");
+    }
+    let (status, body) = call(
+        &app,
+        Method::GET,
+        "/v22.0/app?fields=id",
+        "EMULATOR_TOKEN",
+        None,
+    )
+    .await;
+    assert_eq!(
+        (status, body),
+        (StatusCode::OK, json!({"id": "1000000000000001"}))
+    );
+    for token in [
+        "unknown-token",
+        "1000000000000001|wrong-secret",
+        "palomar_scoped_missing",
+    ] {
+        let (status, _) = call(&app, Method::GET, "/v22.0/app", token, None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{token}");
+    }
+    // Only reads resolve the alias.
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/v22.0/app",
+        "EMULATOR_TOKEN",
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        body["error"]["error_data"]["details"],
+        "The requested object does not exist."
+    );
+}
