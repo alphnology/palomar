@@ -1,0 +1,66 @@
+name: Release
+
+# Runs when a version tag (v1.2.3) is pushed, e.g. by release-plz merging its release PR.
+# Builds `palomar` with the UI embedded for every platform and attaches the archives plus
+# SHA-256 checksums to the GitHub Release. A manual run builds the same archives without
+# creating a release or uploading anything, to check the build matrix.
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  create-release:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/create-gh-release-action@v1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+  build:
+    name: build (${{ matrix.target }})
+    needs: create-release
+    # Run after create-release on a tag, and without it on a manual run.
+    if: ${{ !cancelled() && (needs.create-release.result == 'success' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-latest }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-latest }
+          - { target: x86_64-apple-darwin, os: macos-latest }
+          - { target: aarch64-apple-darwin, os: macos-latest }
+          - { target: x86_64-pc-windows-msvc, os: windows-latest }
+          - { target: aarch64-pc-windows-msvc, os: windows-latest }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.94"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      # The embed-ui feature compiles ui/dist into the binary.
+      - run: npm ci --prefix ui
+      - run: npm run build --prefix ui
+      - uses: taiki-e/upload-rust-binary-action@v1
+        with:
+          bin: palomar
+          target: ${{ matrix.target }}
+          features: embed-ui
+          locked: true
+          include: README.md,LICENSE
+          archive: palomar-$tag-$target
+          checksum: sha256
+          dry-run: ${{ github.event_name != 'push' }}
+          dry-run-intended: ${{ github.event_name != 'push' }}
+          token: ${{ secrets.GITHUB_TOKEN }}
