@@ -14,6 +14,7 @@ signed webhooks, and simulated users who reply, read and go offline. No Meta acc
 no phone, no tunnel.
 
 [![CI](https://github.com/hectorvent/palomar/actions/workflows/ci.yml/badge.svg)](https://github.com/hectorvent/palomar/actions/workflows/ci.yml)
+[![GitHub release](https://img.shields.io/github/v/release/hectorvent/palomar)](https://github.com/hectorvent/palomar/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Built with Rust](https://img.shields.io/badge/built%20with-Rust-orange)](https://www.rust-lang.org/)
 
@@ -229,8 +230,9 @@ make test-browser
 ```
 
 Start with [Architecture](docs/architecture.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
-Commits follow [Conventional Commits](https://www.conventionalcommits.org). Bug
-reports, compatibility gaps against Meta's docs, and real-world use cases are welcome.
+Commits follow [Conventional Commits](https://www.conventionalcommits.org), and
+[release-plz](https://release-plz.dev) turns them into versions, a changelog and
+GitHub Releases. Bug reports, compatibility gaps against Meta's docs, and real-world use cases are welcome.
 
 ## License
 
