@@ -6,6 +6,8 @@
 
 use serde_json::{Value, json};
 
+use palomar_domain::calls::Ending;
+
 use crate::model::Db;
 use crate::webhook::metadata;
 
@@ -52,27 +54,36 @@ pub(crate) fn user_connect(
     value
 }
 
-/// `terminate` for a user-initiated call that ended before anyone answered. Meta reports
-/// unanswered calls as `COMPLETED` without start time, end time or duration.
-pub(crate) fn user_terminate_unanswered(
+/// `terminate` for a user-initiated call. Meta reports every ending as `COMPLETED`;
+/// only an answered call carries `start_time`, `end_time` and `duration`.
+pub(crate) fn user_terminate(
     db: &Db,
     waba_id: &str,
     phone_id: &str,
     caller: &Caller<'_>,
     call_id: &str,
-    timestamp: &str,
+    ending: &Ending,
 ) -> Value {
     let mut value = base(db, waba_id, phone_id, caller);
+    let timestamp = ending.timestamp.to_string();
     let mut call = user_call(
         db,
         waba_id,
         phone_id,
         caller,
         call_id,
-        timestamp,
+        &timestamp,
         "terminate",
     );
     call["status"] = json!("COMPLETED");
+    if let Some((start, end, duration)) = ending.answered {
+        call["start_time"] = json!(start.to_string());
+        call["end_time"] = json!(end.to_string());
+        call["duration"] = json!(duration);
+    }
+    if let Some(data) = &ending.biz_opaque_callback_data {
+        call["biz_opaque_callback_data"] = json!(data);
+    }
     value["calls"] = json!([call]);
     value
 }

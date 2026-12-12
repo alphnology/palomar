@@ -66,6 +66,7 @@ pub(crate) enum EventKind {
     SettingsChanged(Settings),
     RequestRecorded(RequestLog),
     MessageChanged(Message),
+    CallChanged(palomar_domain::calls::Call),
     TypingChanged {
         phone_number_id: String,
         wa_id: String,

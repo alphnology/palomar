@@ -1,11 +1,12 @@
 //! Synthetic samples never create or modify domain resources.
 use super::catalog::{VERSION, definition};
 use crate::{
-    call_webhooks::{Caller, user_connect, user_terminate_unanswered},
+    call_webhooks::{Caller, user_connect, user_terminate},
     engine::EngineError,
     model::Db,
     webhook::{Webhook, WebhookField},
 };
+use palomar_domain::calls::Ending;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -166,14 +167,23 @@ impl TestCommand {
                 &call_id,
                 timestamp,
             )),
-            "terminate" => Ok(user_terminate_unanswered(
-                db,
-                &self.waba_id,
-                phone,
-                &caller,
-                &call_id,
-                timestamp,
-            )),
+            "terminate" => {
+                let ending = Ending {
+                    timestamp: timestamp
+                        .parse()
+                        .map_err(|_| EngineError::Internal("Webhook timestamp is invalid."))?,
+                    answered: None,
+                    biz_opaque_callback_data: None,
+                };
+                Ok(user_terminate(
+                    db,
+                    &self.waba_id,
+                    phone,
+                    &caller,
+                    &call_id,
+                    &ending,
+                ))
+            }
             _ => Err(EngineError::Invalid("Unsupported call test scenario.")),
         }
     }

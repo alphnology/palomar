@@ -603,5 +603,22 @@
     },
     "id": 28,
     "type": "typing_changed"
+  },
+  {
+    "data": {
+      "answer_sdp": "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n",
+      "biz_opaque_callback_data": "ticket-7",
+      "created_at": 1700000000,
+      "direction": "USER_INITIATED",
+      "end_reason": "business_terminated",
+      "end_time": 1700000065,
+      "id": "wacid.palomar.0000000000000001",
+      "phone_number_id": "1000000000000201",
+      "start_time": 1700000005,
+      "state": "ended",
+      "wa_id": "15551230001"
+    },
+    "id": 29,
+    "type": "call_changed"
   }
 ]

@@ -452,3 +452,36 @@ pub(crate) async fn create_phone(
         .map(|phone| account_json(phone.waba_id.clone(), json!({"data":phone})))
         .map_err(|error| GraphError::engine(&trace, error))
 }
+
+/// A simulated user calls a business number; returns the ringing call.
+pub(crate) async fn start_call(
+    State(state): State<AppState>,
+    Extension(trace): Extension<RequestId>,
+    path: Result<Path<String>, PathRejection>,
+    request: Request,
+) -> Result<Json<Value>, GraphError> {
+    let Path(caller) = path.map_err(|_| GraphError::invalid(&trace, "Invalid route encoding."))?;
+    let params = Params::parse(request, &trace).await?;
+    let result = (|| {
+        state.start_user_call(
+            params.string("phone_number_id")?.unwrap_or(PHONE_ID),
+            wa_id(&caller)?,
+        )
+    })();
+    result
+        .map(|call| Json(json!({"data": call})))
+        .map_err(|error| GraphError::engine(&trace, error))
+}
+
+/// The simulated user hangs up a ringing or answered call.
+pub(crate) async fn hang_up_call(
+    State(state): State<AppState>,
+    Extension(trace): Extension<RequestId>,
+    path: Result<Path<String>, PathRejection>,
+) -> Result<Json<Value>, GraphError> {
+    let Path(id) = path.map_err(|_| GraphError::invalid(&trace, "Invalid route encoding."))?;
+    state
+        .hang_up_call(&id)
+        .map(|call| Json(json!({"data": call})))
+        .map_err(|error| GraphError::engine(&trace, error))
+}

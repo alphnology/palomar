@@ -4,6 +4,7 @@ mod accounts;
 mod activity;
 mod business_numbers;
 mod call_webhooks;
+mod calls;
 pub mod clock;
 pub mod config;
 mod contacts;
@@ -177,6 +178,11 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/_palomar/sessions/{wa_id}/read", post(control::read))
         .route("/_palomar/sessions/{wa_id}/play", post(control::play))
+        .route(
+            "/_palomar/sessions/{wa_id}/calls",
+            post(control::start_call),
+        )
+        .route("/_palomar/calls/{id}/hangup", post(control::hang_up_call))
         .route(
             "/{version}/{id}/message_qrdls/{code}",
             any(graph::qr::individual),

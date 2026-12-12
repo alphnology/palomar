@@ -21,6 +21,7 @@ import { CommandMenu, IceBreakers } from "./Automation";
 import { HeaderLink, TemplateButtons } from "./TemplateButtons";
 import { StructuredComposer, StructuredDetails } from "./StructuredMessages";
 import { InboundMedia } from "../simulator/InboundMedia";
+import { CallControl } from "../simulator/CallControl";
 import { FlowMessage } from "../flows/FlowMessage";
 import { Button, CopyButton } from "../../components/ui/Primitives";
 import { userChatHref } from "../../app/router";
@@ -419,6 +420,13 @@ export function ChatPhone({
               }
         }
       >
+        <CallControl
+          state={state}
+          session={session}
+          phone={phone}
+          disabled={!ready}
+          action={action}
+        />
         {variant !== "frame" && markRead}
       </BusinessHeader>
       <div

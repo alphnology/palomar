@@ -7,6 +7,7 @@ pub mod accounts;
 pub mod automation;
 pub mod bsuid;
 pub mod calling;
+pub mod calls;
 pub mod error_codes;
 pub mod flows;
 pub mod messages;

@@ -37,6 +37,14 @@ Local administration and SSE use `/_palomar/*`.
 - `POST /_palomar/phone_numbers`: provision a local business number.
 - `GET/PUT /_palomar/settings`: inspect/update nonsecret runtime preferences.
 - `POST /_palomar/sessions/{wa_id}/read`: mark delivered business messages read.
+- `POST /_palomar/sessions/{wa_id}/calls`: the simulated user calls a business number
+  (`phone_number_id`, default the seeded number) whose calling is enabled; sends the
+  `calls` `connect` webhook. One call per user and number at a time. A call nobody
+  answers ends after 45 seconds (Meta allows 30 to 60).
+- `POST /_palomar/calls/{id}/hangup`: the simulated user hangs up a ringing or answered
+  call. Every ending sends one `calls` `terminate` webhook with status `COMPLETED`;
+  answered calls add `start_time`, `end_time`, and `duration`. Calls are kept in memory
+  only (not checkpointed); the simulator chat header shows Call and Hang up.
 - `POST /_palomar/sessions/{wa_id}/play`: play a delivered business voice message (`message_id`, optional `phone_number_id`); emits `read` if needed, then `played` once. Returns `played: false` for a repeat play.
 - `GET /_palomar/conversations`: chronological message records (each includes its
   user, business number, direction, status, and optional failure).
@@ -59,8 +67,14 @@ Local administration and SSE use `/_palomar/*`.
 - `GET/POST /{version}/{phone}/settings`: read and update the Calling API settings
   (`calling.status`, `call_icon_visibility`, `call_hours`, `callback_permission_status`),
   validated as Meta documents. Only `calling` is emulated; SIP is rejected, and
-  `timezone_id` is checked for shape only. Calls themselves are not emulated yet;
-  the webhook console can send sample `calls` `connect` and `terminate` events.
+  `timezone_id` is checked for shape only.
+- `POST /{version}/{phone}/calls`: answer user-initiated calls with `pre_accept`,
+  `accept` (both need a `session` SDP answer; `accept` must repeat a pre-accepted one
+  and may carry `biz_opaque_callback_data`), `reject`, and `terminate`. Signaling only:
+  Palomar is not a WebRTC peer, so its SDP offer is fixed and no audio flows. Calling
+  must be enabled (`138000` otherwise); wrong-state actions, unknown call IDs, and
+  malformed SDP get code 100. Business-initiated calls (`connect`), call permissions,
+  recording, and transcription are not emulated yet.
 - `GET/POST/DELETE /{version}/{phone}/block_users`: manage a per-number block list.
 - `GET/POST/DELETE /{version}/{phone}/message_qrdls`: manage local QR preview records.
 - `GET/DELETE /{version}/{phone}/message_qrdls/{code}`: read/delete a specific record.

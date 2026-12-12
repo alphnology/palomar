@@ -5,6 +5,7 @@ import type {
   Snapshot,
   LiveEvent,
 } from "../lib/protocol/types";
+const CALL_CAPACITY = 100;
 export interface LiveModel {
   snapshot: Snapshot | null;
   requests: RequestLog[];
@@ -179,6 +180,23 @@ export function applyEvent(model: LiveModel, event: LiveEvent): LiveModel {
       ...model,
       lastEvent: event.id,
       snapshot: { ...model.snapshot, data: { ...data, media } },
+    };
+  }
+  if (event.type === "call_changed") {
+    const calls = (data.calls ?? []).filter(
+      (call) => call.id !== event.data.id,
+    );
+    calls.push(event.data);
+    // Mirrors `RETAINED_CALLS` in `src/calls.rs`: the oldest ended calls go first.
+    while (calls.length > CALL_CAPACITY) {
+      const ended = calls.findIndex((call) => call.state === "ended");
+      if (ended < 0) break;
+      calls.splice(ended, 1);
+    }
+    return {
+      ...model,
+      lastEvent: event.id,
+      snapshot: { ...model.snapshot, data: { ...data, calls } },
     };
   }
   if (event.type === "typing_changed") {

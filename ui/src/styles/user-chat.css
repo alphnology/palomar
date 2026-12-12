@@ -251,6 +251,13 @@
 .simulator-app .chat-header-actions .ui-button:disabled {
   opacity: 0.55;
 }
+/* A live call: its state next to the hang-up button. */
+.chat-call {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-xs);
+}
 
 /* Inside the WhatsApp screens, focus follows WhatsApp's green instead of the portal coral. */
 .simulator-app .phone,

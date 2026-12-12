@@ -106,6 +106,8 @@ export interface PhoneSettings {
     status: "PENDING_REVIEW" | "APPROVED" | "DECLINED";
   } | null;
   conversational_automation: ConversationalAutomation;
+  /** Calling API settings; only `status` drives the simulator. */
+  calling?: { status: "ENABLED" | "DISABLED" };
 }
 export interface PhoneChange extends PhoneSettings {
   phone_number_id: string;
@@ -123,6 +125,24 @@ export interface Session {
   wa_id: string;
   name: string;
   online: boolean;
+}
+/** A call's signaling state (`palomar_domain::calls::Call`); no media flows. */
+export interface Call {
+  id: string;
+  phone_number_id: string;
+  wa_id: string;
+  direction: "USER_INITIATED";
+  state: "ringing" | "pre_accepted" | "ongoing" | "ended";
+  created_at: number;
+  start_time?: number;
+  end_time?: number;
+  end_reason?:
+    | "business_rejected"
+    | "business_terminated"
+    | "user_hung_up"
+    | "not_answered";
+  answer_sdp?: string;
+  biz_opaque_callback_data?: string;
 }
 export interface RequestLog {
   timestamp?: string;
@@ -339,6 +359,7 @@ export interface Snapshot {
     sessions: Record<string, Session>;
     media: Record<string, Media>;
     typing?: { phone_number_id: string; wa_id: string }[];
+    calls?: Call[];
     messages: Message[];
     webhooks: Webhook[];
     subscriptions: SubscriptionView;
@@ -361,6 +382,7 @@ export interface Snapshot {
   requests: RequestLog[];
 }
 export type LiveEvent =
+  | { id: number; type: "call_changed"; data: Call }
   | { id: number; type: "flow_changed"; data: Flow }
   | { id: number; type: "flow_deleted"; data: string }
   | {

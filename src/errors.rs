@@ -75,6 +75,10 @@ impl GraphError {
         let (status, code, title, details) = crate::media::status(error);
         Self::new(id, status, code, title, details)
     }
+    #[allow(
+        clippy::too_many_lines,
+        reason = "One arm per engine error keeps every Graph error contract in one reviewable table."
+    )]
     pub fn engine(id: &RequestId, error: crate::engine::EngineError) -> Self {
         use crate::engine::EngineError;
         let subcode = matches!(error, EngineError::TemplateExists).then_some(2_388_024);
@@ -104,7 +108,8 @@ impl GraphError {
             }
             error @ (EngineError::TemplateExists
             | EngineError::Parameter(_)
-            | EngineError::MarketingOnly) => request_contract(&error),
+            | EngineError::MarketingOnly
+            | EngineError::CallingDisabled) => request_contract(&error),
             EngineError::FlowPublish(details) => (
                 StatusCode::BAD_REQUEST,
                 139_002,
@@ -299,6 +304,12 @@ fn request_contract(
         EngineError::Parameter(details) => {
             (StatusCode::BAD_REQUEST, 100, "Invalid parameter", details)
         }
+        EngineError::CallingDisabled => (
+            StatusCode::BAD_REQUEST,
+            138_000,
+            "Calling not enabled",
+            "Calling APIs are not enabled for this phone number.",
+        ),
         _ => (
             StatusCode::INTERNAL_SERVER_ERROR,
             135_000,

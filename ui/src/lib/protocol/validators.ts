@@ -1,6 +1,7 @@
 import { isInteractive, isInteractiveReply } from "./interactive";
 import { isSentFlow } from "./flows";
 import type {
+  Call,
   Business,
   Flow,
   Waba,
@@ -241,6 +242,34 @@ function media(value: unknown): value is Media {
     /^[a-f0-9]{64}$/.test(value.sha256) &&
     integer(value.file_size) &&
     typeof value.created_at === "string"
+  );
+}
+const CALL_STATES = ["ringing", "pre_accepted", "ongoing", "ended"];
+const CALL_END_REASONS = [
+  "business_rejected",
+  "business_terminated",
+  "user_hung_up",
+  "not_answered",
+];
+function optionalInteger(value: unknown): boolean {
+  return value === undefined || integer(value);
+}
+function call(value: unknown): value is Call {
+  return (
+    record(value) &&
+    typeof value.id === "string" &&
+    typeof value.phone_number_id === "string" &&
+    typeof value.wa_id === "string" &&
+    value.direction === "USER_INITIATED" &&
+    CALL_STATES.includes(String(value.state)) &&
+    integer(value.created_at) &&
+    optionalInteger(value.start_time) &&
+    optionalInteger(value.end_time) &&
+    (value.end_reason === undefined ||
+      CALL_END_REASONS.includes(String(value.end_reason))) &&
+    (value.answer_sdp === undefined || typeof value.answer_sdp === "string") &&
+    (value.biz_opaque_callback_data === undefined ||
+      typeof value.biz_opaque_callback_data === "string")
   );
 }
 function session(value: unknown): value is Session {
@@ -598,6 +627,8 @@ function snapshot(value: unknown): value is Snapshot {
       (Array.isArray(data.typing) &&
         data.typing.length <= TYPING_CAPACITY &&
         data.typing.every(typing))) &&
+    (data.calls === undefined ||
+      (Array.isArray(data.calls) && data.calls.every(call))) &&
     Array.isArray(data.messages) &&
     data.messages.every(message) &&
     Array.isArray(data.webhooks) &&
@@ -741,6 +772,8 @@ export function parseEvent(text: string): LiveEvent {
       return { id: value.id, type: "media_stored", data: value.data };
     if (value.type === "media_deleted" && typeof value.data === "string")
       return { id: value.id, type: "media_deleted", data: value.data };
+    if (value.type === "call_changed" && call(value.data))
+      return { id: value.id, type: "call_changed", data: value.data };
     if (value.type === "typing_changed" && typingChange(value.data))
       return {
         id: value.id,

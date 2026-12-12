@@ -1,6 +1,12 @@
 import { expect, it } from "vitest";
-import { MESSAGE_CAPACITY, appendMessage } from "./model";
-import type { Message } from "../lib/protocol/types";
+import {
+  MESSAGE_CAPACITY,
+  appendMessage,
+  applyEvent,
+  initialModel,
+} from "./model";
+import type { Call, Message } from "../lib/protocol/types";
+import { snapshot } from "../test/fixtures";
 
 const message = (id: number, status: Message["status"]): Message => ({
   id: `wamid.${id}`,
@@ -92,4 +98,31 @@ it("refreshes typing without duplicates and clears only the named conversation",
   expect(model.snapshot?.data.typing?.map((entry) => entry.wa_id)).toEqual([
     "15551230002",
   ]);
+});
+
+it("replaces a changed call and evicts the oldest ended calls past capacity", () => {
+  let model: import("./model").LiveModel = { ...initialModel, snapshot };
+  const event = (id: number, call: string, state: Call["state"]) => ({
+    id,
+    type: "call_changed" as const,
+    data: {
+      id: call,
+      phone_number_id: "1000000000000201",
+      wa_id: "15551230001",
+      direction: "USER_INITIATED" as const,
+      state,
+      created_at: 1_700_000_000,
+    },
+  });
+  model = applyEvent(model, event(1, "wacid.live", "ringing"));
+  model = applyEvent(model, event(2, "wacid.live", "ongoing"));
+  expect(model.snapshot?.data.calls).toEqual([
+    expect.objectContaining({ id: "wacid.live", state: "ongoing" }),
+  ]);
+  for (let index = 0; index < 100; index += 1)
+    model = applyEvent(model, event(3 + index, `wacid.${index}`, "ended"));
+  const calls = model.snapshot?.data.calls ?? [];
+  expect(calls).toHaveLength(100);
+  expect(calls[0]?.id).toBe("wacid.live");
+  expect(calls.some((call) => call.id === "wacid.0")).toBe(false);
 });

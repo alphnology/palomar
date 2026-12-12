@@ -53,6 +53,9 @@ pub(crate) enum EngineError {
     NotRegistered,
     #[error("The user is blocked by this business number.")]
     Blocked,
+    /// A Calling API action on a number whose calling status is not `ENABLED` (code 138000).
+    #[error("Calling APIs are not enabled for this phone number.")]
+    CallingDisabled,
     #[error("{0}")]
     Capacity(&'static str),
     /// Meta's per-number message throughput error (code 130429).

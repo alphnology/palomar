@@ -10,7 +10,7 @@ it("accepts every Rust-serialized event sample", () => {
     ),
   ) as unknown[];
   const events = samples.map((sample) => parseEvent(JSON.stringify(sample)));
-  expect(events).toHaveLength(28);
+  expect(events).toHaveLength(29);
   expect(new Set(events.map((event) => event.type)).size).toBe(events.length);
 });
 it("rejects snapshots with a phone missing its WABA owner", () => {

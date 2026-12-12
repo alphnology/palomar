@@ -161,6 +161,25 @@ fn samples() -> Vec<EventKind> {
             wa_id: "15551230001".into(),
             active: true,
         },
+        EventKind::CallChanged({
+            let mut call = palomar_domain::calls::Call::user_initiated(
+                "wacid.palomar.0000000000000001".into(),
+                PHONE_ID.into(),
+                "15551230001".into(),
+                1_700_000_000,
+            );
+            call.act(
+                palomar_domain::calls::Action::Accept {
+                    sdp: "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n".into(),
+                    callback_data: Some("ticket-7".into()),
+                },
+                1_700_000_005,
+            )
+            .unwrap();
+            call.act(palomar_domain::calls::Action::Terminate, 1_700_000_065)
+                .unwrap();
+            call
+        }),
     ]
 }
 
@@ -178,6 +197,7 @@ fn variant(event: &EventKind) -> &'static str {
         EventKind::RequestRecorded(..) => "request_recorded",
         EventKind::MessageChanged(..) => "message_changed",
         EventKind::TypingChanged { .. } => "typing_changed",
+        EventKind::CallChanged(..) => "call_changed",
         EventKind::MediaStored(..) => "media_stored",
         EventKind::MediaDeleted(..) => "media_deleted",
         EventKind::SessionChanged(..) => "session_changed",
