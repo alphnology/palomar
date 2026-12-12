@@ -33,7 +33,7 @@ fn app() -> (Router, AppState) {
     .unwrap()
     .with_token(TOKEN.into())
     .unwrap();
-    let state = AppState::new(config);
+    let state = AppState::new(config).unwrap();
     (router(state.clone()), state)
 }
 fn captured(name: &str) -> Value {

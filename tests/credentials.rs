@@ -18,7 +18,7 @@ fn configuration(mode: &str) -> Config {
     Config::from_arg_matches(&matches).unwrap()
 }
 fn application(mode: &str) -> (Router, AppState) {
-    let state = AppState::new(configuration(mode));
+    let state = AppState::new(configuration(mode)).unwrap();
     (router(state.clone()), state)
 }
 async fn call(

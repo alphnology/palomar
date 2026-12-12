@@ -40,7 +40,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         palomar::config::AuthMode::Strict => "strict",
     };
     let persist = config.persist.clone();
-    let state = AppState::new(config);
+    let state = AppState::new(config)?;
     if let Some(file) = &persistence {
         file.restore(&state)?;
     }

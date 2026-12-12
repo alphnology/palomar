@@ -34,7 +34,7 @@ fn config(args: &[&str]) -> Config {
     Config::from_arg_matches(&matches).unwrap()
 }
 fn app(args: &[&str]) -> Router {
-    router(AppState::new(config(args)))
+    router(AppState::new(config(args)).unwrap())
 }
 fn form(data: &[u8], mime: &str, fields: &[(&str, &str)]) -> Vec<u8> {
     let mut body = Vec::new();

@@ -50,7 +50,7 @@ pub(crate) struct Inner {
     pub delivery: crate::delivery::Runtime,
     pub(crate) resource_sequence: AtomicU64,
     /// Per-process segment in message IDs; unset under an injected clock (tests).
-    pub(crate) message_run: std::sync::OnceLock<String>,
+    pub(crate) message_run: Option<String>,
     /// The last manifest written; serializes checkpoint writers.
     pub(crate) checkpoint: Mutex<Option<crate::persistence::Written>>,
     /// Signals the checkpoint worker that persisted state may have changed.
@@ -90,22 +90,41 @@ pub(crate) struct LoggedError {
     pub details: &'static str,
 }
 
+/// Production initialization requires a random message-ID namespace.
+#[derive(Debug, thiserror::Error)]
+#[error(
+    "Could not obtain OS randomness for message IDs; check the OS random source and restart Palomar."
+)]
+pub struct InitError;
+
 impl AppState {
-    #[must_use]
-    pub fn new(config: Config) -> Self {
-        let state = Self::with_clock(config, Arc::new(WallClock));
-        // Without persistence every process restarts its counter at 1. A per-process run
-        // segment keeps message IDs unique across restarts, as clients deduplicate on them.
-        let mut run = [0u8; 4];
-        if getrandom::fill(&mut run).is_ok() {
-            let run = run.iter().fold(String::with_capacity(8), |mut hex, byte| {
+    /// Construct production state with a 128-bit random message-ID namespace.
+    ///
+    /// # Errors
+    /// Returns an error if the OS cannot supply randomness; no usable state is created.
+    pub fn new(config: Config) -> Result<Self, InitError> {
+        Self::with_entropy(config, getrandom::fill)
+    }
+
+    fn with_entropy(
+        config: Config,
+        fill: impl FnOnce(&mut [u8]) -> Result<(), getrandom::Error>,
+    ) -> Result<Self, InitError> {
+        let mut bytes = [0u8; 16];
+        fill(&mut bytes).map_err(|_| InitError)?;
+        let run = bytes
+            .iter()
+            .fold(String::with_capacity(32), |mut hex, byte| {
                 use std::fmt::Write as _;
                 let _ = write!(hex, "{byte:02x}");
                 hex
             });
-            let _ = state.inner.message_run.set(run);
-        }
-        state
+        Ok(Self::assemble(
+            config,
+            Arc::new(WallClock),
+            Arc::new(crate::transport::HttpTransport::default()),
+            Some(run),
+        ))
     }
 
     /// Construct isolated state with a replaceable clock for deterministic contract tests.
@@ -118,12 +137,22 @@ impl AppState {
         )
     }
 
-    /// Construct an emulator with isolated time and outbound HTTP services.
+    /// Construct deterministic test state with isolated time and outbound HTTP services.
+    /// Production callers should use [`Self::new`] for restart-resistant message IDs.
     #[must_use]
     pub fn with_services(
         config: Config,
         clock: Arc<dyn Clock>,
         transport: Arc<dyn crate::transport::WebhookTransport>,
+    ) -> Self {
+        Self::assemble(config, clock, transport, None)
+    }
+
+    fn assemble(
+        config: Config,
+        clock: Arc<dyn Clock>,
+        transport: Arc<dyn crate::transport::WebhookTransport>,
+        message_run: Option<String>,
     ) -> Self {
         let shutdown = CancellationToken::new();
         let engine = crate::engine::Runtime::new(&shutdown);
@@ -147,7 +176,7 @@ impl AppState {
                 transport,
                 delivery: crate::delivery::Runtime::new(),
                 resource_sequence: AtomicU64::new(1),
-                message_run: std::sync::OnceLock::new(),
+                message_run,
                 checkpoint: Mutex::new(None),
                 changed: tokio::sync::Notify::new(),
             }),
@@ -237,7 +266,7 @@ impl AppState {
     /// Message IDs carry the process run segment when one is set (production); contract
     /// tests built with an injected clock keep fully deterministic IDs.
     pub(crate) fn message_id(&self) -> String {
-        match self.inner.message_run.get() {
+        match self.inner.message_run.as_ref() {
             Some(run) => self.resource_id(&format!("wamid.palomar.{run}")),
             None => self.resource_id("wamid.palomar"),
         }
@@ -336,9 +365,35 @@ mod tests {
     }
 
     #[test]
+    fn production_ids_use_all_entropy_bytes_and_failure_returns_no_state() {
+        let state = AppState::with_entropy(config(), |bytes| {
+            assert_eq!(bytes.len(), 16);
+            bytes.copy_from_slice(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 255]);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(
+            state.message_id(),
+            "wamid.palomar.000102030405060708090a0b0c0d0eff.0000000000000001"
+        );
+        assert_eq!(
+            state.message_id(),
+            "wamid.palomar.000102030405060708090a0b0c0d0eff.0000000000000002"
+        );
+        state.reset();
+        assert_eq!(
+            state.message_id(),
+            "wamid.palomar.000102030405060708090a0b0c0d0eff.0000000000000003"
+        );
+        let error =
+            AppState::with_entropy(config(), |_| Err(getrandom::Error::UNSUPPORTED)).unwrap_err();
+        assert!(error.to_string().contains("OS randomness"));
+    }
+
+    #[test]
     fn message_ids_differ_across_processes_but_stay_deterministic_under_a_test_clock() {
-        let first = AppState::new(config()).message_id();
-        let second = AppState::new(config()).message_id();
+        let first = AppState::new(config()).unwrap().message_id();
+        let second = AppState::new(config()).unwrap().message_id();
         assert_ne!(first, second);
         // The counter stays the last segment, which checkpoint validation reads.
         assert!(first.starts_with("wamid.palomar."));

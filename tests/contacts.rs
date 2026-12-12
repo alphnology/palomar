@@ -15,7 +15,7 @@ fn app(args: &[&str]) -> Router {
     let matches = Config::command()
         .mut_args(|arg| arg.env(None::<&str>))
         .get_matches_from(std::iter::once("palomar").chain(args.iter().copied()));
-    router(AppState::new(Config::from_arg_matches(&matches).unwrap()))
+    router(AppState::new(Config::from_arg_matches(&matches).unwrap()).unwrap())
 }
 async fn call(app: &Router, method: Method, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
     let request = Request::builder()

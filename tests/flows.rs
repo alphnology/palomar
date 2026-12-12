@@ -17,7 +17,7 @@ fn application_with_state() -> (Router, AppState) {
     let matches = Config::command()
         .mut_args(|arg| arg.env(None::<&str>))
         .get_matches_from(["palomar", "--no-auto-review-templates"]);
-    let state = AppState::new(Config::from_arg_matches(&matches).unwrap());
+    let state = AppState::new(Config::from_arg_matches(&matches).unwrap()).unwrap();
     (router(state.clone()), state)
 }
 async fn send(app: &Router, request: Request<Body>) -> (StatusCode, Value) {
@@ -680,7 +680,7 @@ async fn plain_http_endpoints_need_the_local_development_opt_in() {
     let matches = Config::command()
         .mut_args(|arg| arg.env(None::<&str>))
         .get_matches_from(["palomar", "--allow-http-flow-endpoints"]);
-    let local = router(AppState::new(Config::from_arg_matches(&matches).unwrap()));
+    let local = router(AppState::new(Config::from_arg_matches(&matches).unwrap()).unwrap());
     let (status, value) = call(&local, Method::POST, COLLECTION, Some(body)).await;
     assert_eq!(status, StatusCode::OK, "{value}");
     // The opt-in is for loopback only.
@@ -696,7 +696,7 @@ async fn clones_recheck_an_inherited_http_endpoint_against_the_current_flag() {
     let matches = Config::command()
         .mut_args(|arg| arg.env(None::<&str>))
         .get_matches_from(["palomar", "--allow-http-flow-endpoints"]);
-    let state = AppState::new(Config::from_arg_matches(&matches).unwrap());
+    let state = AppState::new(Config::from_arg_matches(&matches).unwrap()).unwrap();
     let app = router(state.clone());
     let (status, value) = call(
         &app,

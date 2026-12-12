@@ -13,7 +13,7 @@ async fn fetch(path: &str) -> (StatusCode, axum::http::HeaderMap, String) {
     let matches = Config::command()
         .mut_args(|arg| arg.env(None::<&str>))
         .get_matches_from(["palomar"]);
-    let app = router(AppState::new(Config::from_arg_matches(&matches).unwrap()));
+    let app = router(AppState::new(Config::from_arg_matches(&matches).unwrap()).unwrap());
     let response = app
         .oneshot(
             Request::builder()
@@ -112,7 +112,7 @@ async fn locally_bundled_fonts_and_license_are_available_without_cdn_requests() 
     let matches = Config::command()
         .mut_args(|arg| arg.env(None::<&str>))
         .get_matches_from(["palomar"]);
-    let app = router(AppState::new(Config::from_arg_matches(&matches).unwrap()));
+    let app = router(AppState::new(Config::from_arg_matches(&matches).unwrap()).unwrap());
     for path in [
         "/fonts/inter-latin.woff2",
         "/fonts/jetbrains-mono-latin.woff2",

@@ -20,7 +20,7 @@ fn application() -> Router {
     let matches = Config::command()
         .mut_args(|arg| arg.env(None::<&str>))
         .get_matches_from(["palomar", "--no-auto-review-templates"]);
-    router(AppState::new(Config::from_arg_matches(&matches).unwrap()))
+    router(AppState::new(Config::from_arg_matches(&matches).unwrap()).unwrap())
 }
 async fn send(app: &Router, request: Request<Body>) -> (StatusCode, Value) {
     let response = app.clone().oneshot(request).await.unwrap();

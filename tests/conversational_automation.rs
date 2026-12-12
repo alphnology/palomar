@@ -19,7 +19,7 @@ fn app() -> Router {
     let args = Config::command()
         .mut_args(|arg| arg.env(None::<&str>))
         .get_matches_from(["palomar", "--auth-mode", "strict"]);
-    router(AppState::new(Config::from_arg_matches(&args).unwrap()))
+    router(AppState::new(Config::from_arg_matches(&args).unwrap()).unwrap())
 }
 
 async fn send(app: &Router, method: Method, path: &str, body: String) -> (StatusCode, Value) {

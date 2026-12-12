@@ -30,7 +30,7 @@ fn state() -> AppState {
     let args = Config::command()
         .mut_args(|arg| arg.env(None::<&str>))
         .get_matches_from(["palomar", "--auth-mode", "strict"]);
-    AppState::new(Config::from_arg_matches(&args).unwrap())
+    AppState::new(Config::from_arg_matches(&args).unwrap()).unwrap()
 }
 async fn call(
     app: &Router,

@@ -90,7 +90,7 @@ async fn production_http_verifies_challenge_and_posts_the_captured_signed_bytes(
     let matches = Config::command()
         .mut_args(|arg| arg.env(None::<&str>))
         .get_matches_from(["palomar"]);
-    let state = AppState::new(Config::from_arg_matches(&matches).unwrap());
+    let state = AppState::new(Config::from_arg_matches(&matches).unwrap()).unwrap();
     let app = router(state.clone());
     let (status, result) = call(
         &app,

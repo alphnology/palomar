@@ -23,7 +23,7 @@ fn application() -> Router {
     let matches = Config::command()
         .mut_args(|arg| arg.env(None::<&str>))
         .get_matches_from(["palomar"]);
-    router(AppState::new(Config::from_arg_matches(&matches).unwrap()))
+    router(AppState::new(Config::from_arg_matches(&matches).unwrap()).unwrap())
 }
 
 async fn call(

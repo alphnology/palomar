@@ -42,8 +42,16 @@ State is in memory and is recreated on restart. `POST /_palomar/reset` reseeds t
 resource database, messages, media files, and captured webhooks, and cancels pending work.
 Startup configuration and request diagnostics are retained. Resource IDs are not
 reused within a process, including across resets. Message IDs also carry a random
-per-process segment (`wamid.palomar.<run>.<counter>`), so a restart without `--persist`
-never reissues an ID a client already stored; other resource IDs restart with the seed.
+per-process segment (`wamid.palomar.<run>.<counter>`): `<run>` is 128 bits of OS
+randomness encoded as 32 hex digits, making collisions across restarts negligibly
+likely. Startup fails if the OS cannot supply randomness. Other resource IDs restart
+with the seed when persistence is disabled. Existing shorter message IDs remain
+valid in checkpoints.
+
+For Rust library callers, `AppState::new(config)` now returns
+`Result<AppState, palomar::state::InitError>`; propagate initialization failure.
+This changes the constructor's source API. The deterministic `with_clock` and
+`with_services` constructors remain available for isolated contract tests.
 
 ## Local browser access
 

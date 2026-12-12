@@ -330,7 +330,8 @@ mod tests {
         let matches = crate::config::Config::command()
             .mut_args(|arg| arg.env(None::<&str>))
             .get_matches_from(["palomar"]);
-        let state = AppState::new(crate::config::Config::from_arg_matches(&matches).unwrap());
+        let state =
+            AppState::new(crate::config::Config::from_arg_matches(&matches).unwrap()).unwrap();
         let params = Params::from_object(serde_json::Map::new());
         let trace = RequestId("stale-read".into());
         for (id, kind) in [

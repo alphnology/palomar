@@ -21,7 +21,7 @@ fn application_with_state() -> (Router, AppState) {
     let matches = Config::command()
         .mut_args(|arg| arg.env(None::<&str>))
         .get_matches_from(["palomar"]);
-    let state = AppState::new(Config::from_arg_matches(&matches).unwrap());
+    let state = AppState::new(Config::from_arg_matches(&matches).unwrap()).unwrap();
     (router(state.clone()), state)
 }
 async fn send(app: &Router, request: Request<Body>) -> (StatusCode, Value) {

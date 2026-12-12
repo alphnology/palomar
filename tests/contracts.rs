@@ -20,7 +20,7 @@ fn app(args: &[&str]) -> Router {
         .try_get_matches_from(std::iter::once("palomar").chain(args.iter().copied()))
         .unwrap();
     let config = Config::from_arg_matches(&matches).unwrap();
-    router(AppState::new(config))
+    router(AppState::new(config).unwrap())
 }
 
 async fn call(
