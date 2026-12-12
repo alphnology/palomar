@@ -108,8 +108,8 @@ impl GraphError {
             }
             error @ (EngineError::TemplateExists
             | EngineError::Parameter(_)
-            | EngineError::MarketingOnly
-            | EngineError::CallingDisabled) => request_contract(&error),
+            | EngineError::MarketingOnly) => request_contract(&error),
+            EngineError::Calling(code) => code.contract(),
             EngineError::FlowPublish(details) => (
                 StatusCode::BAD_REQUEST,
                 139_002,
@@ -304,12 +304,7 @@ fn request_contract(
         EngineError::Parameter(details) => {
             (StatusCode::BAD_REQUEST, 100, "Invalid parameter", details)
         }
-        EngineError::CallingDisabled => (
-            StatusCode::BAD_REQUEST,
-            138_000,
-            "Calling not enabled",
-            "Calling APIs are not enabled for this phone number.",
-        ),
+
         _ => (
             StatusCode::INTERNAL_SERVER_ERROR,
             135_000,

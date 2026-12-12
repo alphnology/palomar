@@ -228,8 +228,11 @@ impl RichContent {
     pub fn into_message(self) -> MessageContent {
         let body = match &self {
             Self::Reaction(reaction) => reaction.emoji.clone(),
-            Self::Interactive(interactive) => interactive.body.text.clone(),
-            Self::Reply(reply) => reply.choice().title.clone(),
+            Self::Interactive(interactive) => interactive.body.as_ref().map_or_else(
+                || "Call permission request".to_owned(),
+                |body| body.text.clone(),
+            ),
+            Self::Reply(reply) => reply.summary(),
             Self::Button(reply) => reply.text.clone(),
             Self::NfmReply(reply) => reply.body.clone(),
             Self::Location(location) => format!(

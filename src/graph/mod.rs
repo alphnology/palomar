@@ -210,6 +210,8 @@ fn phone_resource(
         calling::dispatch(state, id, method, params)
     } else if edge == Some("calls") {
         calls::dispatch(state, id, method, params)
+    } else if edge == Some("call_permissions") {
+        calls::permissions(state, id, method, params)
     } else if edge == Some("message_qrdls") {
         qr::dispatch(state, id, None, method, params)
     } else if phone::handles(edge, method) {

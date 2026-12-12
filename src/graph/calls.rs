@@ -1,8 +1,9 @@
 //! `POST /{phone}/calls`: the business side of a call's signaling. Palomar answers
 //! user-initiated calls (`pre_accept`, `accept`, `reject`, `terminate`); placing a call
-//! (`connect`) needs call permissions, which are not emulated yet. Request validation
-//! failures are Graph's invalid-parameter error (code 100); a number whose calling is not
-//! enabled gets `138000`.
+//! (`connect`) checks the user's call permission (`138006` without one) but is not
+//! emulated further yet. `GET /{phone}/call_permissions` reports a user's permission.
+//! Request validation failures are Graph's invalid-parameter error (code 100); a number
+//! whose calling is not enabled gets `138000`.
 
 use axum::http::Method;
 use serde_json::{Value, json};
@@ -34,13 +35,20 @@ pub(super) fn dispatch(
             "Call recording and transcription are not emulated.",
         ));
     }
+    let action_name = params
+        .string("action")?
+        .ok_or(EngineError::Parameter("action is required."))?;
+    if action_name == "connect" {
+        let user = user(state, id, params, "to")?;
+        state.check_business_call(id, &user)?;
+        return Err(EngineError::Parameter(
+            "Business-initiated calls are not emulated yet.",
+        ));
+    }
     let call_id = params
         .string("call_id")?
         .ok_or(EngineError::Parameter("call_id is required."))?;
-    let action = match params
-        .string("action")?
-        .ok_or(EngineError::Parameter("action is required."))?
-    {
+    let action = match action_name {
         "pre_accept" => Action::PreAccept {
             sdp: answer_sdp(params)?,
         },
@@ -50,11 +58,6 @@ pub(super) fn dispatch(
         },
         "reject" => Action::Reject,
         "terminate" => Action::Terminate,
-        "connect" => {
-            return Err(EngineError::Parameter(
-                "Business-initiated calls are not emulated yet.",
-            ));
-        }
         _ => {
             return Err(EngineError::Parameter(
                 "action must be connect, pre_accept, accept, reject, or terminate.",
@@ -94,4 +97,37 @@ fn callback_data(params: &Params) -> Result<Option<String>, EngineError> {
         ));
     }
     Ok(data.map(str::to_owned))
+}
+
+/// `GET /{phone}/call_permissions` with `user_wa_id` or `recipient` (a BSUID).
+pub(super) fn permissions(
+    state: &AppState,
+    id: &str,
+    method: &Method,
+    params: &Params,
+) -> Result<Value, EngineError> {
+    if *method != Method::GET {
+        return Err(EngineError::Invalid("Unsupported phone operation."));
+    }
+    let user = user(state, id, params, "user_wa_id")?;
+    let db = state.inner.db.read();
+    crate::engine::validate_phone(&db, id)?;
+    crate::call_permissions::state(&db, id, &user, state.now())
+}
+
+/// The user a request names, by phone number (`number_key`) or by BSUID (`recipient`).
+fn user(
+    state: &AppState,
+    id: &str,
+    params: &Params,
+    number_key: &str,
+) -> Result<String, EngineError> {
+    if let Some(number) = params.string(number_key)? {
+        return Ok(crate::params::wa_id(number.trim_start_matches('+'))?.to_owned());
+    }
+    let value = params.string("recipient")?.ok_or(EngineError::Parameter(
+        "A user phone number or recipient is required.",
+    ))?;
+    let db = state.inner.db.read();
+    db.resolve_user(db.phone_waba(id)?, value)
 }

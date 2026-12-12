@@ -41,6 +41,10 @@ Local administration and SSE use `/_palomar/*`.
   (`phone_number_id`, default the seeded number) whose calling is enabled; sends the
   `calls` `connect` webhook. One call per user and number at a time. A call nobody
   answers ends after 45 seconds (Meta allows 30 to 60).
+- `POST /_palomar/sessions/{wa_id}/messages` with an interactive `call_permission_reply`
+  (`response` `accept` or `reject`, and `is_permanent` when accepting): the user answers
+  a call permission request (`context.message_id`), or decides from the business profile
+  without a context. Palomar adds `expiration_timestamp` and `response_source`.
 - `POST /_palomar/calls/{id}/hangup`: the simulated user hangs up a ringing or answered
   call. Every ending sends one `calls` `terminate` webhook with status `COMPLETED`;
   answered calls add `start_time`, `end_time`, and `duration`. Calls are kept in memory
@@ -73,8 +77,22 @@ Local administration and SSE use `/_palomar/*`.
   and may carry `biz_opaque_callback_data`), `reject`, and `terminate`. Signaling only:
   Palomar is not a WebRTC peer, so its SDP offer is fixed and no audio flows. Calling
   must be enabled (`138000` otherwise); wrong-state actions, unknown call IDs, and
-  malformed SDP get code 100. Business-initiated calls (`connect`), call permissions,
-  recording, and transcription are not emulated yet.
+  malformed SDP get code 100. `connect` checks the user's call permission (`138006`
+  without one) but placing business-initiated calls is not emulated yet; recording and
+  transcription are not emulated.
+- `GET /{version}/{phone}/call_permissions?user_wa_id=` (or `recipient=` with a BSUID):
+  the user's permission (`no_permission`, `temporary` with `expiration_time`, or
+  `permanent`; Meta documents only the first two values) and the
+  `send_call_permission_request` and `start_call` actions with their limits.
+- Call permission requests: `POST /{version}/{phone}/messages` with an interactive
+  `call_permission_request` (optional body, no header or footer). Needs calling enabled
+  (`138000`); at most 1 request per 24 hours and 2 per 7 days per user (`138009`), reset
+  by a connected call; refused while the user has granted permanent permission
+  (`138017`). The simulator shows Allow for 7 days, Always allow, and Don't allow; the
+  answer is a `call_permission_reply` message webhook whose context is the request, and
+  only the newest request can be answered, for 7 days. With `callback_permission_status`
+  enabled, a user's call grants a temporary permission, sent as an automatic reply whose
+  context is the call. Permissions are checkpointed.
 - `GET/POST/DELETE /{version}/{phone}/block_users`: manage a per-number block list.
 - `GET/POST/DELETE /{version}/{phone}/message_qrdls`: manage local QR preview records.
 - `GET/DELETE /{version}/{phone}/message_qrdls/{code}`: read/delete a specific record.

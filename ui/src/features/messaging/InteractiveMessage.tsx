@@ -28,7 +28,7 @@ export function InteractiveMessage({
   return (
     <div className="interactive-message">
       {content.header && <InteractiveHeaderView header={content.header} />}
-      <p>{content.body.text}</p>
+      {content.body && <p>{content.body.text}</p>}
       {"buttons" in action ? (
         action.buttons.map((button) => (
           <button
@@ -58,6 +58,28 @@ export function InteractiveMessage({
             </div>
           ))}
         </details>
+      ) : action.name === "call_permission_request" ? (
+        // WhatsApp's permission prompt: allow for 7 days, always, or decline.
+        <div>
+          {PERMISSION_CHOICES.map(({ label, reply: answer }) => (
+            <button
+              key={label}
+              disabled={disabled}
+              onClick={() =>
+                void reply({
+                  type: "interactive",
+                  context: { message_id: message.id },
+                  interactive: {
+                    type: "call_permission_reply",
+                    call_permission_reply: answer,
+                  },
+                })
+              }
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       ) : action.name === "cta_url" ? (
         // A CTA URL tap opens the browser; Meta documents no webhook for it.
         webLink(action.parameters.url) ? (
@@ -88,6 +110,15 @@ export function InteractiveMessage({
     </div>
   );
 }
+
+const PERMISSION_CHOICES = [
+  {
+    label: "Allow for 7 days",
+    reply: { response: "accept", is_permanent: false },
+  },
+  { label: "Always allow", reply: { response: "accept", is_permanent: true } },
+  { label: "Don't allow", reply: { response: "reject" } },
+] as const;
 
 // Business-supplied URLs open only as plain web links, never as script URLs.
 function webLink(url: string): string | null {

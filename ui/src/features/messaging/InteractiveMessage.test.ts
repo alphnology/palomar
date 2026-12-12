@@ -133,3 +133,55 @@ it("offers a location form for location requests", () => {
   for (const label of ["Your latitude", "Your longitude", "Send location"])
     expect(html).toContain(label);
 });
+
+const permissionRequest = {
+  type: "call_permission_request",
+  action: { name: "call_permission_request" },
+} as const;
+it("validates call permission requests and replies", () => {
+  expect(isInteractive(permissionRequest)).toBe(true);
+  expect(
+    isInteractive({ ...permissionRequest, body: { text: "May we call?" } }),
+  ).toBe(true);
+  expect(isInteractive({ ...permissionRequest, footer: { text: "x" } })).toBe(
+    false,
+  );
+  expect(isInteractive({ ...content, body: undefined })).toBe(false);
+  expect(
+    isInteractiveReply({
+      type: "call_permission_reply",
+      call_permission_reply: {
+        response: "accept",
+        is_permanent: false,
+        expiration_timestamp: "1700604800",
+        response_source: "user_action",
+      },
+    }),
+  ).toBe(true);
+  expect(
+    isInteractiveReply({
+      type: "call_permission_reply",
+      call_permission_reply: { response: "maybe" },
+    }),
+  ).toBe(false);
+});
+it("offers the user WhatsApp's three call permission answers", async () => {
+  const sent: unknown[] = [];
+  const message = {
+    rich: { type: "interactive", data: permissionRequest },
+    id: "wamid.request",
+  } as unknown as Message;
+  const html = renderToStaticMarkup(
+    createElement(InteractiveMessage, {
+      message,
+      disabled: false,
+      reply: async (body) => {
+        sent.push(body);
+      },
+    }),
+  );
+  expect(html).toContain("Allow for 7 days");
+  expect(html).toContain("Always allow");
+  expect(html).toContain("Don&#x27;t allow");
+  expect(sent).toEqual([]);
+});

@@ -352,7 +352,7 @@ async fn calls_need_calling_enabled_and_one_call_per_user() {
     let (status, body) = harness.act(&id, "reject", json!({})).await;
     assert_eq!(
         (status, error_code(&body)),
-        (StatusCode::BAD_REQUEST, 138_000)
+        (StatusCode::UNAUTHORIZED, 138_000)
     );
     assert_eq!(body["error"]["message"], "(#138000) Calling not enabled");
 }

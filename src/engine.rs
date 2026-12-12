@@ -53,9 +53,9 @@ pub(crate) enum EngineError {
     NotRegistered,
     #[error("The user is blocked by this business number.")]
     Blocked,
-    /// A Calling API action on a number whose calling status is not `ENABLED` (code 138000).
-    #[error("Calling APIs are not enabled for this phone number.")]
-    CallingDisabled,
+    /// A documented Calling API error (codes 138000 to 138017).
+    #[error("{}", .0.contract().3)]
+    Calling(CallingCode),
     #[error("{0}")]
     Capacity(&'static str),
     /// Meta's per-number message throughput error (code 130429).
@@ -68,6 +68,54 @@ pub(crate) enum EngineError {
     /// An internal failure unrelated to client input, with a specific reason.
     #[error("{0}")]
     Internal(&'static str),
+}
+
+/// Calling API errors, with Meta's HTTP status, title, and description from the
+/// Calling API troubleshooting reference.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CallingCode {
+    /// `138000`: calling is not enabled on the business number.
+    Disabled,
+    /// `138006`: the user has not granted call permission.
+    NoPermission,
+    /// `138009`: the call permission request limit for this user is reached.
+    RequestLimit,
+    /// `138017`: the user already granted permanent call permission.
+    PermanentPermission,
+}
+
+impl CallingCode {
+    pub(crate) const fn contract(
+        self,
+    ) -> (axum::http::StatusCode, u32, &'static str, &'static str) {
+        use axum::http::StatusCode;
+        match self {
+            Self::Disabled => (
+                StatusCode::UNAUTHORIZED,
+                138_000,
+                "Calling not enabled",
+                "Calling APIs are not enabled for this phone number.",
+            ),
+            Self::NoPermission => (
+                StatusCode::UNAUTHORIZED,
+                138_006,
+                "No approved call permission found",
+                "No approved call permission from the recipient.",
+            ),
+            Self::RequestLimit => (
+                StatusCode::BAD_REQUEST,
+                138_009,
+                "Call Permission Request Limit Hit",
+                "Limit reached for call permission request sends for the given business and consumer pair.",
+            ),
+            Self::PermanentPermission => (
+                StatusCode::BAD_REQUEST,
+                138_017,
+                "Call permission request can't be sent because a permanent permission already exists.",
+                "Call permission request cannot be sent because a permanent permission has already been approved by the user for this business account phone number.",
+            ),
+        }
+    }
 }
 
 impl From<palomar_domain::validation::ValidationError> for EngineError {
@@ -186,6 +234,10 @@ impl AppState {
                 return Err(EngineError::Blocked);
             }
             let content = input.content.resolve(db, phone)?;
+            let permission_request = crate::call_permissions::is_request(&content);
+            if permission_request {
+                crate::call_permissions::check_request(db, phone, recipient, self.now())?;
+            }
             let eviction = ensure_room(db, &content)?;
             let waba = db.phone_waba(phone)?.to_owned();
             if let Some((code, rule)) = crate::faults::consume(
@@ -223,6 +275,10 @@ impl AppState {
             );
             make_room(db, eviction);
             db.messages.push_back(message.clone());
+            if permission_request {
+                crate::call_permissions::permissions_mut(db, phone, recipient)
+                    .record_request(message.id.clone(), self.now());
+            }
             events.publish(EventKind::MessageChanged(message.clone()));
             // Meta dismisses typing once the business responds, whatever the reply's fate.
             crate::activity::clear_typing(db, events, phone, recipient);
@@ -472,12 +528,32 @@ impl AppState {
                 }
             // Either completion consumes its invitation, so a Flow is submitted at most once.
             let flow_parent=matches!(&input.content,Submission::EndpointCompletion|Submission::FlowCompletion(_)).then(||input.context.reply_to.clone()).flatten();
+            // A call permission answer updates the user's permissions once accepted.
+            let mut input = input;
+            let permissions = match &mut input.content {
+                Submission::Rich(crate::rich_messages::RichContent::Reply(
+                    crate::interactive::Reply::CallPermissionReply {
+                        call_permission_reply,
+                    },
+                )) => Some(crate::call_permissions::answer(
+                    db,
+                    phone,
+                    recipient,
+                    call_permission_reply,
+                    input.context.reply_to.as_deref(),
+                    timestamp,
+                )?),
+                _ => None,
+            };
             let content = match input.content {
                 Submission::EndpointCompletion=>crate::flows::forms::completion(db,flow_parent.as_deref().ok_or(EngineError::Invalid("Flow invitation is required."))?,phone,recipient)?,
                 Submission::FlowCompletion(completion) => completion.render(db,phone,recipient,input.context.reply_to.as_deref())?,
                 content => content.resolve(db,phone)?,
             };
             let eviction = ensure_room(db, &content)?;
+            if let Some(permissions) = permissions {
+                *crate::call_permissions::permissions_mut(db, phone, recipient) = permissions;
+            }
             let mut message =
                 self.new_message(db.phone_waba(phone)?, phone, recipient, input.context, Direction::Inbound, content);
             message.timestamp = timestamp.to_string();

@@ -88,6 +88,46 @@ pub(crate) fn user_terminate(
     value
 }
 
+/// The automatic `call_permission_reply` message a user's call grants when callback
+/// permission is enabled; its context is the call, as Meta's reference shows.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Each value is a distinct field of the documented webhook."
+)]
+pub(crate) fn callback_permission(
+    db: &Db,
+    waba_id: &str,
+    phone_id: &str,
+    caller: &Caller<'_>,
+    message_id: &str,
+    call_id: &str,
+    timestamp: u64,
+    expires_at: u64,
+) -> Value {
+    let mut value = base(db, waba_id, phone_id, caller);
+    let mut message = json!({
+        "from": caller.wa_id,
+        "id": message_id,
+        "timestamp": timestamp.to_string(),
+        "type": "interactive",
+        "context": {"from": caller.wa_id, "id": call_id},
+        "interactive": {
+            "type": "call_permission_reply",
+            "call_permission_reply": {
+                "response": "accept",
+                "is_permanent": false,
+                "expiration_timestamp": expires_at.to_string(),
+                "response_source": "automatic",
+            },
+        },
+    });
+    if let Some(user_id) = db.user_id(waba_id, caller.wa_id) {
+        message["from_user_id"] = json!(user_id);
+    }
+    value["messages"] = json!([message]);
+    value
+}
+
 fn base(db: &Db, waba_id: &str, phone_id: &str, caller: &Caller<'_>) -> Value {
     let mut contact = json!({"profile": {"name": caller.name}, "wa_id": caller.wa_id});
     if let Some(user_id) = db.user_id(waba_id, caller.wa_id) {

@@ -40,6 +40,10 @@ pub(crate) struct Db {
     pub windows: BTreeMap<(String, String), u64>,
     #[serde(default, skip_deserializing, skip_serializing_if = "Vec::is_empty")]
     pub typing: Vec<crate::activity::Typing>,
+    /// Call permissions by business phone number, then user; absent in older checkpoints.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub call_permissions:
+        BTreeMap<String, BTreeMap<String, palomar_domain::call_permissions::Permissions>>,
     /// Live and recent calls; transient, see `crate::calls`.
     #[serde(
         default,
@@ -131,6 +135,7 @@ impl Db {
             faults: Vec::new(),
             windows: BTreeMap::new(),
             typing: Vec::new(),
+            call_permissions: BTreeMap::new(),
             calls: VecDeque::new(),
             uploads: BTreeMap::new(),
         }

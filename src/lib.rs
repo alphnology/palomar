@@ -3,6 +3,7 @@
 mod accounts;
 mod activity;
 mod business_numbers;
+mod call_permissions;
 mod call_webhooks;
 mod calls;
 pub mod clock;

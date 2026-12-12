@@ -57,6 +57,11 @@ pub(crate) enum CtaName {
 pub(crate) enum LocationName {
     SendLocation,
 }
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum CallPermissionName {
+    CallPermissionRequest,
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CtaParameters {
@@ -92,12 +97,17 @@ pub(crate) enum Action {
     SendLocation {
         name: LocationName,
     },
+    CallPermission {
+        name: CallPermissionName,
+    },
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Interactive {
     pub r#type: String,
-    pub body: Text,
+    /// Required except for `call_permission_request`, whose body is optional.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<Text>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub header: Option<Box<Header>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -106,9 +116,58 @@ pub(crate) struct Interactive {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+#[allow(
+    clippy::enum_variant_names,
+    reason = "Variants mirror Meta's reply type names: button_reply, list_reply, call_permission_reply."
+)]
 pub(crate) enum Reply {
-    ButtonReply { button_reply: Choice },
-    ListReply { list_reply: Choice },
+    ButtonReply {
+        button_reply: Choice,
+    },
+    ListReply {
+        list_reply: Choice,
+    },
+    CallPermissionReply {
+        call_permission_reply: PermissionReply,
+    },
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum PermissionResponse {
+    Accept,
+    Reject,
+}
+/// `call_permission_reply` as Meta's webhook carries it. Simulated users send only
+/// `response` and, when accepting, `is_permanent`; Palomar adds the expiry and source.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PermissionReply {
+    pub response: PermissionResponse,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_permanent: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expiration_timestamp: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub response_source: Option<String>,
+}
+impl PermissionReply {
+    pub const fn answer(&self) -> palomar_domain::call_permissions::Answer {
+        use palomar_domain::call_permissions::Answer;
+        match (self.response, self.is_permanent) {
+            (PermissionResponse::Accept, permanent) => Answer::Accept {
+                permanent: matches!(permanent, Some(true)),
+            },
+            (PermissionResponse::Reject, _) => Answer::Reject,
+        }
+    }
+    /// The chat text of the reply.
+    pub const fn summary(&self) -> &'static str {
+        match (self.response, self.is_permanent) {
+            (PermissionResponse::Accept, Some(true)) => "Always allow calls",
+            (PermissionResponse::Accept, _) => "Allow calls for 7 days",
+            (PermissionResponse::Reject, _) => "Don't allow calls",
+        }
+    }
 }
 fn label(value: &str, maximum: usize) -> bool {
     !value.trim().is_empty()
@@ -127,18 +186,20 @@ impl Interactive {
                 .map_err(|_| EngineError::Invalid("Expected a JSON object parameter."))?;
             value.insert("action".into(), action);
         }
-        let value: Self = serde_json::from_value(serde_json::Value::Object(value)).map_err(|_| EngineError::Invalid("Use a button, list, cta_url, or location_request_message interactive message with a matching action."))?;
+        let value: Self = serde_json::from_value(serde_json::Value::Object(value)).map_err(|_| EngineError::Invalid("Use a button, list, cta_url, location_request_message, or call_permission_request interactive message with a matching action."))?;
         value.validate()?;
         Ok(value)
     }
     fn validate(&self) -> Result<(), EngineError> {
-        if self.body.text.trim().is_empty()
-            || self.body.text.chars().count() > 1024
-            || self
-                .body
-                .text
-                .chars()
-                .any(|ch| ch.is_control() && !matches!(ch, '\n' | '\t'))
+        let optional_body = self.r#type == "call_permission_request";
+        let body = self.body.as_ref().map(|body| body.text.as_str());
+        if body.is_none_or(|body| {
+            body.trim().is_empty()
+                || body.chars().count() > 1024
+                || body
+                    .chars()
+                    .any(|ch| ch.is_control() && !matches!(ch, '\n' | '\t'))
+        }) && !(optional_body && body.is_none())
             || self
                 .header
                 .as_ref()
@@ -152,35 +213,8 @@ impl Interactive {
                 "Interactive body requires 1–1024 characters; optional text header/footer require 1–60 characters.",
             ));
         }
-        match (self.r#type.as_str(), &self.action) {
-            ("cta_url", Action::CtaUrl { parameters, .. }) => {
-                let web = reqwest::Url::parse(&parameters.url)
-                    .is_ok_and(|url| matches!(url.scheme(), "http" | "https"));
-                return if label(&parameters.display_text, 20) && web && parameters.url.len() <= 2048
-                {
-                    Ok(())
-                } else {
-                    Err(EngineError::Invalid(
-                        "A cta_url button needs display_text of 1–20 characters and an http(s) url.",
-                    ))
-                };
-            }
-            // Meta documents only a body and the send_location action.
-            ("location_request_message", Action::SendLocation { .. }) => {
-                return if self.header.is_none() && self.footer.is_none() {
-                    Ok(())
-                } else {
-                    Err(EngineError::Invalid(
-                        "A location_request_message has only a body and the send_location action.",
-                    ))
-                };
-            }
-            ("cta_url" | "location_request_message", _) => {
-                return Err(EngineError::Invalid(
-                    "cta_url needs the cta_url action; location_request_message needs send_location.",
-                ));
-            }
-            _ => {}
+        if let Some(result) = self.validate_fixed_action() {
+            return result;
         }
         let choices = self.choices();
         let mut ids = BTreeSet::new();
@@ -208,7 +242,9 @@ impl Interactive {
                         button.r#type == "reply" && button.reply.description.is_none()
                     })
             }
-            Action::CtaUrl { .. } | Action::SendLocation { .. } => false,
+            Action::CtaUrl { .. } | Action::SendLocation { .. } | Action::CallPermission { .. } => {
+                false
+            }
             Action::List { button, sections } => {
                 self.r#type == "list"
                     && label(button, 20)
@@ -227,6 +263,51 @@ impl Interactive {
             ));
         }
         Ok(())
+    }
+    /// Types with one fixed action (CTA URL, location request, call permission request);
+    /// `None` for button and list messages.
+    fn validate_fixed_action(&self) -> Option<Result<(), EngineError>> {
+        match (self.r#type.as_str(), &self.action) {
+            ("cta_url", Action::CtaUrl { parameters, .. }) => {
+                let web = reqwest::Url::parse(&parameters.url)
+                    .is_ok_and(|url| matches!(url.scheme(), "http" | "https"));
+                Some(
+                    if label(&parameters.display_text, 20) && web && parameters.url.len() <= 2048 {
+                        Ok(())
+                    } else {
+                        Err(EngineError::Invalid(
+                            "A cta_url button needs display_text of 1–20 characters and an http(s) url.",
+                        ))
+                    },
+                )
+            }
+            // Meta documents only a body and the send_location action.
+            ("location_request_message", Action::SendLocation { .. }) => {
+                Some(if self.header.is_none() && self.footer.is_none() {
+                    Ok(())
+                } else {
+                    Err(EngineError::Invalid(
+                        "A location_request_message has only a body and the send_location action.",
+                    ))
+                })
+            }
+            // Meta documents a body and the fixed call_permission_request action only.
+            ("call_permission_request", Action::CallPermission { .. }) => {
+                Some(if self.header.is_none() && self.footer.is_none() {
+                    Ok(())
+                } else {
+                    Err(EngineError::Invalid(
+                        "A call_permission_request has only an optional body and the call_permission_request action.",
+                    ))
+                })
+            }
+            ("cta_url" | "location_request_message" | "call_permission_request", _) => {
+                Some(Err(EngineError::Invalid(
+                    "cta_url needs the cta_url action, location_request_message needs send_location, and call_permission_request needs call_permission_request.",
+                )))
+            }
+            _ => None,
+        }
     }
     /// Button and list headers are text; CTA URL headers may also carry one media asset.
     fn valid_header(&self, header: &Header) -> bool {
@@ -298,7 +379,9 @@ impl Interactive {
             Action::List { sections, .. } => {
                 sections.iter().flat_map(|section| &section.rows).collect()
             }
-            Action::CtaUrl { .. } | Action::SendLocation { .. } => Vec::new(),
+            Action::CtaUrl { .. } | Action::SendLocation { .. } | Action::CallPermission { .. } => {
+                Vec::new()
+            }
         }
     }
 }
@@ -307,12 +390,37 @@ impl Reply {
         let value = params
             .object("interactive")?
             .ok_or(EngineError::Missing("interactive reply is required."))?;
-        serde_json::from_value(serde_json::Value::Object(value)).map_err(|_| EngineError::Invalid("Use button_reply/list_reply with the exact choice ID, title, and optional list description."))
+        let reply: Self = serde_json::from_value(serde_json::Value::Object(value)).map_err(|_| EngineError::Invalid("Use button_reply/list_reply with the exact choice ID, title, and optional list description, or call_permission_reply with response and optional is_permanent."))?;
+        if let Self::CallPermissionReply {
+            call_permission_reply: reply,
+        } = &reply
+            && (reply.expiration_timestamp.is_some()
+                || reply.response_source.is_some()
+                || (reply.response == PermissionResponse::Reject && reply.is_permanent.is_some()))
+        {
+            return Err(EngineError::Invalid(
+                "A call_permission_reply sends response, and is_permanent only when accepting; Palomar adds the expiry and source.",
+            ));
+        }
+        Ok(reply)
     }
-    pub const fn choice(&self) -> &Choice {
+    pub const fn choice(&self) -> Option<&Choice> {
         match self {
-            Self::ButtonReply { button_reply } => button_reply,
-            Self::ListReply { list_reply } => list_reply,
+            Self::ButtonReply { button_reply } => Some(button_reply),
+            Self::ListReply { list_reply } => Some(list_reply),
+            Self::CallPermissionReply { .. } => None,
+        }
+    }
+    /// The chat text of the reply.
+    pub fn summary(&self) -> String {
+        match self {
+            Self::CallPermissionReply {
+                call_permission_reply,
+            } => call_permission_reply.summary().to_owned(),
+            Self::ButtonReply {
+                button_reply: choice,
+            }
+            | Self::ListReply { list_reply: choice } => choice.title.clone(),
         }
     }
     pub fn validate(
@@ -331,6 +439,10 @@ impl Reply {
                     && message.status.is_delivered()
             })
         });
+        // A permission decision from the business profile carries no context.
+        if matches!(self, Self::CallPermissionReply { .. }) && target.is_none() {
+            return Ok(());
+        }
         let Some(crate::model::Message {
             content:
                 MessageContent::Rich {
@@ -344,11 +456,24 @@ impl Reply {
                 "Reply context must identify a retained, delivered interactive message in this conversation.",
             ));
         };
+        if let Self::CallPermissionReply { .. } = self {
+            return if interactive.r#type == "call_permission_request" {
+                Ok(())
+            } else {
+                Err(EngineError::Invalid(
+                    "A call_permission_reply must answer a call_permission_request.",
+                ))
+            };
+        }
         let matches_type = matches!(
             (self, interactive.r#type.as_str()),
             (Self::ButtonReply { .. }, "button") | (Self::ListReply { .. }, "list")
         );
-        if !matches_type || !interactive.choices().contains(&self.choice()) {
+        if !matches_type
+            || !self
+                .choice()
+                .is_some_and(|choice| interactive.choices().contains(&choice))
+        {
             return Err(EngineError::Invalid(
                 "The reply does not match a choice from the referenced interactive message.",
             ));
