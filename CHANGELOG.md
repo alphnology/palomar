@@ -1,0 +1,98 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.0](https://github.com/hectorvent/palomar/releases/tag/v0.1.0) - 2026-12-12
+
+### Added
+
+- *(graph)* resolve the app alias to the token's app
+- *(calling)* show calls in the simulator, activity feed and webhook console
+- *(calling)* place business-initiated calls
+- *(calling)* emulate user call permissions
+- *(calling)* answer user-initiated calls through the Calling API
+- *(webhooks)* deliver calls webhooks with connect and terminate samples
+- *(calling)* emulate the Calling API settings edge
+- *(ui)* report voice playback from the simulator
+- *(graph)* add the me/permissions edge
+- *(config)* accept further origins next to the public URL
+- *(webhooks)* include the media url in inbound media webhooks
+- *(messages)* report played for business voice messages
+- *(messages)* support the voice flag on audio messages
+- *(graph)* serve the phone and WABA health fields Chatwoot reads
+- *(webhooks)* accept smb_message_echoes as an app webhook field
+- *(graph)* add onboarding and integration test controls
+- *(media)* send media by link, downloaded before sending
+- *(automation)* reply to simulated users with conversational rules
+- *(phone)* review display names and set search visibility
+- *(ui)* add light, dark and system themes
+- *(simulator)* open one user's chat from its own link
+- *(ui)* refresh the look with one shared token set
+- *(server)* scale to 1024 accounts, numbers and users
+- *(server)* serve /health and open the portal from /
+- *(ui)* list account messages and send files from the simulator
+- *(graph)* serve health, messaging limit and marketing sends
+- *(cli)* print a readable startup summary
+- *(flows)* add endpoint-backed Flows with diagnostics
+- *(flows)* add Flow management and static Flows
+- *(interactive)* add CTA URL buttons and location requests
+- *(templates)* add media and location headers and rich params
+- *(uploads)* add Meta's resumable upload API for handles
+- *(templates)* support named parameters and template buttons
+- *(messaging)* add typing indicators and automatic reads
+- *(webhook)* follow Meta's business-scoped user IDs
+- *(compat)* verify Paloma and Pywa against Palomar
+- *(ui)* expand API log rows and re-verify saved webhooks
+- *(ui)* surface Graph errors and returned IDs in the portal
+- *(webhook)* [**breaking**] add account and phone-quality test events
+- *(ui)* add business portal and phone simulator
+- *(server)* add WhatsApp Cloud API emulator server
+- *(domain)* add HTTP-independent domain crate
+
+### Fixed
+
+- *(config)* match browser origins against each configured origin for the host
+- *(messages)* widen the message ID run segment and fail startup without randomness
+- *(media)* accept identity Content-Transfer-Encoding in multipart uploads
+- *(messages)* keep message IDs unique across restarts
+- *(phone)* report platform_type NOT_APPLICABLE before registration
+- *(interactive)* accept a JSON-encoded string action
+- *(params)* treat null object parameters as omitted
+- *(ui)* show faults in the API log and tidy simulator details
+- *(ui)* polish dialogs, results and Flow forms
+- *(api)* follow Meta's QR, pricing and template error formats
+- *(ui)* improve accessibility, confirmations and the curl example
+- *(flows)* follow Meta's send, publish and endpoint rules
+- *(templates)* guard header uploads and resume stalled ones
+- *(ui)* style simulator forms and keep user drafts
+- *(engine)* harden reactions, autosave retries and fault titles
+- *(engine)* checkpoint state promptly and cap stored messages
+
+### Other
+
+- release with release-plz ([#7](https://github.com/hectorvent/palomar/pull/7))
+- build the ui job without debug info
+- *(webhooks)* explain the app field subscription for WABA-only setups
+- *(media)* correct the stale media support summary
+- free the debug build before installing Playwright
+- *(deps)* update crates flagged by cargo deny
+- turn the README into a landing page and move the reference to docs/
+- allow manual runs and keep LF checkouts on Windows ([#6](https://github.com/hectorvent/palomar/pull/6))
+- *(skills)* add an agent skill for using Palomar
+- license Palomar under MIT
+- add a Makefile for building, running and testing
+- fix Windows clippy, runner disk space and the container build
+- *(repo)* keep agent files and internal notes out of git
+- *(compat)* cover M4b templates with Pywa
+- *(ui)* upgrade Vite, Playwright and Vitest
+- *(api)* [**breaking**] serve the control API under /_palomar
+- *(ui)* share form primitives and choice controls
+- add README with run, API and webhook guides
+- add check, artifact, and container workflows
+- *(release)* add preflight, distribution, and container scripts
+- *(repo)* add toolchain pins and contributor guides
