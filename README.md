@@ -166,6 +166,7 @@ verification, real template review and pricing happen only there.
 | Flows | Management, assets, publish and deprecate, static and endpoint Flows with encrypted data exchange | [Flows](docs/flows.md) |
 | Media | Upload, retrieve, delete, send by ID or link, resumable uploads | [Media](docs/media.md) |
 | Webhooks | Verification, app, WABA and phone callbacks, signatures, retries, journal, synthetic test events | [Webhooks](docs/webhooks.md) |
+| Calling | Call settings, user and business-initiated calls, call permissions, `calls` webhooks; signaling only, no audio | [API coverage](docs/api-coverage.md) |
 | Accounts and numbers | Businesses, WABAs, number registration and verification, display names, business profiles | [Accounts](docs/accounts.md) |
 | More | Conversational automation, blocking, QR codes, business-scoped user IDs, scoped credentials | [API coverage](docs/api-coverage.md) |
 
