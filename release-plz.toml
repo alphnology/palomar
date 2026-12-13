@@ -7,6 +7,9 @@ git_only = true
 release_always = false
 git_tag_enable = false
 changelog_update = false
+# Palomar ships as a binary with no public Rust API, and the check builds every feature,
+# which needs the built UI for embed-ui.
+semver_check = false
 
 [[package]]
 name = "palomar"
