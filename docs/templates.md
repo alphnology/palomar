@@ -74,7 +74,7 @@ replacement `components` array. Name and language are immutable. Edits retain th
 DELETE `/{waba}/message_templates?name=hello_world` removes every language; add
 `hsm_id=ID` to delete only one matching record. Storage is limited to 128 templates;
 full storage returns HTTP 429. JSON and URL-encoded bodies work, with form components
-encoded as a JSON array string. These are the shapes [Paloma](https://github.com/hectorvent/paloma) sends.
+encoded as a JSON array string. These are the shapes [Paloma](https://github.com/alphnology/paloma) sends.
 
 Automatic review runs after `--template-review-delay-ms` (default 1,000 ms): names
 ending `_reject` become `REJECTED`, `_pause` become `PAUSED`, and others become

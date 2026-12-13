@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.1.0](https://github.com/hectorvent/palomar/releases/tag/v0.1.0) - 2026-12-12
+## [0.1.0](https://github.com/alphnology/palomar/releases/tag/v0.1.0) - 2026-12-12
 
 ### Added
 
@@ -75,14 +75,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Other
 
-- release with release-plz ([#7](https://github.com/hectorvent/palomar/pull/7))
+- release with release-plz ([#7](https://github.com/alphnology/palomar/pull/7))
 - build the ui job without debug info
 - *(webhooks)* explain the app field subscription for WABA-only setups
 - *(media)* correct the stale media support summary
 - free the debug build before installing Playwright
 - *(deps)* update crates flagged by cargo deny
 - turn the README into a landing page and move the reference to docs/
-- allow manual runs and keep LF checkouts on Windows ([#6](https://github.com/hectorvent/palomar/pull/6))
+- allow manual runs and keep LF checkouts on Windows ([#6](https://github.com/alphnology/palomar/pull/6))
 - *(skills)* add an agent skill for using Palomar
 - license Palomar under MIT
 - add a Makefile for building, running and testing

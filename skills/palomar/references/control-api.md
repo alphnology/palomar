@@ -35,7 +35,7 @@ Users need a phone number whose calling code maps to a country (`+1`, `+44`, …
 - **Replies to buttons, lists and template quick replies:** these must refer to a
   delivered business message in the same conversation that offered that choice.
 - **Flows:** a Flow is completed with `type:"flow_completion"`; see
-  [Flows](https://github.com/hectorvent/palomar/blob/main/docs/flows.md).
+  [Flows](https://github.com/alphnology/palomar/blob/main/docs/flows.md).
 
 ## Inspecting state
 

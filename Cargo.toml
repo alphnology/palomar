@@ -8,7 +8,7 @@ edition = "2024"
 rust-version = "1.94"
 version = "0.1.0"
 license = "MIT"
-repository = "https://github.com/hectorvent/palomar"
+repository = "https://github.com/alphnology/palomar"
 publish = false
 
 [workspace.dependencies]

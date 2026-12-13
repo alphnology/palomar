@@ -103,6 +103,6 @@ uses, rather than changing the code under test.
 - [references/recipes.md](references/recipes.md): pytest and Node test loops, fault
   injection, templates and media.
 
-When in doubt, the [Palomar docs](https://github.com/hectorvent/palomar/blob/main/docs/README.md)
+When in doubt, the [Palomar docs](https://github.com/alphnology/palomar/blob/main/docs/README.md)
 are the full reference; `GET /_palomar/state` shows the live resources (WABAs, numbers,
 users, templates).

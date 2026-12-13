@@ -13,8 +13,8 @@ Run your WhatsApp bot end to end on your laptop or in CI: the real Graph API sha
 signed webhooks, and simulated users who reply, read and go offline. No Meta account,
 no phone, no tunnel.
 
-[![CI](https://github.com/hectorvent/palomar/actions/workflows/ci.yml/badge.svg)](https://github.com/hectorvent/palomar/actions/workflows/ci.yml)
-[![GitHub release](https://img.shields.io/github/v/release/hectorvent/palomar)](https://github.com/hectorvent/palomar/releases/latest)
+[![CI](https://github.com/alphnology/palomar/actions/workflows/ci.yml/badge.svg)](https://github.com/alphnology/palomar/actions/workflows/ci.yml)
+[![GitHub release](https://img.shields.io/github/v/release/alphnology/palomar)](https://github.com/alphnology/palomar/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Built with Rust](https://img.shields.io/badge/built%20with-Rust-orange)](https://www.rust-lang.org/)
 
@@ -42,7 +42,7 @@ webhooks to `localhost`, and lets you script the user's side of the conversation
 
 > Palomar is an **emulator**. It never contacts Meta and never sends a real WhatsApp
 > message. To work with the real Cloud API from your terminal, see its companion,
-> [Paloma](https://github.com/hectorvent/paloma).
+> [Paloma](https://github.com/alphnology/paloma).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/simulator-dark.png">
@@ -137,7 +137,7 @@ curl -X POST $B/_palomar/reset
 - **One small dependency.** A single Rust binary with the UI embedded, or a distroless
   container image. State lives in memory, or in a file with `--persist`.
 - **Checked against real clients.** CI replays requests from
-  [Paloma](https://github.com/hectorvent/paloma), and a release gate drives the
+  [Paloma](https://github.com/alphnology/paloma), and a release gate drives the
   [Pywa](https://github.com/david-lev/pywa) 4.5.0 SDK, including its webhook signature
   checks. See [Client compatibility](docs/testing.md#client-compatibility).
 

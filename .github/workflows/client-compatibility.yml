@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       paloma_ref:
-        description: Full published 40-character commit SHA in hectorvent/paloma
+        description: Full published 40-character commit SHA in alphnology/paloma
         required: true
         type: string
 permissions:
@@ -24,7 +24,7 @@ jobs:
         run: '[[ "$PALOMA_REF" =~ ^[0-9a-f]{40}$ ]]'
       - uses: actions/checkout@v4
         with:
-          repository: hectorvent/paloma
+          repository: alphnology/paloma
           ref: ${{ inputs.paloma_ref }}
           path: local/paloma-source
           persist-credentials: false
