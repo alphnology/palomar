@@ -90,6 +90,15 @@ verify, check signatures on, and parse the webhooks it receives. The gate passes
 locally and is part of `scripts/verify-release.sh`. Meta's archived Node SDK is not
 claimed as tested.
 
+### Setup as code with Paloma
+
+[`examples/paloma-iac`](../examples/paloma-iac/README.md) applies a Paloma manifest
+(business profile, calling settings, conversational automation and a template) to
+Palomar. Its `run.sh` checks that the manifest converges: drift on a fresh instance, a
+clean `paloma apply`, no drift afterwards, and a second apply that writes nothing. CI
+runs it on every change against the Paloma v0.1.1 release binary. The example's README
+lists which manifest kinds work against Palomar.
+
 ## Backdated inbound messages
 
 `POST /_palomar/sessions/{wa_id}/messages` accepts an optional `timestamp`:

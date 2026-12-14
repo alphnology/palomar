@@ -137,9 +137,10 @@ curl -X POST $B/_palomar/reset
 - **One small dependency.** A single Rust binary with the UI embedded, or a distroless
   container image. State lives in memory, or in a file with `--persist`.
 - **Checked against real clients.** CI replays requests from
-  [Paloma](https://github.com/alphnology/paloma), and a release gate drives the
-  [Pywa](https://github.com/david-lev/pywa) 4.5.0 SDK, including its webhook signature
-  checks. See [Client compatibility](docs/testing.md#client-compatibility).
+  [Paloma](https://github.com/alphnology/paloma) and applies a
+  [setup-as-code example](examples/paloma-iac/README.md) with its release binary, and a
+  release gate drives the [Pywa](https://github.com/david-lev/pywa) 4.5.0 SDK, including
+  its webhook signature checks. See [Client compatibility](docs/testing.md#client-compatibility).
 
 ## Palomar vs. testing against Meta
 

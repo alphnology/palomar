@@ -1,0 +1,44 @@
+# A WhatsApp Business setup as code, applied with Paloma against Palomar.
+# Every document targets the phone number or WABA given by PALOMA_PHONE_NUMBER_ID and
+# PALOMA_WABA_ID, so the same file works against any instance.
+apiVersion: paloma/v1
+kind: Profile
+spec:
+  about: Order updates and support
+  description: Ask about an order, a return or a delivery.
+  email: support@example.com
+  address: 1 Example Street, Springfield
+  vertical: RETAIL
+  websites:
+    - https://example.com
+---
+apiVersion: paloma/v1
+kind: Calling
+spec:
+  status: ENABLED
+  callIconVisibility: DEFAULT
+  callbackPermissionStatus: ENABLED
+---
+apiVersion: paloma/v1
+kind: ConversationalAutomation
+spec:
+  enableWelcomeMessage: true
+  prompts:
+    - Track my order
+    - Talk to an agent
+  commands:
+    - commandName: order
+      commandDescription: Check the status of an order
+---
+apiVersion: paloma/v1
+kind: Template
+spec:
+  name: order_ready
+  language: en_US
+  category: UTILITY
+  components:
+    - type: BODY
+      text: Hi {{1}}, order {{2}} is ready
+      example:
+        body_text:
+          - [Ana, "#4821"]

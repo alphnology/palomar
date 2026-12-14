@@ -42,6 +42,35 @@ jobs:
       - uses: actions/checkout@v4
       - uses: EmbarkStudios/cargo-deny-action@v2
 
+  paloma-iac:
+    # Applies examples/paloma-iac with a released Paloma binary, so the example and the
+    # settings endpoints it uses stay working against the real client.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      PALOMA_VERSION: v0.1.1
+      PALOMA_SHA256: 8cbb759c4246a0157638042eca88331d63327f552660d2cd9e7c4e9106b98d4d
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.94"
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --locked
+      - name: Download the pinned Paloma release
+        run: |
+          archive="paloma-$PALOMA_VERSION-x86_64-unknown-linux-musl.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/alphnology/paloma/releases/download/$PALOMA_VERSION/$archive"
+          echo "$PALOMA_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check
+          mkdir "$RUNNER_TEMP/paloma"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/paloma"
+      - name: Apply the example manifest
+        env:
+          PALOMAR_BIN: target/debug/palomar
+        run: PALOMA_BIN="$RUNNER_TEMP/paloma/paloma" sh examples/paloma-iac/run.sh
+
   ui:
     runs-on: ubuntu-latest
     env:
