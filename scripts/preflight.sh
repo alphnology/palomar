@@ -6,6 +6,7 @@ cargo fmt --all --check
 cargo check --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
+sh -n examples/paloma-iac/run.sh
 if [ "${PALOMAR_CHECK_UI:-0}" = "1" ]; then
     npm run format:check --prefix ui
     npm run build --prefix ui
