@@ -555,12 +555,11 @@
         "X-Hub-Signature-256": "sha256=d07889ed84c2f82a2c32115029e2eea6ac9aa4646dcec98ded3550e82aaab7f2"
       },
       "id": "hook.fixture",
-      "status": "no_endpoint",
-      "test": {
+      "missing_subscription": {
         "field": "messages",
-        "scenario": "received",
-        "version": "v26.0"
+        "waba": true
       },
+      "status": "not_subscribed",
       "timestamp": "1700000000",
       "total_attempts": 0,
       "waba_id": "1000000000000101"

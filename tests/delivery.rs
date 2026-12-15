@@ -328,6 +328,11 @@ async fn graph_registration_requires_waba_subscription_and_honors_phone_waba_app
     assert_eq!(call(&app, Method::POST, APP, Some(json!({"object":"whatsapp_business_account","callback_url":"http://app.test/cb","verify_token":"token","fields":"messages"}))).await.0, StatusCode::OK);
     send(&app).await;
     assert_eq!(journal(&app).await[0]["status"], "not_subscribed");
+    // The app subscribed the field; the WABA has not subscribed the app.
+    assert_eq!(
+        journal(&app).await[0]["missing_subscription"],
+        json!({"waba":true})
+    );
     call(&app, Method::POST, WABA, None).await;
     send(&app).await;
     tick(0).await;
@@ -511,6 +516,10 @@ async fn unsubscribed_fields_capture_without_delivery_and_can_be_redelivered_aft
     tick(0).await;
     let log = journal(&app).await;
     assert_eq!(log[0]["status"], "not_subscribed");
+    assert_eq!(
+        log[0]["missing_subscription"],
+        json!({"waba":false,"field":"messages"})
+    );
     let path = format!(
         "/_palomar/webhooks/{}/redeliver",
         log[0]["id"].as_str().unwrap()
@@ -533,6 +542,7 @@ async fn unsubscribed_fields_capture_without_delivery_and_can_be_redelivered_aft
     call(&app, Method::POST, &path, None).await;
     tick(0).await;
     assert_eq!(journal(&app).await[0]["status"], "delivered");
+    assert!(journal(&app).await[0].get("missing_subscription").is_none());
     state.shutdown();
     state.wait_for_shutdown().await;
 }
@@ -831,4 +841,21 @@ async fn verification_failures_say_whether_the_callback_was_unreachable_slow_or_
         challenge.len() == 10 && challenge.bytes().all(|b| b.is_ascii_digit()),
         "Meta-style integer challenge: {challenge}"
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_capture_held_with_neither_subscription_names_both() {
+    let (app, state, _) = application(&[]);
+    // An app callback without the field, and no WABA subscription.
+    let (status, value) = call(&app, Method::POST, APP, Some(json!({"object":"whatsapp_business_account","callback_url":"http://app.test/cb","verify_token":"token","fields":"message_template_status_update"}))).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    send(&app).await;
+    let log = journal(&app).await;
+    assert_eq!(log[0]["status"], "not_subscribed");
+    assert_eq!(
+        log[0]["missing_subscription"],
+        json!({"waba":true,"field":"messages"})
+    );
+    state.shutdown();
+    state.wait_for_shutdown().await;
 }

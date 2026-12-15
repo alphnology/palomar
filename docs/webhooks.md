@@ -54,6 +54,10 @@ provides the WABA override reference.
 On Meta the app's field subscription is set once in the App Dashboard, so many clients
 only call `POST /{waba}/subscribed_apps` and set a phone `webhook_configuration`. Against
 Palomar that leaves every capture `not_subscribed`, because no app fields are subscribed.
+A held capture records what is missing in `missing_subscription`: `waba` is `true` when
+the WABA has not subscribed the app, and `field` names the app field that is not
+subscribed, for example `{"waba":false,"field":"messages"}`. The webhook console shows the
+same reason. This is emulator diagnostics only; nothing about it reaches a callback.
 Subscribe them once, then redeliver any held capture with
 `POST /_palomar/webhooks/{id}/redeliver`:
 

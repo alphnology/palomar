@@ -460,6 +460,11 @@ function webhook(value: unknown): value is Webhook {
         typeof value.test.scenario === "string" &&
         (value.test.phone_number_id === undefined ||
           typeof value.test.phone_number_id === "string"))) &&
+    (value.missing_subscription === undefined ||
+      (record(value.missing_subscription) &&
+        typeof value.missing_subscription.waba === "boolean" &&
+        (value.missing_subscription.field === undefined ||
+          typeof value.missing_subscription.field === "string"))) &&
     (value.endpoint === null || typeof value.endpoint === "string") &&
     Array.isArray(value.attempts) &&
     value.attempts.every(attempt) &&

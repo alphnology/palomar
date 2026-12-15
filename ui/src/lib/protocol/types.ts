@@ -314,6 +314,8 @@ export interface Webhook {
     | "delivered"
     | "failed"
     | "queue_full";
+  /** Which subscription a `not_subscribed` capture lacks. */
+  missing_subscription?: { waba: boolean; field?: string };
   endpoint: string | null;
   attempts: Attempt[];
   total_attempts: number;

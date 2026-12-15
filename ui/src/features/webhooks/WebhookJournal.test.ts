@@ -7,6 +7,7 @@ import {
   curlCommand,
   headerText,
 } from "./WebhookJournal";
+import { MissingSubscriptionNotice } from "./CallbackSettings";
 import { snapshot } from "../../test/fixtures";
 import type { Webhook } from "../../lib/protocol/types";
 
@@ -141,4 +142,17 @@ it("copies headers in the same form the inspector shows", () => {
   const text = headerText(hook("webhook.6", {}));
   expect(text).toContain("X-Hub-Signature-256: sha256=abc");
   expect(text.split("\n").every((line) => line.includes(": "))).toBe(true);
+});
+
+it("names the subscription a held capture lacks with a link to the setup steps", () => {
+  const notice = (missing: { waba: boolean; field?: string }) =>
+    renderToStaticMarkup(createElement(MissingSubscriptionNotice, { missing }));
+  const both = notice({ waba: true, field: "messages" });
+  expect(both).toContain("the WABA has not subscribed the app");
+  expect(both).toContain("the app is not subscribed to the messages field");
+  expect(both).toContain("docs/webhooks.md#webhook-delivery");
+  const field = notice({ waba: false, field: "messages" });
+  expect(field).not.toContain("the WABA has not subscribed");
+  expect(field).toContain("messages field");
+  expect(notice({ waba: true })).not.toContain("field (POST");
 });
