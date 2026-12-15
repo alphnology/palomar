@@ -145,21 +145,33 @@ impl Config {
         Ok(self)
     }
 
-    /// Override the origin used for media URLs behind a reverse proxy.
+    /// Override the origin used for media URLs behind a reverse proxy. An empty value,
+    /// as compose's `${VAR:-}` produces, means unset.
     ///
     /// # Errors
     /// Rejects URLs with paths, credentials, queries, or fragments.
     pub fn with_public_url(mut self, value: &str) -> Result<Self, ConfigError> {
-        self.public_url = Some(crate::origin::parse(value).ok_or(ConfigError::InvalidPublicUrl)?);
+        self.public_url = if value.trim().is_empty() {
+            None
+        } else {
+            Some(crate::origin::parse(value).ok_or(ConfigError::InvalidPublicUrl)?)
+        };
         Ok(self)
     }
 
     /// Accept further origins this instance is reached at (a LAN hostname next to the
     /// public URL, say). Media URLs and the advertised base URL still use the public URL.
     ///
+    /// An empty value means unset, like an empty `PALOMAR_PUBLIC_URL`.
+    ///
     /// # Errors
-    /// Rejects an empty list and any entry that is not a bare HTTP(S) origin.
+    /// Rejects any entry that is not a bare HTTP(S) origin, including an empty entry in a
+    /// nonempty list.
     pub fn with_allowed_origins(mut self, value: &str) -> Result<Self, ConfigError> {
+        if value.trim().is_empty() {
+            self.allowed_origins = Vec::new();
+            return Ok(self);
+        }
         let origins = value
             .split(',')
             .map(|entry| crate::origin::parse(entry.trim()))
@@ -235,5 +247,46 @@ impl Config {
         !token.is_empty()
             && !token.chars().any(char::is_whitespace)
             && (mode == AuthMode::Lenient || self.matches_admin_token(token))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Config;
+    use clap::{CommandFactory, FromArgMatches};
+
+    fn config() -> Config {
+        let matches = Config::command()
+            .mut_args(|arg| arg.env(None::<&str>))
+            .get_matches_from(["palomar"]);
+        Config::from_arg_matches(&matches).unwrap()
+    }
+
+    #[test]
+    fn empty_public_url_and_allowed_origins_mean_unset() {
+        let default = config().base_url();
+        let config = config()
+            .with_public_url("")
+            .unwrap()
+            .with_allowed_origins(" ")
+            .unwrap();
+        assert_eq!(config.base_url(), default);
+        assert!(config.allowed_origins().is_empty());
+        let config = config
+            .with_public_url("https://palomar.example")
+            .unwrap()
+            .with_public_url("  ")
+            .unwrap();
+        assert_eq!(config.base_url(), default);
+    }
+
+    #[test]
+    fn nonempty_values_are_still_validated() {
+        assert!(config().with_public_url("ftp://palomar.example").is_err());
+        assert!(config().with_allowed_origins("https://a.example,").is_err());
+        let config = config()
+            .with_allowed_origins("https://a.example, https://b.example")
+            .unwrap();
+        assert_eq!(config.allowed_origins().len(), 2);
     }
 }

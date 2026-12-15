@@ -31,6 +31,9 @@ Downloads preserve bytes and use attachment/no-store/nosniff headers.
 Inbound media webhooks carry the same signed, expiring download URL as `url` in the media
 object, next to `id`, `mime_type` and `sha256`, as in Meta's
 [media webhook references](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/image).
+The URL is signed when the webhook is captured, so a webhook held for an offline
+callback, retried, or redelivered from the console may carry an expired `url`; fetch
+`GET /{media-id}` for a fresh one.
 
 | Formats | File limit |
 |---|---|

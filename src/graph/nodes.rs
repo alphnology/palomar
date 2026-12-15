@@ -57,7 +57,7 @@ pub(super) fn webhook_configuration(db: &Db, waba_id: &str, phone: &str) -> Valu
 
 /// Every readable WABA field; callers trim it to the requested `fields`.
 pub(super) fn waba_details(db: &Db, id: &str, name: &str) -> Value {
-    json!({
+    let mut details = json!({
         "id": id,
         "name": name,
         "timezone_id": "1",
@@ -68,18 +68,20 @@ pub(super) fn waba_details(db: &Db, id: &str, name: &str) -> Value {
         "health_status": health_status(db, id, None),
         // Meta's sample also carries a marketing-messages onboarding status, which
         // Palomar does not model.
-        "owner_business_info": owner_business_info(db, id),
-    })
+    });
+    // Omitted, not null, if the owning business is missing; validated ownership makes
+    // that unreachable with seeded data.
+    if let Some(owner) = owner_business_info(db, id) {
+        details["owner_business_info"] = owner;
+    }
+    details
 }
 
-fn owner_business_info(db: &Db, waba_id: &str) -> Value {
+fn owner_business_info(db: &Db, waba_id: &str) -> Option<Value> {
     db.wabas
         .get(waba_id)
         .and_then(|waba| db.businesses.get(&waba.business_id))
-        .map_or(
-            Value::Null,
-            |business| json!({"id": business.id, "name": business.name}),
-        )
+        .map(|business| json!({"id": business.id, "name": business.name}))
 }
 
 /// A stable namespace per WABA in Meta's 8-4-4-4-12 underscore-separated hex form.
