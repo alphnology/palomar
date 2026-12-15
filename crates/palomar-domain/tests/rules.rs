@@ -5,6 +5,7 @@ use palomar_domain::{
     templates::components::{
         BodyExample, Component, NamedExample, ParameterFormat, validate, variables,
     },
+    templates::{Category, DEFAULT_TTL_SECONDS, effective_ttl, ttl_allowed},
     validation::{account_name, session_name, wa_id},
 };
 use serde_json::json;
@@ -352,4 +353,38 @@ fn display_name_requests_wait_for_one_review_and_visibility_persists() {
     old.as_object_mut().unwrap().remove("name_change");
     let old: ManagedPhone = serde_json::from_value(old).unwrap();
     assert_eq!(old.search_visibility(), SearchVisibility::Visible);
+}
+
+#[test]
+fn template_ttl_follows_metas_category_ranges_and_defaults() {
+    for seconds in [30, 43_200, -1] {
+        assert!(ttl_allowed(Category::Utility, seconds), "{seconds}");
+    }
+    for seconds in [29, 43_201, 0, -2] {
+        assert!(!ttl_allowed(Category::Utility, seconds), "{seconds}");
+    }
+    for seconds in [43_200, 2_592_000] {
+        assert!(ttl_allowed(Category::Marketing, seconds), "{seconds}");
+    }
+    for seconds in [43_199, 2_592_001, -1] {
+        assert!(!ttl_allowed(Category::Marketing, seconds), "{seconds}");
+    }
+    assert_eq!(
+        effective_ttl(Category::Utility, None, false),
+        DEFAULT_TTL_SECONDS
+    );
+    assert_eq!(effective_ttl(Category::Utility, Some(60), false), 60);
+    assert_eq!(
+        effective_ttl(Category::Utility, Some(-1), false),
+        DEFAULT_TTL_SECONDS
+    );
+    // A custom marketing TTL applies only through the Marketing Messages API.
+    assert_eq!(
+        effective_ttl(Category::Marketing, Some(43_200), false),
+        DEFAULT_TTL_SECONDS
+    );
+    assert_eq!(
+        effective_ttl(Category::Marketing, Some(43_200), true),
+        43_200
+    );
 }

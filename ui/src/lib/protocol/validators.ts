@@ -172,7 +172,9 @@ function template(value: unknown): value is Template {
     Array.isArray(value.components) &&
     value.components.every(templateComponent) &&
     (value.rejected_reason === null ||
-      typeof value.rejected_reason === "string")
+      typeof value.rejected_reason === "string") &&
+    (value.message_send_ttl_seconds === undefined ||
+      Number.isInteger(value.message_send_ttl_seconds))
   );
 }
 function qr(value: unknown): value is QrCode {

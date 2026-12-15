@@ -65,12 +65,32 @@ and `status`. Forward cursor paging accepts `limit=1..100` (default 25) and `aft
 and excludes access tokens. Supply authorization again when following it. Ordering
 uses increasing IDs; paging is a live view, not a snapshot. `before` is not implemented.
 Node and collection reads accept `fields`, always retaining `id`. Meta template fields
-Palomar does not model (`message_send_ttl_seconds`, `quality_score`, `sub_category`, and
-the others pinned Pywa requests) are omitted rather than rejected; unknown names still
-fail. Graph reads report an unrejected template's `rejected_reason` as `NONE`.
+Palomar does not model (`quality_score`, `sub_category`, and the others pinned Pywa
+requests) are omitted rather than rejected; unknown names still fail. A template without
+a custom TTL omits `message_send_ttl_seconds` the same way. Graph reads report an unrejected template's `rejected_reason` as `NONE`.
 
-POST `/{template-id}` accepts `category`, `parameter_format`, and/or a complete
-replacement `components` array. Name and language are immutable. Edits retain the ID and return to `PENDING`.
+POST `/{template-id}` accepts `category`, `parameter_format`, `message_send_ttl_seconds`
+and/or a complete replacement `components` array. Name and language are immutable. Edits
+retain the ID and return to `PENDING`, except an edit of only `message_send_ttl_seconds`,
+which changes no content and keeps the template's status.
+
+### Time-to-live
+
+Creation and edits accept `message_send_ttl_seconds` (an integer, or its decimal text in
+a URL-encoded body) within the ranges of Meta's
+[time-to-live guide](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/time-to-live):
+utility 30 to 43200 seconds, or `-1` for 30 days; marketing 43200 to 2592000. A value
+outside its category's range fails with code 100 and leaves no template behind; Meta
+documents no error text, so the details are Palomar's. Reads return the stored value.
+When an edit moves a template to a category whose range its TTL doesn't fit, the TTL is
+cleared, as Meta does on an automatic category update.
+
+A template message keeps trying to reach an offline user until its TTL passes after
+acceptance: the custom TTL for utility templates, and for marketing templates only when
+sent through `/marketing_messages`, as the guide's compatibility table says; otherwise
+Meta's 30-day default. After that the message is dropped: it stays `sent` and no
+`delivered` webhook follows, which is how Meta reports a drop. Each accepted message
+keeps the TTL its template had at acceptance.
 DELETE `/{waba}/message_templates?name=hello_world` removes every language; add
 `hsm_id=ID` to delete only one matching record. Storage is limited to 128 templates;
 full storage returns HTTP 429. JSON and URL-encoded bodies work, with form components
