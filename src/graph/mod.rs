@@ -96,10 +96,15 @@ async fn dispatch(
     if id == "app" && edge.is_none() && method == Method::GET {
         crate::credentials::authorize_app_reader(state, trace, &params)?;
         crate::http_faults::apply(state, trace, id, edge, &method).await?;
+        // Credentials may be revoked while an injected delay is pending.
+        crate::credentials::authorize_app_reader(state, trace, &params)?;
         let app = app_node(&state.inner.db.read());
         return select_fields(app, &params, trace, &[]);
     }
     if id == "me" && edge == Some("permissions") {
+        crate::credentials::me_permissions(state, trace, &method, &params)?;
+        crate::http_faults::apply(state, trace, id, edge, &method).await?;
+        // Read again: the credential may be revoked or narrowed during an injected delay.
         let permissions = crate::credentials::me_permissions(state, trace, &method, &params)?;
         return Ok(Json(permissions));
     }

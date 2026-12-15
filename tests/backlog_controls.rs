@@ -436,6 +436,13 @@ async fn http_faults_are_consumed_only_by_authorized_matching_resources_and_meth
             ADMIN,
         ),
         ("flows", WABA, format!("/v26.0/{WABA}/flows"), ADMIN),
+        ("app", APP, "/v26.0/app".to_owned(), ADMIN),
+        (
+            "permissions",
+            APP,
+            "/v26.0/me/permissions".to_owned(),
+            ADMIN,
+        ),
     ] {
         let mut input = rule(route, id);
         input["status"] = json!(503);
@@ -492,6 +499,58 @@ async fn http_delays_are_exact_and_reset_cancels_inflight_responses() {
             .1["data"],
         json!([])
     );
+    state.shutdown();
+    state.wait_for_shutdown().await;
+}
+#[tokio::test(start_paused = true)]
+async fn app_level_reads_recheck_a_credential_revoked_during_an_injected_delay() {
+    let (app, state, _) = application();
+    for path in ["/v26.0/me/permissions", "/v26.0/app"] {
+        let route = if path.ends_with("permissions") {
+            "permissions"
+        } else {
+            "app"
+        };
+        let (status, issued) = call(
+            &app,
+            Method::POST,
+            "/_palomar/credentials",
+            ADMIN,
+            Some(json!({"name":"Client","waba_id":WABA,"access":"read_write"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{issued}");
+        let token = issued["access_token"].as_str().unwrap().to_owned();
+        let credential = issued["data"]["id"].as_str().unwrap().to_owned();
+        let mut input = rule(route, APP);
+        input.as_object_mut().unwrap().remove("status");
+        input["delay_ms"] = json!(1000);
+        post(&app, "/_palomar/http-faults", input).await;
+        let app2 = app.clone();
+        let pending =
+            tokio::spawn(async move { call(&app2, Method::GET, path, &token, None).await });
+        tokio::task::yield_now().await;
+        // The rule fired: it is consumed before the delay ends.
+        assert_eq!(
+            call(&app, Method::GET, "/_palomar/http-faults", ADMIN, None)
+                .await
+                .1["data"],
+            json!([])
+        );
+        let revoked = call(
+            &app,
+            Method::DELETE,
+            &format!("/_palomar/credentials/{credential}"),
+            ADMIN,
+            None,
+        )
+        .await;
+        assert_eq!(revoked.0, StatusCode::OK, "{revoked:?}");
+        tokio::time::advance(std::time::Duration::from_millis(1000)).await;
+        let (status, body) = pending.await.unwrap();
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{path}: {body}");
+        assert_eq!(body["error"]["code"], 190);
+    }
     state.shutdown();
     state.wait_for_shutdown().await;
 }

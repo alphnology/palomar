@@ -139,11 +139,16 @@ are accepted. Supported route selectors:
 | `route` | `resource_id` | Required `waba_id` | Request |
 |---|---|---|---|
 | `debug_token` | emulator app ID | omit | `/{version}/debug_token` |
+| `app` | emulator app ID | omit | `/{version}/app` |
+| `permissions` | emulator app ID | omit | `/{version}/me/permissions` |
 | `phone_numbers` | WABA ID | same WABA | `/{version}/{waba}/phone_numbers` |
 | `message_templates` | WABA ID | same WABA | `/{version}/{waba}/message_templates` |
 | `flows` | WABA ID | same WABA | `/{version}/{waba}/flows` |
 | `media` | uploaded media ID | owning WABA | `/{version}/{media}` |
 | `catalog` | emulator catalog ID | omit | `/{version}/{catalog}` |
+
+The `app` and `permissions` reads check the token again after an injected delay, so a
+credential revoked during the delay gets code 190 rather than a response.
 
 `status` is optional: `429` returns Graph code `4`, `503` returns code `2`.
 Only `retry_after` is supported as an injected header: integer seconds 0–3600,
