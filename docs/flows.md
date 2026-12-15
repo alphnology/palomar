@@ -192,7 +192,7 @@ a nonempty `flow_token`. Use `flow_action:"data_exchange"` with no
 `flow_action:"navigate"` with explicit screen/data. The portal includes public-key
 setup, endpoint URL editing, a sample definition and both opening modes.
 
-The simulator keeps each endpoint form on the server. Its local control is
+The simulator keeps each Flow form on the server. Its local control is
 `POST /_palomar/flow-messages/{outbound-message-id}` with `phone_number_id`, `wa_id`,
 and `action:"open"`, `"submit"` or `"back"`. Open returns a `data` view containing
 an opaque `session`, `revision`, `step`, `frame:{screen,data,form}`, `back` and
@@ -204,6 +204,15 @@ definition with renderable bounded data: INIT must open an entry screen, and
 data_exchange must follow a declared route or refresh the current screen. Back restores prior fields and calls the
 endpoint when the screen being left sets `refresh_on_back:true`; BACK names that
 screen and must return the previous screen.
+
+The same control drives static (navigate-only) Flow invitations, so scripts can open
+one, see the screen and `flow_action_payload` data it opens with, and answer it a step
+at a time instead of sending a blind `flow_completion`. Navigation runs locally and the
+final submit sends the same `nfm_reply` as `flow_completion`, with `flow_token`
+defaulting to `"unused"` when the send omitted it. A step that would need an endpoint
+fails, since a static Flow has none. Either way of completing the invitation works
+once. The conversation listing also shows each invitation's frozen opening `screen` and
+`data` under `flow`.
 
 An endpoint may answer any data_exchange with
 `{"screen":"SUCCESS","data":{"extension_message_response":{"params":

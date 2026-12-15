@@ -34,7 +34,9 @@ Users need a phone number whose calling code maps to a country (`+1`, `+44`, …
   sending the returned `id`.
 - **Replies to buttons, lists and template quick replies:** these must refer to a
   delivered business message in the same conversation that offered that choice.
-- **Flows:** a Flow is completed with `type:"flow_completion"`; see
+- **Flows:** a Flow is completed with `type:"flow_completion"`, or step by step through
+  `POST /_palomar/flow-messages/{id}` (`action:"open"`, `"submit"`, `"back"`), for
+  static and endpoint Flows alike; see
   [Flows](https://github.com/alphnology/palomar/blob/main/docs/flows.md).
 
 ## Inspecting state
