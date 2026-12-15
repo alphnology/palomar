@@ -22,6 +22,10 @@ use tokio::sync::Semaphore;
 #[serde(rename_all = "snake_case")]
 enum Route {
     DebugToken,
+    /// `GET /{version}/app`, the alias for the token's app.
+    App,
+    /// `GET /{version}/me/permissions`.
+    Permissions,
     PhoneNumbers,
     MessageTemplates,
     Flows,
@@ -141,7 +145,7 @@ pub(crate) async fn create(
         state.locked(|db, _| {
             state.ensure_running()?;
             let owner = match (&route, db.kind_of(&resource_id)) {
-                (Route::DebugToken, Some(NodeKind::App))
+                (Route::DebugToken | Route::App | Route::Permissions, Some(NodeKind::App))
                 | (Route::Catalog, Some(NodeKind::Catalog)) => None,
                 (
                     Route::PhoneNumbers | Route::MessageTemplates | Route::Flows,
@@ -224,6 +228,8 @@ pub(crate) async fn apply(
     let matched = state.locked(|db, _| {
         let route = match (id, db.kind_of(id), edge) {
             ("debug_token", _, None) => Some(Route::DebugToken),
+            ("app", _, None) => Some(Route::App),
+            ("me", _, Some("permissions")) => Some(Route::Permissions),
             (_, Some(NodeKind::Waba), Some("phone_numbers")) => Some(Route::PhoneNumbers),
             (_, Some(NodeKind::Waba), Some("message_templates")) => Some(Route::MessageTemplates),
             (_, Some(NodeKind::Waba), Some("flows")) => Some(Route::Flows),
@@ -234,7 +240,8 @@ pub(crate) async fn apply(
         let Some(route) = route else {
             return Ok(None);
         };
-        let resource = if route == Route::DebugToken {
+        // App-level reads have no resource ID in the path; rules name the emulator's app.
+        let resource = if matches!(route, Route::DebugToken | Route::App | Route::Permissions) {
             db.app_id.as_str()
         } else {
             id
