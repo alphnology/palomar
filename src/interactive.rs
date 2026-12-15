@@ -169,6 +169,18 @@ impl PermissionReply {
         }
     }
 }
+/// Graph decodes a JSON-encoded string `action`, which clients such as Chatwoot send, for every
+/// interactive type (button, list, flow, ...).
+pub(crate) fn decode_string_action(
+    interactive: &mut serde_json::Map<String, serde_json::Value>,
+) -> Result<(), EngineError> {
+    if let Some(serde_json::Value::String(action)) = interactive.get("action") {
+        let action = serde_json::from_str(action)
+            .map_err(|_| EngineError::Invalid("Expected a JSON object parameter."))?;
+        interactive.insert("action".into(), action);
+    }
+    Ok(())
+}
 fn label(value: &str, maximum: usize) -> bool {
     !value.trim().is_empty()
         && value.chars().count() <= maximum
@@ -180,12 +192,7 @@ impl Interactive {
         let mut value = params
             .object("interactive")?
             .ok_or(EngineError::Missing("interactive is required."))?;
-        // Graph decodes a JSON-encoded string `action`, which clients such as Chatwoot send.
-        if let Some(serde_json::Value::String(action)) = value.get("action") {
-            let action = serde_json::from_str(action)
-                .map_err(|_| EngineError::Invalid("Expected a JSON object parameter."))?;
-            value.insert("action".into(), action);
-        }
+        decode_string_action(&mut value)?;
         let value: Self = serde_json::from_value(serde_json::Value::Object(value)).map_err(|_| EngineError::Invalid("Use a button, list, cta_url, location_request_message, or call_permission_request interactive message with a matching action."))?;
         value.validate()?;
         Ok(value)

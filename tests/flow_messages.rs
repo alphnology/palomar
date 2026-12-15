@@ -466,6 +466,22 @@ async fn sends_follow_metas_start_payload_entry_screen_and_cta_rules() {
     }
 }
 #[tokio::test(start_paused = true)]
+async fn a_json_encoded_string_action_is_accepted_like_an_object() {
+    let (app, _) = application(&[]);
+    let id = create(&app, definition()).await;
+    let mut body = invitation(&id);
+    body["interactive"]["action"] = Value::String(body["interactive"]["action"].to_string());
+    let (status, sent) = call(&app, Method::POST, SEND, Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{sent}");
+
+    let mut broken = invitation(&id);
+    broken["interactive"]["action"] = json!("{not json");
+    assert_eq!(
+        call(&app, Method::POST, SEND, Some(broken)).await.0,
+        StatusCode::BAD_REQUEST
+    );
+}
+#[tokio::test(start_paused = true)]
 async fn a_send_without_flow_token_completes_with_metas_unused_token() {
     let (app, _) = application(&[]);
     let id = create(&app, definition()).await;
