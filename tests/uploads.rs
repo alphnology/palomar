@@ -330,3 +330,61 @@ async fn a_stalled_body_is_interrupted_and_resumes_after_the_bytes_that_arrived(
     assert_eq!(status, StatusCode::OK, "{done}");
     assert!(done["h"].as_str().unwrap().starts_with("4::"), "{done}");
 }
+
+async fn handle_for(app: &Router, query: &str, bytes: &[u8]) -> String {
+    let (status, created) = start(app, query).await;
+    assert_eq!(status, StatusCode::OK, "{created}");
+    let session = created["id"].as_str().unwrap();
+    let (status, done) = upload(app, session, Some("OAuth EMULATOR_TOKEN"), "0", bytes).await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    done["h"].as_str().unwrap().to_owned()
+}
+async fn profile(app: &Router, method: Method, body: Option<Value>) -> (StatusCode, Value) {
+    let mut request = Request::builder()
+        .header("host", "localhost:4590")
+        .method(method)
+        .uri("/v26.0/1000000000000201/whatsapp_business_profile?fields=profile_picture_url")
+        .header("authorization", "Bearer EMULATOR_TOKEN");
+    if body.is_some() {
+        request = request.header("content-type", "application/json");
+    }
+    let body = body.map_or_else(Body::empty, |body| Body::from(body.to_string()));
+    send(app, request.body(body).unwrap()).await
+}
+
+#[tokio::test]
+async fn a_resumable_upload_handle_sets_the_business_profile_picture() {
+    let app = application();
+    let handle = handle_for(&app, &png_query(), PNG).await;
+    let (status, body) = profile(
+        &app,
+        Method::POST,
+        Some(json!({"messaging_product":"whatsapp","profile_picture_handle":handle})),
+    )
+    .await;
+    assert_eq!((status, body), (StatusCode::OK, json!({"success":true})));
+    let sha256 = format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(PNG));
+    let read = profile(&app, Method::GET, None).await.1;
+    assert_eq!(
+        read["data"][0]["profile_picture_url"],
+        format!("http://127.0.0.1:4590/_palomar/profile-pictures/{sha256}.png")
+    );
+    // Unknown handles, non-image uploads and URL writes leave the picture unchanged.
+    let pdf = handle_for(
+        &app,
+        "file_name=menu.pdf&file_length=8&file_type=application/pdf",
+        b"%PDF-1.7",
+    )
+    .await;
+    for patch in [
+        json!({"profile_picture_handle":"4::unknown"}),
+        json!({"profile_picture_handle":pdf}),
+        json!({"profile_picture_url":"https://example.com/picture.png"}),
+    ] {
+        let mut patch = patch;
+        patch["messaging_product"] = json!("whatsapp");
+        let (status, body) = profile(&app, Method::POST, Some(patch)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    }
+    assert_eq!(profile(&app, Method::GET, None).await.1, read);
+}

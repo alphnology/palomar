@@ -10,15 +10,40 @@ use crate::{
     state::AppState,
 };
 
-fn profile_patch(params: &Params) -> Result<ProfilePatch, EngineError> {
-    product(params)?;
-    if params.value("profile_picture_handle").is_some()
-        || params.value("profile_picture_url").is_some()
-    {
+/// Meta sets the picture from a Resumable Upload API handle. Palomar keeps no image bytes,
+/// so the profile gets a stable local URL named after the upload's SHA-256; requesting it
+/// serves nothing. Requiring a JPEG or PNG is an emulator rule: Meta documents none.
+fn profile_picture(state: &AppState, params: &Params) -> Result<Option<String>, EngineError> {
+    if params.value("profile_picture_url").is_some() {
         return Err(EngineError::Invalid(
-            "Profile picture updates require the resumable upload API, which is not implemented.",
+            "profile_picture_url is read-only; set the picture with profile_picture_handle.",
         ));
     }
+    let Some(handle) = params.string("profile_picture_handle")? else {
+        return Ok(None);
+    };
+    let db = state.inner.db.read();
+    let file = db.uploads.get(handle).ok_or(EngineError::Parameter(
+        "The profile picture handle is invalid or expired.",
+    ))?;
+    let extension = match file.mime_type.as_str() {
+        "image/jpeg" | "image/jpg" => "jpg",
+        "image/png" => "png",
+        _ => {
+            return Err(EngineError::Parameter(
+                "profile_picture_handle must name an uploaded JPEG or PNG image.",
+            ));
+        }
+    };
+    Ok(Some(format!(
+        "{}/_palomar/profile-pictures/{}.{extension}",
+        state.inner.config.base_url(),
+        file.sha256
+    )))
+}
+
+fn profile_patch(state: &AppState, params: &Params) -> Result<ProfilePatch, EngineError> {
+    product(params)?;
     let mut patch = ProfilePatch {
         about: bounded(params, "about", 139)?,
         address: bounded(params, "address", 256)?,
@@ -26,6 +51,7 @@ fn profile_patch(params: &Params) -> Result<ProfilePatch, EngineError> {
         email: bounded(params, "email", 128)?,
         vertical: bounded(params, "vertical", 32)?,
         websites: None,
+        profile_picture_url: profile_picture(state, params)?,
     };
     if patch
         .about
@@ -87,6 +113,7 @@ fn profile_patch(params: &Params) -> Result<ProfilePatch, EngineError> {
         && patch.email.is_none()
         && patch.websites.is_none()
         && patch.vertical.is_none()
+        && patch.profile_picture_url.is_none()
     {
         return Err(EngineError::Missing(
             "Supply at least one supported profile field.",
@@ -203,7 +230,7 @@ pub(super) fn dispatch(
             Pin::parse(code)?;
             Command::VerifyCode(code.into())
         }
-        Some("whatsapp_business_profile") => Command::UpdateProfile(profile_patch(params)?),
+        Some("whatsapp_business_profile") => Command::UpdateProfile(profile_patch(state, params)?),
         None => configure(params)?,
         _ => return Err(EngineError::Invalid("Unsupported phone operation.")),
     };
