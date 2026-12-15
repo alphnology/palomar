@@ -110,12 +110,11 @@ pub(crate) struct Sent {
 }
 impl Send {
     pub(crate) fn parse(params: &Params) -> Result<Self, EngineError> {
-        serde_json::from_value(Value::Object(
-            params
-                .object("interactive")?
-                .ok_or(EngineError::Missing("interactive is required."))?,
-        ))
-        .map_err(|_| {
+        let mut interactive = params
+            .object("interactive")?
+            .ok_or(EngineError::Missing("interactive is required."))?;
+        crate::interactive::decode_string_action(&mut interactive)?;
+        serde_json::from_value(Value::Object(interactive)).map_err(|_| {
             EngineError::Invalid(
                 "Use an interactive Flow message with a text body and flow action parameters.",
             )
