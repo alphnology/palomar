@@ -1840,6 +1840,56 @@ test("quotes a delivered message in a simulator text reply", async ({
   ).toHaveCount(0);
 });
 
+test("a quoted reply previews the first lines of a long message", async ({
+  page,
+}) => {
+  const menu: Message = {
+    id: "wamid.menu",
+    phone_number_id: "1000000000000201",
+    wa_id: "15551230001",
+    direction: "outbound",
+    body: "Main menu\n1. Orders\n2. Billing\n3. Survey\n4. Talk to an agent",
+    status: "delivered",
+    timestamp: "1700000000",
+    error: null,
+    callback_data: null,
+    reply_to: null,
+  };
+  const reply: Message = {
+    ...menu,
+    id: "wamid.reply",
+    direction: "inbound",
+    body: "Survey",
+    timestamp: "1700000010",
+    reply_to: menu.id,
+  };
+  await useSnapshot(page, {
+    ...snapshot,
+    data: { ...snapshot.data, messages: [menu, reply] },
+  });
+  await page.goto("/simulator");
+  const phone = page.getByRole("article", { name: "Ana's simulated phone" });
+  const quote = phone.locator(".reply-quote p");
+  await expect(quote).toContainText("Main menu");
+  const layout = await quote.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return {
+      scrollTop: element.scrollTop,
+      overflowY: style.overflowY,
+      height: element.getBoundingClientRect().height,
+      lineHeight: Number.parseFloat(style.lineHeight),
+      fontSize: Number.parseFloat(style.fontSize),
+    };
+  });
+  // The quote starts at its first line, cannot scroll, and shows at most three lines.
+  expect(layout.scrollTop).toBe(0);
+  expect(layout.overflowY).toBe("hidden");
+  const line = Number.isNaN(layout.lineHeight)
+    ? layout.fontSize * 1.5
+    : layout.lineHeight;
+  expect(layout.height).toBeLessThanOrEqual(line * 3 + 1);
+});
+
 test("removes a user reaction without adding a standalone chat bubble", async ({
   page,
 }) => {
