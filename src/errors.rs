@@ -6,6 +6,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde::Serialize;
+use serde_json::Value;
 
 use crate::state::RequestId;
 
@@ -31,7 +32,9 @@ struct ErrorBody {
     /// Meta returns subcodes only for specific management errors.
     #[serde(skip_serializing_if = "Option::is_none")]
     error_subcode: Option<u32>,
-    error_data: ErrorData,
+    /// Absent only where Meta documents an error without it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error_data: Option<ErrorData>,
     fbtrace_id: String,
 }
 
@@ -81,6 +84,9 @@ impl GraphError {
     )]
     pub fn engine(id: &RequestId, error: crate::engine::EngineError) -> Self {
         use crate::engine::EngineError;
+        if let EngineError::CategoryValue(got) = &error {
+            return Self::category_value(id, got);
+        }
         let subcode = matches!(error, EngineError::TemplateExists).then_some(2_388_024);
         let fault = match &error {
             EngineError::Injected(_, rule) => Some(rule.clone()),
@@ -106,8 +112,10 @@ impl GraphError {
                 let (code, title, details) = flow_contract(error);
                 (StatusCode::BAD_REQUEST, code, title, details)
             }
+            // CategoryValue returned above with its own message.
             error @ (EngineError::TemplateExists
             | EngineError::Parameter(_)
+            | EngineError::CategoryValue(_)
             | EngineError::MarketingOnly) => request_contract(&error),
             EngineError::Calling(code) => code.contract(),
             EngineError::FlowPublish(details) => (
@@ -202,6 +210,17 @@ impl GraphError {
         error
     }
 
+    /// Meta's Direct Send guide documents this error with no `error_data` and the value echoed.
+    fn category_value(id: &RequestId, got: &str) -> Self {
+        let mut error = Self::invalid(id, "");
+        error.body.error.message = format!(
+            "(#100) Param category must be one of {{AUTHENTICATION, SERVICE, UTILITY}} - got {}.",
+            Value::String(got.to_owned())
+        );
+        error.body.error.error_data = None;
+        error
+    }
+
     pub fn invalid(id: &RequestId, details: &'static str) -> Self {
         Self::new(
             id,
@@ -248,10 +267,10 @@ impl GraphError {
                     r#type: OAuthException,
                     code,
                     error_subcode: None,
-                    error_data: ErrorData {
+                    error_data: Some(ErrorData {
                         messaging_product: "whatsapp",
                         details,
-                    },
+                    }),
                     fbtrace_id: id.0.clone(),
                 },
             },
@@ -265,7 +284,12 @@ impl IntoResponse for GraphError {
         let logged = crate::state::LoggedError {
             code: self.body.error.code,
             message: self.body.error.message.clone(),
-            details: self.body.error.error_data.details,
+            details: self
+                .body
+                .error
+                .error_data
+                .as_ref()
+                .map_or("", |data| data.details),
         };
         let mut response = (self.status, Json(self.body)).into_response();
         if let Some(seconds) = self.retry_after

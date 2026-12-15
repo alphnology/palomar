@@ -46,6 +46,9 @@ pub(crate) enum EngineError {
     /// Graph's generic invalid-parameter error (code 100), as opposed to the send-side 131009.
     #[error("{0}")]
     Parameter(&'static str),
+    /// A Direct Send `category` outside Meta's documented values; Meta echoes the value.
+    #[error("Param category must be one of {{AUTHENTICATION, SERVICE, UTILITY}}.")]
+    CategoryValue(String),
     /// `/marketing_messages` accepts only approved MARKETING templates (code 134100).
     #[error("You're only able to send marketing messages on this API.")]
     MarketingOnly,

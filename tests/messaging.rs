@@ -574,3 +574,65 @@ async fn null_object_parameters_are_treated_as_omitted() {
     state.shutdown();
     state.wait_for_shutdown().await;
 }
+
+#[tokio::test(start_paused = true)]
+async fn direct_send_category_follows_metas_documented_errors_without_sending() {
+    let (app, state, _) = application(&[]);
+    for category in ["marketing", "promotional"] {
+        let mut body = text(USER);
+        body["category"] = json!(category);
+        let (status, mut error) = call(&app, Method::POST, SEND, Some(body)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        error["error"]["fbtrace_id"] = json!("<FBTRACE_ID>");
+        assert_eq!(
+            error,
+            json!({"error": {
+                "message": format!("(#100) Param category must be one of {{AUTHENTICATION, SERVICE, UTILITY}} - got \"{category}\"."),
+                "type": "OAuthException",
+                "code": 100,
+                "fbtrace_id": "<FBTRACE_ID>"
+            }})
+        );
+    }
+    // No emulated account is eligible for Direct Send.
+    for category in ["utility", "authentication", "UTILITY"] {
+        let mut body = text(USER);
+        body["category"] = json!(category);
+        let (status, mut error) = call(&app, Method::POST, SEND, Some(body)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        error["error"]["fbtrace_id"] = json!("<FBTRACE_ID>");
+        assert_eq!(
+            error,
+            json!({"error": {
+                "message": "(#100) Invalid parameter",
+                "type": "OAuthException",
+                "code": 100,
+                "error_data": {
+                    "messaging_product": "whatsapp",
+                    "details": "Parameter Invalid: The 'category' value requires Direct Send, which isn't enabled for this account. Use an approved message template instead."
+                },
+                "fbtrace_id": "<FBTRACE_ID>"
+            }})
+        );
+    }
+    let mut body = text(USER);
+    body["category"] = json!(7);
+    assert_eq!(
+        call(&app, Method::POST, SEND, Some(body)).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    assert!(
+        messages(&app).await.as_array().unwrap().is_empty(),
+        "refused sends store no message"
+    );
+    assert_eq!(webhooks(&app).await, json!([]));
+    // An omitted category and `service` are ordinary sends.
+    for category in ["service", "SERVICE"] {
+        let mut body = text(USER);
+        body["category"] = json!(category);
+        let (status, sent) = call(&app, Method::POST, SEND, Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{sent}");
+    }
+    state.shutdown();
+    state.wait_for_shutdown().await;
+}
