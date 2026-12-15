@@ -402,6 +402,8 @@ pub struct ProfilePatch {
     pub email: Option<String>,
     pub websites: Option<Vec<String>>,
     pub vertical: Option<String>,
+    /// Resolved by the caller from a `profile_picture_handle`.
+    pub profile_picture_url: Option<String>,
 }
 
 impl ProfilePatch {
@@ -423,6 +425,9 @@ impl ProfilePatch {
         }
         if let Some(value) = self.vertical {
             profile.vertical = value;
+        }
+        if let Some(value) = self.profile_picture_url {
+            profile.profile_picture_url = value;
         }
     }
 }

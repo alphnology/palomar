@@ -158,7 +158,9 @@ host test media.
 ## Resumable uploads
 
 Meta's [Resumable Upload API](https://developers.facebook.com/docs/graph-api/guides/upload)
-issues the file handles that media template headers use as examples. Start a session on
+issues the file handles that media template headers use as examples and that set a
+business profile picture (`profile_picture_handle`, see
+[accounts](accounts.md)). Start a session on
 the app, upload the bytes with a `file_offset` header, and use the returned handle:
 
 ```sh

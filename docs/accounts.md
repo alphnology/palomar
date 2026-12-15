@@ -125,7 +125,13 @@ and two HTTP(S) website URLs of at most 256 characters each without credentials.
 Empty address/description/email and `websites=[]` clear those fields. JSON and
 URL-encoded requests work; form `websites` must be a JSON array string. Email
 validation is intentionally basic. Categories follow Meta's business vertical enum.
-Profile picture handles/URLs cannot be updated until resumable uploads are implemented.
+To set the profile picture, upload a JPEG or PNG with the
+[resumable upload API](media.md#resumable-uploads) and send the returned handle as
+`profile_picture_handle`. An unknown handle fails with code 100 ("The profile picture
+handle is invalid or expired"); requiring a JPEG or PNG is an emulator rule, since Meta
+documents none. Palomar keeps no image bytes, so `profile_picture_url` becomes a stable
+local URL named after the upload's SHA-256 that serves no image. `profile_picture_url`
+itself is read-only.
 The limits use [Meta's v23 OpenAPI profile schema](https://github.com/facebook/openapi/blob/main/business-messaging-api_v23.0.yaml).
 
 Phone node reads retain their original default fields. Explicit `fields` additionally
