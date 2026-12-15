@@ -1,4 +1,5 @@
-//! Endpoint form sessions are transient, bounded and revisioned; invitations retain frozen endpoints.
+//! Flow form sessions are transient, bounded and revisioned; invitations retain frozen
+//! endpoints. Static Flows navigate locally and need no endpoint.
 use super::{
     messaging::{Reply, Sent},
     r#static::{self, Action},
@@ -155,11 +156,11 @@ fn offer(db: &Db, id: &str, phone: &str, user: &str) -> Result<Sent, EngineError
                 && m.status.is_delivered()
         })
         .and_then(|m| match &m.content {
-            MessageContent::Flow { flow, .. } if flow.endpoint => Some(flow.as_ref().clone()),
+            MessageContent::Flow { flow, .. } => Some(flow.as_ref().clone()),
             _ => None,
         })
         .ok_or(EngineError::Invalid(
-            "Use a retained, delivered endpoint Flow in this conversation.",
+            "Use a retained, delivered Flow in this conversation.",
         ))
 }
 fn frame(flow: &Sent, screen: &str, data: Values) -> Result<Frame, EngineError> {
@@ -387,7 +388,14 @@ fn plan(
                     None
                 }
                 Action::Complete { mut payload } => {
-                    payload.insert("flow_token".into(), json!(flow.token));
+                    // As with flow_completion, a static send without a token reports
+                    // Meta's default "unused".
+                    let token = if flow.endpoint {
+                        json!(flow.token)
+                    } else {
+                        json!(flow.token.as_deref().unwrap_or("unused"))
+                    };
+                    payload.insert("flow_token".into(), token);
                     r#static::check_data(&Value::Object(payload.clone()))?;
                     session.ready = Some(payload);
                     None
@@ -404,6 +412,11 @@ fn plan(
     } else {
         Some(json!({"version":"3.0","action":"INIT","flow_token":flow.token}))
     };
+    if request.is_some() && !flow.endpoint {
+        return Err(EngineError::Invalid(
+            "This Flow has no endpoint, so this step cannot exchange data.",
+        ));
+    }
     Ok((request, allow_success, back))
 }
 fn apply_response(

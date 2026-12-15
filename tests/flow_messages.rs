@@ -836,3 +836,111 @@ async fn a_blank_optional_text_answer_leaves_the_field_unanswered() {
     .await;
     assert_eq!(status, StatusCode::OK, "{value}");
 }
+async fn form(app: &Router, parent: &str, body: Value) -> (StatusCode, Value) {
+    let mut body = body;
+    body["phone_number_id"] = json!("1000000000000201");
+    body["wa_id"] = json!("15551230001");
+    call(
+        app,
+        Method::POST,
+        &format!("/_palomar/flow-messages/{parent}"),
+        Some(body),
+    )
+    .await
+}
+async fn last_reply(app: &Router) -> Value {
+    let hooks = call(app, Method::GET, "/_palomar/webhooks", None).await.1;
+    let hook: Value = serde_json::from_str(
+        hooks["data"].as_array().unwrap().last().unwrap()["body"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let reply = &hook["entry"][0]["changes"][0]["value"]["messages"][0]["interactive"]["nfm_reply"];
+    serde_json::from_str(reply["response_json"].as_str().unwrap()).unwrap()
+}
+#[tokio::test(start_paused = true)]
+async fn a_static_flow_is_opened_and_completed_through_the_form_api() {
+    let (app, _) = application(&[]);
+    let id = create(&app, definition()).await;
+    let parent = delivered(&app, &id).await;
+    // The conversation listing shows the frozen screen the invitation opens with.
+    let listed = call(&app, Method::GET, "/_palomar/conversations", None)
+        .await
+        .1;
+    let invitation = listed["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|message| message["id"] == parent)
+        .unwrap();
+    assert_eq!(invitation["flow"]["screen"], "DETAILS");
+    let (status, opened) = form(&app, &parent, json!({"action":"open"})).await;
+    assert_eq!(status, StatusCode::OK, "{opened}");
+    assert_eq!(opened["data"]["frame"]["screen"], "DETAILS");
+    assert_eq!(opened["data"]["frame"]["data"], json!({}));
+    let session = opened["data"]["session"].clone();
+    let (status, next) = form(
+        &app,
+        &parent,
+        json!({"action":"submit","session":session,"revision":0,"form":{"name":"Ana"}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{next}");
+    // Navigation runs locally with the payload the footer builds.
+    assert_eq!(next["data"]["frame"]["screen"], "CONFIRM");
+    assert_eq!(next["data"]["frame"]["data"], json!({"name":"Ana"}));
+    let (status, done) = form(
+        &app,
+        &parent,
+        json!({"action":"submit","session":session,"revision":1,"form":{"confirmed":true}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(done["data"]["complete"], true);
+    // The same nfm_reply flow_completion sends.
+    assert_eq!(
+        last_reply(&app).await,
+        json!({"name":"Ana","confirmed":true,"flow_token":"opaque-token"})
+    );
+    let (status, again) = call(
+        &app,
+        Method::POST,
+        INBOUND,
+        Some(completion(&parent, &steps())),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{again}");
+}
+#[tokio::test(start_paused = true)]
+async fn a_static_flow_form_without_a_token_reports_metas_unused_token() {
+    let (app, _) = application(&[]);
+    let id = create(&app, definition()).await;
+    let mut body = invitation(&id);
+    body["interactive"]["action"]["parameters"]
+        .as_object_mut()
+        .unwrap()
+        .remove("flow_token");
+    let (status, sent) = call(&app, Method::POST, SEND, Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{sent}");
+    for _ in 0..3 {
+        tokio::time::advance(std::time::Duration::from_millis(100)).await;
+        tokio::task::yield_now().await;
+    }
+    let parent = sent["messages"][0]["id"].as_str().unwrap();
+    let session = form(&app, parent, json!({"action":"open"})).await.1["data"]["session"].clone();
+    form(
+        &app,
+        parent,
+        json!({"action":"submit","session":session,"revision":0,"form":{"name":"Ana"}}),
+    )
+    .await;
+    let (status, done) = form(
+        &app,
+        parent,
+        json!({"action":"submit","session":session,"revision":1,"form":{"confirmed":true}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(last_reply(&app).await["flow_token"], "unused");
+}
