@@ -27,12 +27,27 @@ pub(crate) struct Webhook {
     pub total_attempts: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub test: Option<crate::webhook_console::TestEvent>,
+    /// Which subscription a `not_subscribed` capture lacks; absent for other statuses and in
+    /// checkpoints saved before it existed. Emulator diagnostics, never sent to a callback.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missing_subscription: Option<MissingSubscription>,
     #[serde(skip)]
     pub destination: Option<crate::subscriptions::Endpoint>,
     #[serde(skip)]
     pub phone: String,
     #[serde(skip)]
     pub field: WebhookField,
+}
+
+/// The two levels Meta requires before it delivers: the WABA subscribes the app
+/// (`POST /{waba}/subscribed_apps`) and the app subscribes the capture's field.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct MissingSubscription {
+    /// The WABA has not subscribed the app.
+    pub waba: bool,
+    /// The app field the capture needs, when the app has not subscribed it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -164,6 +179,7 @@ impl Webhook {
             attempts: Vec::new(),
             total_attempts: 0,
             test: None,
+            missing_subscription: None,
             destination: None,
             field,
             phone: value["metadata"]["phone_number_id"]
@@ -232,7 +248,9 @@ fn contact(db: &Db, message: &Message, user_id: Option<String>) -> Value {
     contact
 }
 
-pub(crate) fn inbound_value(db: &Db, message: &Message) -> Value {
+/// Render an inbound message's webhook value. `media_url` is the signed download URL of
+/// an inbound media message, which Meta sends as `url` next to the media ID.
+pub(crate) fn inbound_value(db: &Db, message: &Message, media_url: Option<&str>) -> Value {
     let user_id = db.user_id(&message.waba_id, &message.wa_id);
     let mut inbound = json!({"from": message.wa_id, "id": message.id, "timestamp": message.timestamp, "type": "text", "text": {"body": message.content.body()}});
     if let Some(user_id) = &user_id {
@@ -266,6 +284,9 @@ pub(crate) fn inbound_value(db: &Db, message: &Message) -> Value {
         // Meta's audio webhook template lists `voice` without an "only included if" note.
         if media.kind == crate::media_send::MediaKind::Audio {
             attachment["voice"] = json!(media.voice);
+        }
+        if let Some(url) = media_url {
+            attachment["url"] = json!(url);
         }
         inbound[key] = attachment;
     }

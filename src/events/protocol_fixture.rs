@@ -79,6 +79,14 @@ fn samples() -> Vec<EventKind> {
         scenario: "received".into(),
         phone_number_id: None,
     });
+    // A capture held because neither subscription level is in place.
+    let mut held = webhook.clone();
+    held.test = None;
+    held.status = crate::webhook::CaptureStatus::NotSubscribed;
+    held.missing_subscription = Some(crate::webhook::MissingSubscription {
+        waba: true,
+        field: Some("messages".into()),
+    });
     let fault = crate::faults::Fault {
         waba_id: Some(WABA_ID.into()),
         id: "2000000000000003".into(),
@@ -154,7 +162,7 @@ fn samples() -> Vec<EventKind> {
         }),
         EventKind::FlowDeleted("2000000000000010".into()),
         EventKind::WebhookRecorded(webhook.clone()),
-        EventKind::WebhookUpdated(webhook),
+        EventKind::WebhookUpdated(held),
         EventKind::SubscriptionsChanged(db.subscriptions.view()),
         EventKind::FaultsChanged(vec![fault]),
         EventKind::TypingChanged {

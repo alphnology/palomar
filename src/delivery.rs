@@ -11,7 +11,7 @@ use crate::{
     model::Db,
     state::AppState,
     transport::{Method, TransportError, TransportRequest},
-    webhook::{Attempt, CaptureStatus, WEBHOOK_CAPACITY, Webhook},
+    webhook::{Attempt, CaptureStatus, MissingSubscription, WEBHOOK_CAPACITY, Webhook},
 };
 
 #[derive(Debug)]
@@ -44,17 +44,23 @@ impl AppState {
     fn prepare_delivery(&self, db: &Db, webhook: &mut Webhook) -> Option<OwnedSemaphorePermit> {
         webhook.destination = None;
         webhook.endpoint = None;
+        webhook.missing_subscription = None;
         let Some(endpoint) = webhook.endpoint(&db.subscriptions) else {
             webhook.status = CaptureStatus::NoEndpoint;
             return None;
         };
         webhook.endpoint = Some(endpoint.display());
-        if webhook.test.is_none()
-            && (!db.subscriptions.subscribed(&webhook.waba_id)
-                || !db.subscriptions.fields.contains(webhook.field.as_str()))
-        {
-            webhook.status = CaptureStatus::NotSubscribed;
-            return None;
+        if webhook.test.is_none() {
+            let missing = MissingSubscription {
+                waba: !db.subscriptions.subscribed(&webhook.waba_id),
+                field: (!db.subscriptions.fields.contains(webhook.field.as_str()))
+                    .then(|| webhook.field.as_str().to_owned()),
+            };
+            if missing.waba || missing.field.is_some() {
+                webhook.status = CaptureStatus::NotSubscribed;
+                webhook.missing_subscription = Some(missing);
+                return None;
+            }
         }
         let Ok(permit) = self.inner.delivery.deliveries.clone().try_acquire_owned() else {
             webhook.status = CaptureStatus::QueueFull;

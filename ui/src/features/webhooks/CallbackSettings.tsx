@@ -227,6 +227,31 @@ export function CallbackSettings({
   );
 }
 
+const SETUP_RECIPE =
+  "https://github.com/alphnology/palomar/blob/main/docs/webhooks.md#webhook-delivery";
+
+/** Names the subscription a held capture lacks; Meta delivers only with both. */
+export function MissingSubscriptionNotice({
+  missing,
+}: {
+  missing: NonNullable<Webhook["missing_subscription"]>;
+}) {
+  const steps = [
+    missing.waba &&
+      "the WABA has not subscribed the app (POST /{waba}/subscribed_apps)",
+    missing.field &&
+      `the app is not subscribed to the ${missing.field} field (POST /{app}/subscriptions)`,
+  ].filter(Boolean);
+  return (
+    <p className="notice" role="note">
+      Held, not sent: {steps.join(", and ")}. Subscribe it, then redeliver.{" "}
+      <a href={SETUP_RECIPE} target="_blank" rel="noreferrer">
+        Setup steps
+      </a>
+    </p>
+  );
+}
+
 export function DeliveryDetails({
   webhook,
   connected,
@@ -271,6 +296,9 @@ export function DeliveryDetails({
   }
   return (
     <div className="delivery-details">
+      {webhook.missing_subscription && (
+        <MissingSubscriptionNotice missing={webhook.missing_subscription} />
+      )}
       <div className="send-footer">
         <p className="muted">
           {webhook.endpoint ?? "No callback selected"} ·{" "}
