@@ -33,7 +33,7 @@ starting with `palomar_scoped_` always require an active issued credential; this
 prefix is reserved and cannot be used for `PALOMAR_TOKEN`. Graph routes accept Bearer authorization or `access_token` in
 parameters. An Authorization header takes precedence, then body parameters, then
 query parameters. JSON and URL-encoded bodies are supported, up to 1 MiB; media and Flow asset
-uploads also accept bounded multipart/form-data. Request handlers have a 30-second deadline;
+uploads, and the business encryption key upload, also accept bounded multipart/form-data. Request handlers have a 30-second deadline;
 established live streams stay open until disconnect or shutdown.
 
 Emulator controls are unauthenticated local development endpoints. Binding to

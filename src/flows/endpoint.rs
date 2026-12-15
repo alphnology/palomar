@@ -32,6 +32,9 @@ impl Runtime {
     }
 }
 
+/// The only parameters the encryption key upload accepts, in any body encoding.
+pub(crate) const KEY_FIELDS: &[&str] = &["business_public_key", "access_token"];
+
 pub(crate) async fn key(
     state: &AppState,
     trace: &RequestId,
@@ -60,7 +63,7 @@ pub(crate) async fn key(
         .to_owned();
     if params
         .entries()
-        .any(|(key, _)| !matches!(key.as_str(), "business_public_key" | "access_token"))
+        .any(|(key, _)| !KEY_FIELDS.contains(&key.as_str()))
     {
         return Err(GraphError::invalid(
             trace,

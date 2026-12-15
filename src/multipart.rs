@@ -1,4 +1,5 @@
-//! Strict, bounded RFC 7578 subset for one file and scalar Graph fields; never decode file bytes as text.
+//! Strict, bounded RFC 7578 subset for one file and scalar Graph fields (or scalar fields only);
+//! never decode file bytes as text.
 
 use std::collections::BTreeMap;
 
@@ -27,6 +28,35 @@ pub(crate) fn decode_fields(
     content_type: &str,
     allowed: &[&str],
 ) -> Result<Upload, MediaError> {
+    let (fields, file) = parts(body, content_type, allowed, true)?;
+    let (filename, content_type, data) =
+        file.ok_or(MediaError::Invalid("A file part is required."))?;
+    Ok(Upload {
+        fields,
+        filename,
+        content_type,
+        data,
+    })
+}
+
+/// Decode a multipart form that carries only scalar text fields, such as the business
+/// encryption key, which Meta's reference documents as `multipart/form-data`.
+pub(crate) fn decode_text_fields(
+    body: &Bytes,
+    content_type: &str,
+    allowed: &[&str],
+) -> Result<Map<String, Value>, MediaError> {
+    parts(body, content_type, allowed, false).map(|(fields, _)| fields)
+}
+
+type FilePart = (String, Option<String>, Bytes);
+
+fn parts(
+    body: &Bytes,
+    content_type: &str,
+    allowed: &[&str],
+    accept_file: bool,
+) -> Result<(Map<String, Value>, Option<FilePart>), MediaError> {
     let mime: mime::Mime = content_type.parse().map_err(|_| invalid())?;
     if mime.essence_str() != "multipart/form-data" {
         return Err(invalid());
@@ -61,7 +91,7 @@ pub(crate) fn decode_fields(
         let data_start = header_end + 4;
         let data_end = delimiter_at(body, data_start, delimiter.as_bytes()).ok_or_else(invalid)?;
         let bytes = &body[data_start..data_end];
-        if name == "file" {
+        if accept_file && name == "file" {
             if file.is_some() {
                 return Err(MediaError::Invalid("Upload exactly one file."));
             }
@@ -100,14 +130,7 @@ pub(crate) fn decode_fields(
             if !matches!(&body[cursor + 2..], b"" | b"\r\n") {
                 return Err(invalid());
             }
-            let (filename, content_type, data) =
-                file.ok_or(MediaError::Invalid("A file part is required."))?;
-            return Ok(Upload {
-                fields,
-                filename,
-                content_type,
-                data,
-            });
+            return Ok((fields, file));
         }
         if !body[cursor..].starts_with(b"\r\n") {
             return Err(invalid());

@@ -318,6 +318,131 @@ async fn diagnostics_follow_metas_request_shapes_and_check_documented_answers() 
         }
     }
 }
+async fn raw(
+    app: &Router,
+    path: &str,
+    content_type: &str,
+    body: Vec<u8>,
+    bearer: bool,
+) -> (StatusCode, Value) {
+    let mut request = Request::builder()
+        .header("host", "localhost:4590")
+        .method(Method::POST)
+        .uri(path)
+        .header("content-type", content_type);
+    if bearer {
+        request = request.header("authorization", "Bearer EMULATOR_TOKEN");
+    }
+    let response = app
+        .clone()
+        .oneshot(request.body(Body::from(body)).unwrap())
+        .await
+        .unwrap();
+    let status = response.status();
+    (
+        status,
+        serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap(),
+    )
+}
+fn form_data(parts: &[(&str, Option<&str>, &str)]) -> Vec<u8> {
+    let mut body = String::new();
+    for (name, filename, value) in parts {
+        body.push_str("--key-test\r\nContent-Disposition: form-data; name=\"");
+        body.push_str(name);
+        body.push('"');
+        if let Some(filename) = filename {
+            body.push_str("; filename=\"");
+            body.push_str(filename);
+            body.push('"');
+        }
+        body.push_str("\r\n\r\n");
+        body.push_str(value);
+        body.push_str("\r\n");
+    }
+    body.push_str("--key-test--\r\n");
+    body.into_bytes()
+}
+const FORM_DATA: &str = "multipart/form-data; boundary=key-test";
+#[tokio::test]
+async fn key_upload_accepts_the_multipart_and_url_encoded_bodies_meta_documents() {
+    let (app, _, _) = application();
+    let key = fixture()["public_key"].as_str().unwrap().to_owned();
+    let stored = json!({"business_public_key":key,"business_public_key_signature_status":"VALID"});
+    // Meta's reference page documents multipart/form-data for this edge.
+    let (status, value) = raw(
+        &app,
+        KEY,
+        FORM_DATA,
+        form_data(&[("business_public_key", None, &key)]),
+        true,
+    )
+    .await;
+    assert_eq!((status, value), (StatusCode::OK, json!({"success":true})));
+    assert_eq!(call(&app, Method::GET, KEY, None).await.1, stored);
+    // A multipart access_token field authenticates, as on the media edge.
+    let (status, value) = raw(
+        &app,
+        KEY,
+        FORM_DATA,
+        form_data(&[
+            ("business_public_key", None, &key),
+            ("access_token", None, "EMULATOR_TOKEN"),
+        ]),
+        false,
+    )
+    .await;
+    assert_eq!((status, value), (StatusCode::OK, json!({"success":true})));
+    // Meta's guide documents URL-encoded form data.
+    let encoded = serde_urlencoded::to_string([("business_public_key", key.as_str())]).unwrap();
+    let (status, value) = raw(
+        &app,
+        KEY,
+        "application/x-www-form-urlencoded",
+        encoded.into_bytes(),
+        true,
+    )
+    .await;
+    assert_eq!((status, value), (StatusCode::OK, json!({"success":true})));
+    assert_eq!(call(&app, Method::GET, KEY, None).await.1, stored);
+}
+#[tokio::test]
+async fn multipart_key_uploads_refuse_files_unknown_fields_and_missing_keys() {
+    let (app, _, _) = application();
+    let key = fixture()["public_key"].as_str().unwrap().to_owned();
+    for (parts, code) in [
+        (
+            vec![("business_public_key", Some("key.pem"), key.as_str())],
+            100,
+        ),
+        (
+            vec![
+                ("business_public_key", None, key.as_str()),
+                ("other", None, "x"),
+            ],
+            100,
+        ),
+        (vec![("file", Some("key.pem"), key.as_str())], 100),
+        // The same missing-parameter error as a URL-encoded body without the key.
+        (vec![("access_token", None, "EMULATOR_TOKEN")], 131_008),
+    ] {
+        let (status, value) = raw(&app, KEY, FORM_DATA, form_data(&parts), true).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{value}");
+        assert_eq!(value["error"]["code"], code, "{value}");
+    }
+    let (status, value) = raw(&app, KEY, FORM_DATA, b"not multipart".to_vec(), true).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{value}");
+    assert_eq!(call(&app, Method::GET, KEY, None).await.1, json!({}));
+    // Other non-upload edges still refuse multipart bodies.
+    let (status, value) = raw(
+        &app,
+        "/v26.0/1000000000000201/whatsapp_business_profile",
+        FORM_DATA,
+        form_data(&[("about", None, "Hello")]),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{value}");
+}
 #[tokio::test]
 async fn invalid_and_cross_owned_requests_do_not_reach_the_endpoint() {
     let (app, _, receiver) = application();

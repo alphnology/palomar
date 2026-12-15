@@ -82,7 +82,11 @@ async fn dispatch(
             .await
             .map(Json);
     }
-    let params = Params::parse(request, trace).await?;
+    // Meta's reference documents this edge's body as multipart/form-data and its guide as
+    // URL-encoded form data, so both are accepted.
+    let multipart = (edge == Some("whatsapp_business_encryption") && method == Method::POST)
+        .then_some(crate::flows::endpoint::KEY_FIELDS);
+    let params = Params::parse_accepting_multipart(request, trace, multipart).await?;
     if id == "debug_token" && edge.is_none() {
         crate::credentials::authorize_app_reader(state, trace, &params)?;
         crate::http_faults::apply(state, trace, id, edge, &method).await?;
