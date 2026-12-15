@@ -62,6 +62,7 @@ fn samples() -> Vec<EventKind> {
             example: None,
         }],
         rejected_reason: None,
+        message_send_ttl_seconds: None,
         revision: 1,
     };
     let mut webhook = Webhook::capture(

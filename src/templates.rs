@@ -18,11 +18,30 @@ pub(crate) struct Draft {
     pub category: Category,
     pub parameter_format: ParameterFormat,
     pub components: Vec<Component>,
+    pub message_send_ttl_seconds: Option<i64>,
 }
 pub(crate) struct Patch {
     pub category: Option<Category>,
     pub parameter_format: Option<ParameterFormat>,
     pub components: Option<Vec<Component>>,
+    pub message_send_ttl_seconds: Option<i64>,
+}
+impl Patch {
+    /// A TTL-only edit changes no content, so it needs no new review.
+    const fn is_ttl_only(&self) -> bool {
+        self.category.is_none() && self.parameter_format.is_none() && self.components.is_none()
+    }
+}
+
+const TTL_RANGE: &str = "message_send_ttl_seconds must be within the template category's range: utility 30 to 43200 or -1, marketing 43200 to 2592000.";
+
+fn check_ttl(category: Category, ttl: Option<i64>) -> Result<(), EngineError> {
+    match ttl {
+        Some(seconds) if !palomar_domain::templates::ttl_allowed(category, seconds) => {
+            Err(EngineError::Parameter(TTL_RANGE))
+        }
+        _ => Ok(()),
+    }
 }
 
 impl AppState {
@@ -43,6 +62,7 @@ impl AppState {
                 ));
             }
             template_components::check_upload(db, &draft.components)?;
+            check_ttl(draft.category, draft.message_send_ttl_seconds)?;
             if db.templates.values().any(|item| {
                 item.waba_id == waba && item.name == draft.name && item.language == draft.language
             }) {
@@ -58,6 +78,7 @@ impl AppState {
                 status: Status::Pending,
                 components: draft.components,
                 rejected_reason: None,
+                message_send_ttl_seconds: draft.message_send_ttl_seconds,
                 revision: 1,
             };
             db.templates.insert(template.id.clone(), template.clone());
@@ -69,6 +90,19 @@ impl AppState {
     }
 
     pub(crate) fn edit_template(&self, id: &str, patch: Patch) -> Result<(), EngineError> {
+        if patch.is_ttl_only() {
+            return self.mutate(|db, events| {
+                self.template_running()?;
+                let template = db
+                    .templates
+                    .get_mut(id)
+                    .ok_or(EngineError::Invalid("Unknown template."))?;
+                check_ttl(template.category, patch.message_send_ttl_seconds)?;
+                template.message_send_ttl_seconds = patch.message_send_ttl_seconds;
+                events.publish(EventKind::TemplateChanged(template.clone()));
+                Ok(())
+            });
+        }
         let permit = self.review_permit()?;
         let (template, epoch) = self.mutate(|db, events| {
             self.template_running()?;
@@ -85,13 +119,21 @@ impl AppState {
             let components = patch.components.as_deref().unwrap_or(&current.components);
             template_components::validate(format, components)?;
             template_components::check_upload(db, components)?;
+            let category = patch.category.unwrap_or(current.category);
+            check_ttl(category, patch.message_send_ttl_seconds)?;
+            // Meta clears the TTL when an automatic category update moves a template to a
+            // category whose range it no longer fits; a manual change is treated the same.
+            let ttl = patch.message_send_ttl_seconds.or_else(|| {
+                current
+                    .message_send_ttl_seconds
+                    .filter(|seconds| palomar_domain::templates::ttl_allowed(category, *seconds))
+            });
             let template = db
                 .templates
                 .get_mut(id)
                 .ok_or(EngineError::Invalid("Unknown template."))?;
-            if let Some(category) = patch.category {
-                template.category = category;
-            }
+            template.category = category;
+            template.message_send_ttl_seconds = ttl;
             template.parameter_format = format;
             if let Some(components) = patch.components {
                 template.components = components;

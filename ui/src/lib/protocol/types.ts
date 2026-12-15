@@ -66,6 +66,8 @@ export interface Template {
   status: TemplateStatus;
   components: TemplateComponent[];
   rejected_reason: string | null;
+  /** A custom time-to-live in seconds; absent means the category default. */
+  message_send_ttl_seconds?: number;
 }
 export interface QrCode {
   code: string;

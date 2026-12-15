@@ -248,6 +248,19 @@ pub(crate) struct RenderedTemplate {
     /// Absent for messages saved before template buttons existed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub buttons: Vec<RenderedButton>,
+    /// The template's custom TTL when the message was accepted; absent means the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_send_ttl_seconds: Option<i64>,
+}
+impl RenderedTemplate {
+    /// Seconds after acceptance during which Meta keeps trying to deliver.
+    pub(crate) fn ttl(&self, marketing_messages_api: bool) -> u64 {
+        palomar_domain::templates::effective_ttl(
+            self.category,
+            self.message_send_ttl_seconds,
+            marketing_messages_api,
+        )
+    }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -366,6 +379,7 @@ impl TemplateSend {
                 header_attachment,
                 footer,
                 buttons,
+                message_send_ttl_seconds: template.message_send_ttl_seconds,
             },
         })
     }

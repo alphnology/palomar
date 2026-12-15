@@ -31,6 +31,7 @@ pub(super) fn dispatch(
                 category: category(params.required("category")?)?,
                 parameter_format,
                 components,
+                message_send_ttl_seconds: ttl(params)?,
             };
             unsupported(params)?;
             let template = state.create_template(id, draft)?;
@@ -66,9 +67,14 @@ pub(super) fn dispatch(
             let category = params.string("category")?.map(category).transpose()?;
             let parameter_format = parameter_format(params)?;
             let components = components(params, false)?;
-            if category.is_none() && parameter_format.is_none() && components.is_none() {
+            let message_send_ttl_seconds = ttl(params)?;
+            if category.is_none()
+                && parameter_format.is_none()
+                && components.is_none()
+                && message_send_ttl_seconds.is_none()
+            {
                 return Err(EngineError::Missing(
-                    "Supply category, parameter_format, or components to edit a template.",
+                    "Supply category, parameter_format, components, or message_send_ttl_seconds to edit a template.",
                 ));
             }
             state.edit_template(
@@ -77,6 +83,7 @@ pub(super) fn dispatch(
                     category,
                     parameter_format,
                     components,
+                    message_send_ttl_seconds,
                 },
             )?;
             Ok(json!({"success":true}))
@@ -95,6 +102,21 @@ fn parameter_format(params: &Params) -> Result<Option<ParameterFormat>, EngineEr
             _ => Err(EngineError::Invalid(
                 "parameter_format must be NAMED or POSITIONAL.",
             )),
+        })
+        .transpose()
+}
+/// An integer, or its decimal text in a URL-encoded body.
+fn ttl(params: &Params) -> Result<Option<i64>, EngineError> {
+    params
+        .value("message_send_ttl_seconds")
+        .filter(|value| !value.is_null())
+        .map(|value| {
+            value
+                .as_i64()
+                .or_else(|| value.as_str().and_then(|text| text.parse().ok()))
+                .ok_or(EngineError::Parameter(
+                    "message_send_ttl_seconds must be an integer.",
+                ))
         })
         .transpose()
 }

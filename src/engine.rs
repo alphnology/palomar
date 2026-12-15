@@ -837,6 +837,7 @@ fn deliver_if_ready(
         .is_some_and(|message| {
             message.direction == Direction::Outbound
                 && message.status == MessageStatus::Sent
+                && !ttl_exceeded(message, state.now())
                 && message
                     .delivery_due
                     .is_some_and(|due| tokio::time::Instant::now() >= due)
@@ -849,6 +850,18 @@ fn deliver_if_ready(
         state.transition(db, events, id, MessageStatus::Delivered, None)?;
     }
     Ok(())
+}
+
+/// Meta drops a template message it cannot deliver within its TTL, with no webhook; the
+/// message stays `sent`.
+fn ttl_exceeded(message: &Message, now: u64) -> bool {
+    let MessageContent::Template { template, .. } = &message.content else {
+        return false;
+    };
+    message
+        .timestamp
+        .parse::<u64>()
+        .is_ok_and(|accepted| now >= accepted.saturating_add(template.ttl(message.marketing_lite)))
 }
 
 /// A pending reaction still needs its target for asynchronous validation. Protect
