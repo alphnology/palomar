@@ -140,6 +140,24 @@ forwarding or refreshing it. Signed inbound payloads contain `type:"reaction"` a
 `reaction:{message_id,emoji}`, with no text or fabricated reply context. Checkpoints
 preserve reaction history and captured bytes without replaying actions on restore.
 
+## Direct Send category
+
+Palomar doesn't emulate [Direct Send](https://developers.facebook.com/documentation/business-messaging/whatsapp/direct-send/send-utility-and-authentication-messages),
+and treats every account as ineligible for it. A send's top-level `category` follows
+Meta's documented errors:
+
+- Omitted or `service`: an ordinary free-form send, with the usual service-window rules.
+- `utility` or `authentication`: refused with code 100 and the details "Parameter
+  Invalid: The 'category' value requires Direct Send, which isn't enabled for this
+  account. Use an approved message template instead."
+- Any other value, such as `marketing`: refused with code 100 and the message
+  `(#100) Param category must be one of {AUTHENTICATION, SERVICE, UTILITY} - got "marketing".`,
+  with no `error_data`, as Meta's guide shows.
+
+Meta's guide lists the values in lower case and the error in upper case, so Palomar
+matches them without regard to case; Meta doesn't document case handling. A refused
+send stores no message and captures no webhook.
+
 ## Business-scoped user IDs
 
 Palomar follows Meta's [business-scoped user ID](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids/)

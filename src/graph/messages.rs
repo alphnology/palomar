@@ -105,6 +105,7 @@ fn send(
             "typing_indicator requires status: read.",
         ));
     }
+    direct_send_category(params)?;
     // Meta: `to` (phone number) takes precedence over `recipient` (BSUID); either suffices.
     let (input, recipient, to_user_id) = if let Some(input) = params.string("to")? {
         (input, wa_id(input)?.to_owned(), false)
@@ -128,4 +129,21 @@ fn send(
     Ok(
         json!({"messaging_product": "whatsapp", "contacts": [contact], "messages": [{"id": message.id}]}),
     )
+}
+
+/// Meta's Direct Send guide: an omitted `category` or `service` is an ordinary send; `utility`
+/// and `authentication` need Direct Send, which no emulated account has; any other value is
+/// refused. The guide lists the values in lower case and the error in upper case, so they are
+/// matched without regard to case.
+fn direct_send_category(params: &Params) -> Result<(), EngineError> {
+    let Some(category) = params.string("category")? else {
+        return Ok(());
+    };
+    match category.to_ascii_lowercase().as_str() {
+        "service" => Ok(()),
+        "utility" | "authentication" => Err(EngineError::Parameter(
+            "Parameter Invalid: The 'category' value requires Direct Send, which isn't enabled for this account. Use an approved message template instead.",
+        )),
+        _ => Err(EngineError::CategoryValue(category.to_owned())),
+    }
 }
