@@ -61,7 +61,9 @@ are accepted. For LAN/proxy names, set `PALOMAR_PUBLIC_URL` to the intended orig
 binding `0.0.0.0` does not allow arbitrary hostnames. When the same instance is reached
 under more than one name (a container service name and a LAN hostname, say), list the
 others in `PALOMAR_ALLOWED_ORIGINS`, comma-separated (for example
-`http://palomar:4590,http://devbox.lan:4590`); media URLs still use the public origin. Forwarded headers are not trusted.
+`http://palomar:4590,http://devbox.lan:4590`); media URLs still use the public origin.
+An empty `PALOMAR_PUBLIC_URL` or `PALOMAR_ALLOWED_ORIGINS`, as compose's `${VAR:-}`
+produces, counts as unset. Forwarded headers are not trusted.
 Browser Origin must match a configured origin for the request authority or the
 public origin. HTTP and HTTPS may both be configured for the same hostname and
 explicit port; their list order does not affect acceptance. Other aliases are not

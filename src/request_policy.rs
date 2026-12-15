@@ -185,8 +185,8 @@ mod tests {
     }
     #[test]
     fn allowed_origins_are_accepted_next_to_the_public_url() {
+        // An empty value means unset (see config); an empty entry in a list does not.
         for invalid in [
-            "",
             "http://devbox:4590,",
             "http://devbox:4590/path",
             "ftp://devbox",

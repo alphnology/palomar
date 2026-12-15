@@ -529,15 +529,11 @@ impl AppState {
             }
             self.ensure_running()?;
             validate_phone(db, phone)?;
-            if !db
-                .sessions
-                .get(recipient)
-                .is_some_and(|session| session.online)
-            {
-                return Err(EngineError::Invalid(
-                    "The simulated user must exist and be online to send a message.",
-                ));
-            }
+            require_online(
+                db,
+                recipient,
+                "The simulated user must exist and be online to send a message.",
+            )?;
             validate_reply(db, input.context.reply_to.as_deref(), phone, recipient)?;
             if let Submission::Rich(crate::rich_messages::RichContent::Reply(reply)) =
                 &input.content
@@ -628,15 +624,11 @@ impl AppState {
         self.mutate(|db, events| {
             self.ensure_running()?;
             validate_phone(db, phone)?;
-            if !db
-                .sessions
-                .get(recipient)
-                .is_some_and(|session| session.online)
-            {
-                return Err(EngineError::Invalid(
-                    "The simulated user must exist and be online to play messages.",
-                ));
-            }
+            require_online(
+                db,
+                recipient,
+                "The simulated user must exist and be online to play messages.",
+            )?;
             let message = db
                 .messages
                 .iter()
@@ -674,15 +666,11 @@ impl AppState {
         self.mutate(|db, events| {
             self.ensure_running()?;
             validate_phone(db, phone)?;
-            if !db
-                .sessions
-                .get(recipient)
-                .is_some_and(|session| session.online)
-            {
-                return Err(EngineError::Invalid(
-                    "The simulated user must exist and be online to read messages.",
-                ));
-            }
+            require_online(
+                db,
+                recipient,
+                "The simulated user must exist and be online to read messages.",
+            )?;
             let unread: Vec<_> = db
                 .messages
                 .iter()
@@ -905,6 +893,19 @@ fn ensure_room(db: &Db, incoming: &MessageContent) -> Result<Option<usize>, Engi
 fn make_room(db: &mut Db, eviction: Option<usize>) {
     if let Some(index) = eviction {
         db.messages.remove(index);
+    }
+}
+
+/// Simulated-user actions need an existing, online session; `details` names the action.
+fn require_online(db: &Db, recipient: &str, details: &'static str) -> Result<(), EngineError> {
+    if db
+        .sessions
+        .get(recipient)
+        .is_some_and(|session| session.online)
+    {
+        Ok(())
+    } else {
+        Err(EngineError::Invalid(details))
     }
 }
 
