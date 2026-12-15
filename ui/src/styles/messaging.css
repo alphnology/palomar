@@ -363,11 +363,15 @@
   overflow-wrap: anywhere;
 }
 
+/* WhatsApp previews a quote from its first line and ends long ones with an ellipsis. */
 .reply-quote p,
 .reply-selection p {
   margin: 4px 0;
-  max-height: 64px;
-  overflow-y: auto;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
   white-space: pre-wrap;
 }
 
