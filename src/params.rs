@@ -45,6 +45,15 @@ impl Params {
         }
     }
     pub async fn parse(request: Request, id: &RequestId) -> Result<Self, GraphError> {
+        Self::parse_accepting_multipart(request, id, None).await
+    }
+    /// Parse like [`Params::parse`], also accepting a multipart form of text fields named
+    /// in `multipart` (any other part is refused), for edges Meta documents that way.
+    pub async fn parse_accepting_multipart(
+        request: Request,
+        id: &RequestId,
+        multipart: Option<&[&str]>,
+    ) -> Result<Self, GraphError> {
         let (parts, body) = request.into_parts();
         let mut values = Map::new();
         if let Some(query) = parts.uri.query() {
@@ -54,14 +63,28 @@ impl Params {
             GraphError::invalid(id, "Request body exceeds the limit or could not be read.")
         })?;
         if !bytes.is_empty() {
-            let content_type = parts
+            let header_value = parts
                 .headers
                 .get(header::CONTENT_TYPE)
                 .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.split(';').next())
-                .unwrap_or_default()
-                .trim();
+                .unwrap_or_default();
+            let content_type = header_value.split(';').next().unwrap_or_default().trim();
             match content_type {
+                "multipart/form-data" if multipart.is_some() => {
+                    let allowed = multipart.unwrap_or_default();
+                    let fields =
+                        crate::multipart::decode_text_fields(&bytes, header_value, allowed)
+                            .map_err(|error| {
+                                GraphError::invalid(
+                                    id,
+                                    match error {
+                                        crate::media::MediaError::Invalid(details) => details,
+                                        _ => "Malformed or unsupported multipart/form-data body.",
+                                    },
+                                )
+                            })?;
+                    values.extend(fields);
+                }
                 "application/json" => {
                     let object: Map<String, Value> =
                         serde_json::from_slice(&bytes).map_err(|_| {
@@ -73,7 +96,7 @@ impl Params {
                 _ => {
                     return Err(GraphError::invalid(
                         id,
-                        "Supported body types are JSON and URL-encoded form data; multipart is supported only on media and Flow asset uploads.",
+                        "Supported body types are JSON and URL-encoded form data; multipart is supported only on media, Flow asset and business encryption key uploads.",
                     ));
                 }
             }

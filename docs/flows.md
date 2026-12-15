@@ -132,7 +132,12 @@ curl -H 'Authorization: Bearer EMULATOR_TOKEN' -H 'Content-Type: application/jso
 ```
 
 Register a 2048-bit RSA public key in SubjectPublicKeyInfo PEM format (`BEGIN PUBLIC
-KEY`). The emulator never receives the endpoint's private key. GET returns the
+KEY`). The key can be sent as URL-encoded form data, as Meta's
+[encryption guide](https://developers.facebook.com/documentation/business-messaging/whatsapp/flows/guides/whatsapp-business-encryption)
+shows, or as a `multipart/form-data` text field, the body type Meta's
+[API reference](https://developers.facebook.com/documentation/business-messaging/whatsapp/reference/whatsapp-business-phone-number/business-encryption-api)
+documents (`curl -F business_public_key="$(cat public.pem)" …`). A multipart body may
+carry only `business_public_key` and `access_token`, with no file parts. The emulator never receives the endpoint's private key. GET returns the
 registered key as Meta's flat object, `{"business_public_key":"…",
 "business_public_key_signature_status":"VALID"}`, where `VALID` means local key
 validation succeeded; with no key it returns `{}` (Meta documents no response for
