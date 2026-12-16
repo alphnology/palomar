@@ -20,6 +20,12 @@ spec:
   callbackPermissionStatus: ENABLED
 ---
 apiVersion: paloma/v1
+kind: Commerce
+spec:
+  isCartEnabled: false
+  isCatalogVisible: true
+---
+apiVersion: paloma/v1
 kind: ConversationalAutomation
 spec:
   enableWelcomeMessage: true

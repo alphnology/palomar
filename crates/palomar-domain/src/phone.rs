@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize, Serializer};
 
 use crate::automation::{AutomationPatch, ConversationalAutomation};
 use crate::calling::{CallingPatch, CallingSettings};
+use crate::commerce::{CommercePatch, CommerceSettings};
 use crate::validation::ValidationError;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -116,6 +117,7 @@ pub struct ManagedPhone {
     pin: Option<SecretString>,
     conversational_automation: ConversationalAutomation,
     calling: CallingSettings,
+    commerce: CommerceSettings,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -144,6 +146,7 @@ impl Serialize for ManagedPhone {
             name_change: &'a Option<NameChange>,
             conversational_automation: &'a ConversationalAutomation,
             calling: &'a CallingSettings,
+            commerce: CommerceSettings,
         }
         Public {
             registration: self.registration,
@@ -154,6 +157,7 @@ impl Serialize for ManagedPhone {
             name_change: &self.name_change,
             conversational_automation: &self.conversational_automation,
             calling: &self.calling,
+            commerce: self.commerce,
         }
         .serialize(serializer)
     }
@@ -177,6 +181,9 @@ impl<'de> Deserialize<'de> for ManagedPhone {
             // Checkpoints written before calling settings existed omit them.
             #[serde(default)]
             calling: CallingSettings,
+            // Checkpoints written before commerce settings existed omit them.
+            #[serde(default)]
+            commerce: CommerceSettings,
         }
         let value = Public::deserialize(deserializer)?;
         Ok(Self {
@@ -188,6 +195,7 @@ impl<'de> Deserialize<'de> for ManagedPhone {
             pin: None,
             conversational_automation: value.conversational_automation,
             calling: value.calling,
+            commerce: value.commerce,
         })
     }
 }
@@ -203,6 +211,7 @@ impl Default for ManagedPhone {
             pin: None,
             conversational_automation: ConversationalAutomation::default(),
             calling: CallingSettings::default(),
+            commerce: CommerceSettings::default(),
         }
     }
 }
@@ -242,6 +251,11 @@ impl ManagedPhone {
     #[must_use]
     pub const fn calling(&self) -> &CallingSettings {
         &self.calling
+    }
+    /// Read the cart and catalog storefront settings.
+    #[must_use]
+    pub const fn commerce(&self) -> CommerceSettings {
+        self.commerce
     }
 
     /// Expose the PIN only for a private checkpoint writer; never include it in diagnostics.
@@ -314,6 +328,8 @@ pub enum Command {
     ConfigureAutomation(AutomationPatch),
     /// `POST /{phone-id}/settings` with a `calling` object.
     ConfigureCalling(CallingPatch),
+    /// `POST /{phone-id}/whatsapp_commerce_settings`.
+    ConfigureCommerce(CommercePatch),
 }
 
 impl ManagedPhone {
@@ -389,6 +405,7 @@ impl ManagedPhone {
             Command::UpdateProfile(patch) => patch.apply(&mut self.profile),
             Command::ConfigureAutomation(patch) => patch.apply(&mut self.conversational_automation),
             Command::ConfigureCalling(patch) => patch.apply(&mut self.calling),
+            Command::ConfigureCommerce(patch) => patch.apply(&mut self.commerce),
         }
         Ok(())
     }
@@ -444,6 +461,7 @@ impl std::fmt::Debug for Command {
             Self::UpdateProfile(_) => "UpdateProfile(..)",
             Self::ConfigureAutomation(_) => "ConfigureAutomation(..)",
             Self::ConfigureCalling(_) => "ConfigureCalling(..)",
+            Self::ConfigureCommerce(_) => "ConfigureCommerce(..)",
         })
     }
 }

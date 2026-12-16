@@ -243,3 +243,43 @@ it("renders voice call, address, contact request and carousel messages", () => {
     }),
   ).toBe(false);
 });
+
+it("renders product, product list and catalog messages", () => {
+  const render = (data: unknown) =>
+    renderToStaticMarkup(
+      createElement(InteractiveMessage, {
+        message: {
+          rich: { type: "interactive", data },
+          id: "m1",
+        } as unknown as Message,
+        disabled: false,
+        reply: async () => {},
+      }),
+    );
+  const product = {
+    type: "product",
+    action: { catalog_id: "301", product_retailer_id: "sku1" },
+  };
+  expect(isInteractive(product)).toBe(true);
+  expect(render(product)).toContain("Product sku1");
+  const list = {
+    type: "product_list",
+    header: { type: "text", text: "Shop" },
+    body: { text: "Our products" },
+    action: {
+      catalog_id: "301",
+      sections: [
+        { title: "Top", product_items: [{ product_retailer_id: "a" }] },
+      ],
+    },
+  };
+  expect(isInteractive(list)).toBe(true);
+  expect(render(list)).toContain("Product a");
+  const catalog = {
+    type: "catalog_message",
+    body: { text: "See our catalog" },
+    action: { name: "catalog_message" },
+  };
+  expect(isInteractive(catalog)).toBe(true);
+  expect(render(catalog)).toContain("View catalog");
+});

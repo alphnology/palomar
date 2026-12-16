@@ -43,7 +43,7 @@ export function InteractiveMessage({
             {button.reply.title}
           </button>
         ))
-      ) : "sections" in action ? (
+      ) : "button" in action ? (
         <details>
           <summary>{action.button}</summary>
           {action.sections.map((section, index) => (
@@ -64,6 +64,28 @@ export function InteractiveMessage({
         </details>
       ) : "cards" in action ? (
         <Carousel cards={action.cards} />
+      ) : "product_retailer_id" in action ? (
+        // Palomar keeps no inventory, so products are named by their retailer ID.
+        <div className="interactive-card">
+          <strong>Product {action.product_retailer_id}</strong>
+          <small>Catalog {action.catalog_id}</small>
+        </div>
+      ) : "sections" in action ? (
+        <details>
+          <summary>View items</summary>
+          {action.sections.map((section, index) => (
+            <div key={index}>
+              {section.title && <strong>{section.title}</strong>}
+              {section.product_items.map((item) => (
+                <p key={item.product_retailer_id}>
+                  Product {item.product_retailer_id}
+                </p>
+              ))}
+            </div>
+          ))}
+        </details>
+      ) : action.name === "catalog_message" ? (
+        <span className="interactive-call">View catalog</span>
       ) : action.name === "voice_call" ? (
         // The call itself starts from the Calls panel; WhatsApp's default label is
         // "Call Now" and the button lasts 7 days.

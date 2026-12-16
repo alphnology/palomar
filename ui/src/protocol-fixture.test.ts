@@ -87,7 +87,7 @@ it("accepts Rust-serialized Flow invitations and nfm_reply completions", () => {
   expect(samples.map((s) => parseEvent(JSON.stringify(s)))).toHaveLength(4);
 });
 
-it("accepts Rust-serialized voice call, address, contact request and carousel messages", () => {
+it("accepts Rust-serialized interactive messages of every newer type", () => {
   const samples = JSON.parse(
     readFileSync(
       new URL(
@@ -98,7 +98,7 @@ it("accepts Rust-serialized voice call, address, contact request and carousel me
     ),
   ) as unknown[];
   const events = samples.map((s) => parseEvent(JSON.stringify(s)));
-  expect(events).toHaveLength(6);
+  expect(events).toHaveLength(9);
   for (const event of events)
     expect(event.type === "message_changed" && event.data.rich).toBeTruthy();
 });

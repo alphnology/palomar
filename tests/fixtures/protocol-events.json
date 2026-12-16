@@ -40,6 +40,10 @@
                 "callback_permission_status": "DISABLED",
                 "status": "DISABLED"
               },
+              "commerce": {
+                "is_cart_enabled": true,
+                "is_catalog_visible": false
+              },
               "conversational_automation": {
                 "commands": [],
                 "enable_welcome_message": false,
@@ -160,6 +164,10 @@
               "call_icon_visibility": "DEFAULT",
               "callback_permission_status": "DISABLED",
               "status": "DISABLED"
+            },
+            "commerce": {
+              "is_cart_enabled": true,
+              "is_catalog_visible": false
             },
             "conversational_automation": {
               "commands": [],
