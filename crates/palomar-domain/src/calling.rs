@@ -9,6 +9,12 @@
 //! as `HHMM`. Palomar has no time zone database: `timezone_id` is checked for shape
 //! only, and "past" holidays are judged against the UTC date with one day of slack.
 //! SIP signaling is not emulated, so a `sip` setting is rejected.
+//!
+//! `call_permission_mode` is stored once set. Enabling the Calling API without a
+//! configured mode sets `ALLOW_APPROVED_PERMISSION_ONLY`, the default Meta gives numbers
+//! that are not eligible for quality-based business-initiated calling. Palomar does not
+//! emulate that model (its eligibility, tiers and permission-free calls), so opting in
+//! with `ALLOW_UNLESS_PERMISSION_REVOKED` is rejected.
 
 use serde::{Deserialize, Serialize, de::IgnoredAny};
 
@@ -56,6 +62,28 @@ impl IconVisibility {
             "DISABLE_ALL" => Ok(Self::DisableAll),
             _ => Err(ValidationError(
                 "call_icon_visibility must be DEFAULT or DISABLE_ALL.",
+            )),
+        }
+    }
+}
+
+/// `call_permission_mode`: whether business-initiated calls need an approved call
+/// permission. Only `ALLOW_APPROVED_PERMISSION_ONLY` can be set in Palomar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PermissionMode {
+    AllowApprovedPermissionOnly,
+}
+
+impl PermissionMode {
+    fn parse(value: &str) -> Result<Self, ValidationError> {
+        match value {
+            "ALLOW_APPROVED_PERMISSION_ONLY" => Ok(Self::AllowApprovedPermissionOnly),
+            "ALLOW_UNLESS_PERMISSION_REVOKED" => Err(ValidationError(
+                "Quality-based business-initiated calling (ALLOW_UNLESS_PERMISSION_REVOKED) is not emulated.",
+            )),
+            _ => Err(ValidationError(
+                "call_permission_mode must be ALLOW_APPROVED_PERMISSION_ONLY or ALLOW_UNLESS_PERMISSION_REVOKED.",
             )),
         }
     }
@@ -123,6 +151,9 @@ pub struct CallingSettings {
     pub call_hours: Option<CallHours>,
     #[serde(default)]
     pub callback_permission_status: Status,
+    /// Unset until configured or until the Calling API is first enabled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call_permission_mode: Option<PermissionMode>,
 }
 
 impl CallingSettings {
@@ -130,6 +161,14 @@ impl CallingSettings {
     #[must_use]
     pub fn enabled(&self) -> bool {
         self.status == Status::Enabled
+    }
+
+    /// Give an enabled number without a configured mode the default Meta sets when the
+    /// Calling API is enabled. Settings saved before the mode existed load through this.
+    pub fn default_permission_mode(&mut self) {
+        if self.enabled() && self.call_permission_mode.is_none() {
+            self.call_permission_mode = Some(PermissionMode::AllowApprovedPermissionOnly);
+        }
     }
 }
 
@@ -141,6 +180,7 @@ pub struct CallingRequest {
     pub call_icon_visibility: Option<String>,
     pub call_hours: Option<CallHoursRequest>,
     pub callback_permission_status: Option<String>,
+    pub call_permission_mode: Option<String>,
     pub sip: Option<IgnoredAny>,
 }
 
@@ -177,13 +217,15 @@ pub struct CallingPatch {
     call_icon_visibility: Option<IconVisibility>,
     call_hours: Option<CallHours>,
     callback_permission_status: Option<Status>,
+    call_permission_mode: Option<PermissionMode>,
 }
 
 impl CallingPatch {
     /// Validate a settings update against Meta's documented rules, at Unix time `now`.
     ///
     /// # Errors
-    /// Rejects an empty update, SIP, unknown enum values, and invalid call hours.
+    /// Rejects an empty update, SIP, unknown enum values, opting in to quality-based
+    /// calling, and invalid call hours.
     pub fn new(request: CallingRequest, now: u64) -> Result<Self, ValidationError> {
         if request.sip.is_some() {
             return Err(ValidationError("SIP calling is not emulated."));
@@ -192,9 +234,10 @@ impl CallingPatch {
             && request.call_icon_visibility.is_none()
             && request.call_hours.is_none()
             && request.callback_permission_status.is_none()
+            && request.call_permission_mode.is_none()
         {
             return Err(ValidationError(
-                "Supply status, call_icon_visibility, call_hours, or callback_permission_status.",
+                "Supply status, call_icon_visibility, call_hours, callback_permission_status, or call_permission_mode.",
             ));
         }
         Ok(Self {
@@ -219,6 +262,10 @@ impl CallingPatch {
                     )
                 })
                 .transpose()?,
+            call_permission_mode: request
+                .call_permission_mode
+                .map(|value| PermissionMode::parse(&value))
+                .transpose()?,
         })
     }
 
@@ -235,6 +282,10 @@ impl CallingPatch {
         if let Some(value) = self.callback_permission_status {
             settings.callback_permission_status = value;
         }
+        if let Some(value) = self.call_permission_mode {
+            settings.call_permission_mode = Some(value);
+        }
+        settings.default_permission_mode();
     }
 }
 
@@ -580,11 +631,86 @@ mod tests {
         );
     }
 
+    fn mode(value: &str) -> CallingRequest {
+        CallingRequest {
+            call_permission_mode: Some(value.into()),
+            ..CallingRequest::default()
+        }
+    }
+
+    #[test]
+    fn enabling_calling_sets_the_default_permission_mode() {
+        let mut settings = CallingSettings::default();
+        CallingPatch::new(
+            CallingRequest {
+                callback_permission_status: Some("ENABLED".into()),
+                ..CallingRequest::default()
+            },
+            NOW,
+        )
+        .unwrap()
+        .apply(&mut settings);
+        assert_eq!(settings.call_permission_mode, None);
+        CallingPatch::new(
+            CallingRequest {
+                status: Some("ENABLED".into()),
+                ..CallingRequest::default()
+            },
+            NOW,
+        )
+        .unwrap()
+        .apply(&mut settings);
+        assert_eq!(
+            settings.call_permission_mode,
+            Some(PermissionMode::AllowApprovedPermissionOnly)
+        );
+        CallingPatch::new(
+            CallingRequest {
+                status: Some("DISABLED".into()),
+                ..CallingRequest::default()
+            },
+            NOW,
+        )
+        .unwrap()
+        .apply(&mut settings);
+        assert_eq!(
+            settings.call_permission_mode,
+            Some(PermissionMode::AllowApprovedPermissionOnly)
+        );
+    }
+
+    #[test]
+    fn the_mode_can_be_set_alone_while_calling_is_off() {
+        let mut settings = CallingSettings::default();
+        CallingPatch::new(mode("ALLOW_APPROVED_PERMISSION_ONLY"), NOW)
+            .unwrap()
+            .apply(&mut settings);
+        assert!(!settings.enabled());
+        assert_eq!(
+            settings.call_permission_mode,
+            Some(PermissionMode::AllowApprovedPermissionOnly)
+        );
+    }
+
+    #[test]
+    fn quality_based_calling_and_unknown_modes_are_rejected() {
+        assert_eq!(
+            error(mode("ALLOW_UNLESS_PERMISSION_REVOKED")),
+            "Quality-based business-initiated calling (ALLOW_UNLESS_PERMISSION_REVOKED) is not emulated."
+        );
+        for value in ["allow_approved_permission_only", "ALWAYS", ""] {
+            assert_eq!(
+                error(mode(value)),
+                "call_permission_mode must be ALLOW_APPROVED_PERMISSION_ONLY or ALLOW_UNLESS_PERMISSION_REVOKED."
+            );
+        }
+    }
+
     #[test]
     fn empty_updates_unknown_values_and_sip_are_rejected() {
         assert_eq!(
             error(CallingRequest::default()),
-            "Supply status, call_icon_visibility, call_hours, or callback_permission_status."
+            "Supply status, call_icon_visibility, call_hours, callback_permission_status, or call_permission_mode."
         );
         assert_eq!(
             error(CallingRequest {

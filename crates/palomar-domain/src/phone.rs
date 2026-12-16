@@ -185,7 +185,9 @@ impl<'de> Deserialize<'de> for ManagedPhone {
             #[serde(default)]
             commerce: CommerceSettings,
         }
-        let value = Public::deserialize(deserializer)?;
+        let mut value = Public::deserialize(deserializer)?;
+        // Numbers enabled before `call_permission_mode` existed get the default enabling sets.
+        value.calling.default_permission_mode();
         Ok(Self {
             registration: value.registration,
             verification: value.verification,

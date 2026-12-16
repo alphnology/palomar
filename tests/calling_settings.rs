@@ -1,6 +1,7 @@
 //! Calling settings follow Meta's Calling API reference: `POST /{phone}/settings` with a
 //! `calling` object updates them and `GET /{phone}/settings` reads them back. The
-//! request shapes are the ones Chatwoot's `WhatsApp` calling sends.
+//! request shapes are the ones Chatwoot's `WhatsApp` calling sends. `call_permission_mode`
+//! follows Meta's call settings guide; quality-based calling is not emulated.
 
 use axum::{
     Router,
@@ -15,11 +16,15 @@ use tower::ServiceExt;
 
 const SETTINGS: &str = "/v22.0/1000000000000201/settings";
 
-fn app() -> Router {
+fn state() -> AppState {
     let args = Config::command()
         .mut_args(|arg| arg.env(None::<&str>))
         .get_matches_from(["palomar", "--auth-mode", "strict"]);
-    router(AppState::new(Config::from_arg_matches(&args).unwrap()).unwrap())
+    AppState::new(Config::from_arg_matches(&args).unwrap()).unwrap()
+}
+
+fn app() -> Router {
+    router(state())
 }
 
 async fn send(app: &Router, method: Method, body: String) -> (StatusCode, Value) {
@@ -93,9 +98,127 @@ async fn chatwoot_enable_sequence_reads_back() {
                 "weekly_operating_hours": weekly(),
                 "holiday_schedule": []
             },
-            "callback_permission_status": "ENABLED"
+            "callback_permission_status": "ENABLED",
+            "call_permission_mode": "ALLOW_APPROVED_PERMISSION_ONLY"
         }})
     );
+}
+
+#[tokio::test]
+async fn call_permission_mode_round_trips_and_is_kept_when_omitted() {
+    let app = app();
+    let (status, value) = update(
+        &app,
+        json!({"calling": {"call_permission_mode": "ALLOW_APPROVED_PERMISSION_ONLY"}}),
+    )
+    .await;
+    assert_eq!((status, value), (StatusCode::OK, json!({"success": true})));
+    let calling = read(&app).await["calling"].clone();
+    assert_eq!(calling["status"], "DISABLED");
+    assert_eq!(
+        calling["call_permission_mode"],
+        "ALLOW_APPROVED_PERMISSION_ONLY"
+    );
+    for body in [
+        json!({"calling": {"status": "ENABLED"}}),
+        json!({"calling": {"call_icon_visibility": "DISABLE_ALL"}}),
+        json!({"calling": {"status": "DISABLED"}}),
+    ] {
+        let (status, value) = update(&app, body).await;
+        assert_eq!((status, value), (StatusCode::OK, json!({"success": true})));
+        assert_eq!(
+            read(&app).await["calling"]["call_permission_mode"],
+            "ALLOW_APPROVED_PERMISSION_ONLY"
+        );
+    }
+}
+
+#[tokio::test]
+async fn enabling_with_the_mode_in_one_request_succeeds() {
+    let app = app();
+    let (status, value) = update(
+        &app,
+        json!({"calling": {
+            "status": "ENABLED",
+            "call_permission_mode": "ALLOW_APPROVED_PERMISSION_ONLY"
+        }}),
+    )
+    .await;
+    assert_eq!((status, value), (StatusCode::OK, json!({"success": true})));
+    let calling = read(&app).await["calling"].clone();
+    assert_eq!(calling["status"], "ENABLED");
+    assert_eq!(
+        calling["call_permission_mode"],
+        "ALLOW_APPROVED_PERMISSION_ONLY"
+    );
+}
+
+#[tokio::test]
+async fn opting_in_to_quality_based_calling_is_refused_and_changes_nothing() {
+    let app = app();
+    let before = read(&app).await;
+    for body in [
+        json!({"calling": {"call_permission_mode": "ALLOW_UNLESS_PERMISSION_REVOKED"}}),
+        json!({"calling": {
+            "status": "ENABLED",
+            "call_permission_mode": "ALLOW_UNLESS_PERMISSION_REVOKED"
+        }}),
+    ] {
+        let (status, error) = update(&app, body.clone()).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(error["error"]["code"], 100, "{body}");
+        assert_eq!(
+            error["error"]["error_data"]["details"],
+            "Quality-based business-initiated calling (ALLOW_UNLESS_PERMISSION_REVOKED) is not emulated."
+        );
+    }
+    assert_eq!(read(&app).await, before);
+}
+
+#[tokio::test]
+async fn the_mode_survives_a_checkpoint_restore() {
+    let state = state();
+    update(
+        &router(state.clone()),
+        json!({"calling": {"status": "ENABLED"}}),
+    )
+    .await;
+    let file = std::env::temp_dir().join(format!(
+        "palomar-call-permission-mode-{}.json",
+        std::process::id()
+    ));
+    state.save_checkpoint(&file).unwrap();
+    let restored = self::state();
+    restored.restore_checkpoint(&file).unwrap();
+    assert_eq!(
+        read(&router(restored)).await["calling"]["call_permission_mode"],
+        "ALLOW_APPROVED_PERMISSION_ONLY"
+    );
+    // A checkpoint written before the mode existed: an enabled number gets the default
+    // that enabling the Calling API sets, and a disabled one stays without a mode.
+    let mut checkpoint: Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    strip(&mut checkpoint, "call_permission_mode");
+    std::fs::write(&file, checkpoint.to_string()).unwrap();
+    let upgraded = self::state();
+    upgraded.restore_checkpoint(&file).unwrap();
+    assert_eq!(
+        read(&router(upgraded)).await["calling"]["call_permission_mode"],
+        "ALLOW_APPROVED_PERMISSION_ONLY"
+    );
+    std::fs::remove_file(&file).unwrap();
+    let _ = std::fs::remove_dir_all(file.with_extension("json.media"));
+}
+
+fn strip(value: &mut Value, key: &str) {
+    match value {
+        Value::Object(map) => {
+            map.remove(key);
+            map.values_mut().for_each(|child| strip(child, key));
+        }
+        Value::Array(items) => items.iter_mut().for_each(|child| strip(child, key)),
+        _ => {}
+    }
 }
 
 #[tokio::test]
@@ -108,6 +231,9 @@ async fn invalid_updates_are_invalid_parameter_errors_and_change_nothing() {
         json!({"calling": {}}),
         json!({"calling": {"status": "ON"}}),
         json!({"calling": {"status": 1}}),
+        json!({"calling": {"call_permission_mode": "ALWAYS"}}),
+        json!({"calling": {"call_permission_mode": "allow_approved_permission_only"}}),
+        json!({"calling": {"call_permission_mode": 1}}),
         json!({"calling": {"video": {"status": "ENABLED"}}}),
         json!({"calling": {"sip": {"status": "ENABLED"}}}),
         json!({"calling": {"call_hours": {

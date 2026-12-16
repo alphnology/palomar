@@ -83,9 +83,14 @@ Local administration and SSE use `/_palomar/*`.
 - `GET/POST /{version}/{phone}/whatsapp_commerce_settings`: read and set the shopping
   cart and catalog storefront flags (see [Accounts](accounts.md#commerce-settings)).
 - `GET/POST /{version}/{phone}/settings`: read and update the Calling API settings
-  (`calling.status`, `call_icon_visibility`, `call_hours`, `callback_permission_status`),
-  validated as Meta documents. Only `calling` is emulated; SIP is rejected, and
-  `timezone_id` is checked for shape only.
+  (`calling.status`, `call_icon_visibility`, `call_hours`, `callback_permission_status`,
+  `call_permission_mode`), validated as Meta documents. Only `calling` is emulated; SIP
+  is rejected, and `timezone_id` is checked for shape only. `call_permission_mode` is
+  kept when omitted; enabling calling without one sets `ALLOW_APPROVED_PERMISSION_ONLY`,
+  Meta's default for numbers outside quality-based business-initiated calling. That
+  model (eligibility, calling tiers, calls without prior permission) is not emulated,
+  so `ALLOW_UNLESS_PERMISSION_REVOKED` is refused with code 100. The
+  `account_settings_update` webhook is not emitted.
 - `POST /{version}/{phone}/calls`: answer user-initiated calls with `pre_accept`,
   `accept` (both need a `session` SDP answer; `accept` must repeat a pre-accepted one
   and may carry `biz_opaque_callback_data`), `reject`, and `terminate`. Signaling only:

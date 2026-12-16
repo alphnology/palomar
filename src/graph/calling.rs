@@ -51,7 +51,7 @@ fn update(state: &AppState, id: &str, params: &Params) -> Result<Value, EngineEr
         .ok_or(EngineError::Parameter("calling is required."))?;
     let request: CallingRequest = serde_json::from_value(Value::Object(calling)).map_err(|_| {
         EngineError::Parameter(
-            "calling accepts status, call_icon_visibility, call_hours, and callback_permission_status with the documented types.",
+            "calling accepts status, call_icon_visibility, call_hours, callback_permission_status, and call_permission_mode with the documented types.",
         )
     })?;
     let patch =
