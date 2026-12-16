@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1](https://github.com/alphnology/palomar/compare/v0.1.0...v0.1.1) - 2026-12-16
+
+### Added
+
+- *(accounts)* update WABAs, add numbers and store compliance info ([#29](https://github.com/alphnology/palomar/pull/29))
+- *(calling)* store audio codecs and voicemail settings ([#28](https://github.com/alphnology/palomar/pull/28))
+- *(calling)* accept and read call_permission_mode ([#27](https://github.com/alphnology/palomar/pull/27))
+- *(templates)* add catalog, product and carousel templates ([#26](https://github.com/alphnology/palomar/pull/26))
+- *(templates)* add flow, call and contact buttons, offers and tap targets ([#25](https://github.com/alphnology/palomar/pull/25))
+- *(templates)* add copy code authentication templates ([#24](https://github.com/alphnology/palomar/pull/24))
+- *(templates)* archive, unpause, group and migrate templates ([#23](https://github.com/alphnology/palomar/pull/23))
+- *(commerce)* send product and catalog messages and keep commerce settings ([#22](https://github.com/alphnology/palomar/pull/22))
+- *(messages)* send voice call, address, contact request and carousel messages ([#21](https://github.com/alphnology/palomar/pull/21))
+- *(profile)* set the business profile picture from an upload handle ([#19](https://github.com/alphnology/palomar/pull/19))
+- *(webhooks)* say which subscription a held capture lacks ([#17](https://github.com/alphnology/palomar/pull/17))
+- *(flows)* drive static Flow invitations through the form control API ([#20](https://github.com/alphnology/palomar/pull/20))
+- *(graph)* inject HTTP faults into permission and app-alias reads ([#18](https://github.com/alphnology/palomar/pull/18))
+- *(templates)* store and enforce message_send_ttl_seconds ([#16](https://github.com/alphnology/palomar/pull/16))
+
+### Fixed
+
+- *(simulator)* preview the first lines of a quoted reply ([#14](https://github.com/alphnology/palomar/pull/14))
+- *(messages)* refuse Direct Send categories with Meta's errors ([#13](https://github.com/alphnology/palomar/pull/13))
+- *(flows)* accept a multipart business encryption key upload ([#12](https://github.com/alphnology/palomar/pull/12))
+- *(flows)* accept a JSON-encoded string action on Flow sends ([#11](https://github.com/alphnology/palomar/pull/11))
+
+### Other
+
+- tidy follow-ups from the voice, media url and permissions review ([#15](https://github.com/alphnology/palomar/pull/15))
+- *(examples)* add a Paloma setup-as-code example and run it in CI ([#10](https://github.com/alphnology/palomar/pull/10))
+- point repository links at the alphnology organization
+- *(release)* skip the semver check in release-plz
+- *(readme)* list calling under what it emulates
+
 ## [0.1.0](https://github.com/alphnology/palomar/releases/tag/v0.1.0) - 2026-12-12
 
 ### Added
