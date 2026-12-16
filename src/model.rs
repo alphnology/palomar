@@ -198,6 +198,21 @@ pub(crate) enum MessageContent {
     },
 }
 impl MessageContent {
+    /// The Flow a Flow message or a template's FLOW button opens.
+    pub fn flow(&self) -> Option<&crate::flows::messaging::Sent> {
+        match self {
+            Self::Flow { flow, .. } => Some(flow),
+            Self::Template { template, .. } => template.flow.as_deref(),
+            _ => None,
+        }
+    }
+    pub fn flow_mut(&mut self) -> Option<&mut crate::flows::messaging::Sent> {
+        match self {
+            Self::Flow { flow, .. } => Some(flow),
+            Self::Template { template, .. } => template.flow.as_deref_mut(),
+            _ => None,
+        }
+    }
     pub fn body(&self) -> &str {
         match self {
             Self::Text { body }

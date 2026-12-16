@@ -219,6 +219,72 @@ impl Send {
         })
     }
 }
+/// A template FLOW button as sent: the stored Flow and the send's `action` parameter.
+pub(crate) struct TemplateFlow<'a> {
+    pub flow_id: &'a str,
+    pub cta: &'a str,
+    pub data_exchange: bool,
+    pub screen: Option<&'a str>,
+    pub token: Option<String>,
+    pub data: Option<Value>,
+}
+
+/// A template's FLOW button opens its Flow like a Flow message, frozen at acceptance.
+/// Meta: the Flow is "an already published Flow" and `flow_token` defaults to "unused".
+/// The Flow is found by the ID the template stored, so a migrated template keeps
+/// opening the source WABA's Flow.
+pub(crate) fn template_flow(
+    db: &Db,
+    phone: &str,
+    button: &TemplateFlow<'_>,
+) -> Result<Sent, EngineError> {
+    let flow = db
+        .flows
+        .get(button.flow_id)
+        .filter(|flow| {
+            flow.metadata.status == Status::Published && flow.validation_errors.is_empty()
+        })
+        .ok_or(EngineError::Invalid(
+            "The template's Flow must still be published and valid.",
+        ))?;
+    let definition = Definition::parse(flow.asset.as_deref().ok_or_else(r#static::invalid)?)?;
+    let endpoint = flow.metadata.endpoint_uri.is_some();
+    let init = button.data_exchange;
+    let token = button.token.clone().unwrap_or_else(|| "unused".into());
+    if endpoint != definition.data_api_version.is_some()
+        || init && (!endpoint || button.data.is_some())
+        || endpoint && !db.flow_keys.contains_key(phone)
+        || token.is_empty()
+    {
+        return Err(EngineError::Invalid(
+            "Endpoint Flows require data API 3.0 and a phone public key; data_exchange starts without flow_action_data; flow_token must not be empty.",
+        ));
+    }
+    let payload = (button.screen.is_some() && !init || button.data.is_some()).then(|| Start {
+        screen: button.screen.filter(|_| !init).map(str::to_owned),
+        data: button.data.clone(),
+    });
+    let (screen, data) = start(&definition, payload)?;
+    let sent = Sent {
+        id: flow.metadata.id.clone(),
+        name: flow.metadata.name.clone(),
+        mode: Mode::Published,
+        token: Some(token),
+        cta: button.cta.into(),
+        header: None,
+        footer: None,
+        screen,
+        data,
+        definition,
+        endpoint,
+        init,
+        completed: false,
+        endpoint_uri: flow.metadata.endpoint_uri.clone(),
+    };
+    sent.validate()?;
+    Ok(sent)
+}
+
 /// The first screen and its data. Meta: the screen "needs to be an entry screen",
 /// and defaults to the first one.
 fn start(
@@ -322,13 +388,7 @@ impl Completion {
                         && message.status.is_delivered()
                 })
             })
-            .and_then(|message| {
-                if let MessageContent::Flow { flow, .. } = &message.content {
-                    Some(flow)
-                } else {
-                    None
-                }
-            })
+            .and_then(|message| message.content.flow())
             .ok_or(EngineError::Invalid(
                 "Flow completion must reference a retained, delivered Flow message in this conversation.",
             ))?;

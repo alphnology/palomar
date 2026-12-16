@@ -155,10 +155,7 @@ fn offer(db: &Db, id: &str, phone: &str, user: &str) -> Result<Sent, EngineError
                 && m.direction == Direction::Outbound
                 && m.status.is_delivered()
         })
-        .and_then(|m| match &m.content {
-            MessageContent::Flow { flow, .. } => Some(flow.as_ref().clone()),
-            _ => None,
-        })
+        .and_then(|m| m.content.flow().cloned())
         .ok_or(EngineError::Invalid(
             "Use a retained, delivered Flow in this conversation.",
         ))
@@ -572,7 +569,7 @@ pub(crate) fn completion(
 }
 pub(crate) fn consume(db: &mut Db, events: &mut EventBus, id: &str) {
     if let Some(message) = db.messages.iter_mut().find(|m| m.id == id)
-        && let MessageContent::Flow { flow, .. } = &mut message.content
+        && let Some(flow) = message.content.flow_mut()
     {
         flow.completed = true;
         events.publish(EventKind::MessageChanged(message.clone()));

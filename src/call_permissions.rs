@@ -33,24 +33,93 @@ pub(crate) fn calling_enabled(db: &Db, phone: &str) -> bool {
         .is_some_and(|settings| settings.calling().enabled())
 }
 
-pub(crate) const fn is_request(content: &MessageContent) -> bool {
-    matches!(
-        content,
+/// A free-form `call_permission_request` or a template with that component; Meta
+/// counts both toward the same request limits.
+pub(crate) fn is_request(content: &MessageContent) -> bool {
+    match content {
         MessageContent::Rich {
             rich: RichContent::Interactive(interactive),
             ..
-        } if matches!(interactive.action, crate::interactive::Action::CallPermission { .. })
-    )
+        } => matches!(
+            interactive.action,
+            crate::interactive::Action::CallPermission { .. }
+        ),
+        MessageContent::Template { template, .. } => template.call_permission_request,
+        _ => false,
+    }
 }
 
-pub(crate) const fn is_call_button(content: &MessageContent) -> bool {
-    matches!(
-        content,
+/// A free-form `voice_call` message or a template with a call button.
+pub(crate) fn is_call_button(content: &MessageContent) -> bool {
+    call_button(content).is_some()
+}
+
+/// A call button's lifetime in minutes and its tracking payload. Meta: the free-form
+/// button lasts 10080 minutes unless `ttl_minutes` says otherwise.
+pub(crate) fn call_button(content: &MessageContent) -> Option<(u32, Option<&str>)> {
+    use crate::template_send::{RenderedButton, VOICE_CALL_DEFAULT_TTL_MINUTES};
+    match content {
         MessageContent::Rich {
             rich: RichContent::Interactive(interactive),
             ..
-        } if matches!(interactive.action, crate::interactive::Action::VoiceCall { .. })
-    )
+        } => match &interactive.action {
+            crate::interactive::Action::VoiceCall { parameters, .. } => {
+                let parameters = parameters.as_ref();
+                Some((
+                    parameters
+                        .and_then(|parameters| parameters.ttl_minutes)
+                        .and_then(|ttl| u32::try_from(ttl).ok())
+                        .unwrap_or(VOICE_CALL_DEFAULT_TTL_MINUTES),
+                    parameters.and_then(|parameters| parameters.payload.as_deref()),
+                ))
+            }
+            _ => None,
+        },
+        MessageContent::Template { template, .. } => {
+            template.buttons.iter().find_map(|button| match button {
+                RenderedButton::VoiceCall {
+                    ttl_minutes,
+                    payload,
+                    ..
+                } => Some((*ttl_minutes, payload.as_deref())),
+                _ => None,
+            })
+        }
+        _ => None,
+    }
+}
+
+/// The payload of the call button a user taps: a delivered call button message in
+/// this conversation whose button has not expired, counting `ttl_minutes` from the
+/// message's acceptance.
+pub(crate) fn tapped_call_button(
+    db: &Db,
+    phone: &str,
+    wa_id: &str,
+    message_id: &str,
+    now: u64,
+) -> Result<Option<String>, EngineError> {
+    let message = db
+        .messages
+        .iter()
+        .find(|message| {
+            message.id == message_id
+                && message.phone_number_id == phone
+                && message.wa_id == wa_id
+                && message.direction == crate::model::Direction::Outbound
+                && message.status.is_delivered()
+        })
+        .ok_or(EngineError::Invalid(
+            "A call button tap must reference a retained, delivered message in this conversation.",
+        ))?;
+    let (ttl_minutes, payload) = call_button(&message.content).ok_or(EngineError::Invalid(
+        "The referenced message has no call button.",
+    ))?;
+    let sent: u64 = message.timestamp.parse().unwrap_or_default();
+    if now > sent.saturating_add(u64::from(ttl_minutes) * 60) {
+        return Err(EngineError::Invalid("The call button has expired."));
+    }
+    Ok(payload.map(str::to_owned))
 }
 
 /// A business may send a request only with calling enabled, without a permanent

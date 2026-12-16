@@ -71,6 +71,10 @@ pub struct Call {
     pub answer_sdp: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub biz_opaque_callback_data: Option<String>,
+    /// The `payload` of the call button a user-initiated call was placed from; Meta
+    /// returns it as `cta_payload` in `connect` and `terminate`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cta_payload: Option<String>,
 }
 
 /// The terminate event an ending produces.
@@ -80,6 +84,7 @@ pub struct Ending {
     /// `start_time`, `end_time` and `duration`, present only for an answered call.
     pub answered: Option<(u64, u64, u64)>,
     pub biz_opaque_callback_data: Option<String>,
+    pub cta_payload: Option<String>,
 }
 
 /// Why a business action was refused. The messages are the `error_data.details` Palomar
@@ -116,6 +121,7 @@ impl Call {
             end_reason: None,
             answer_sdp: None,
             biz_opaque_callback_data: None,
+            cta_payload: None,
         }
     }
 
@@ -244,6 +250,7 @@ impl Call {
             timestamp: now,
             answered,
             biz_opaque_callback_data: self.biz_opaque_callback_data.clone(),
+            cta_payload: self.cta_payload.clone(),
         }
     }
 }

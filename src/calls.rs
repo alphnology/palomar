@@ -31,62 +31,76 @@ const CONNECT_DELAY: Duration = Duration::from_secs(1);
 
 impl AppState {
     /// A simulated user calls a business number: Meta sends `connect` with the user's SDP
-    /// offer and the call rings until answered, ended or timed out.
-    pub(crate) fn start_user_call(&self, phone: &str, wa_id: &str) -> Result<Call, EngineError> {
-        let call =
-            self.mutate(|db, events| {
-                self.ensure_running()?;
-                validate_phone(db, phone)?;
-                let name = db
-                    .sessions
-                    .get(wa_id)
-                    .filter(|session| session.online)
-                    .map(|session| session.name.clone())
-                    .ok_or(EngineError::Invalid(
-                        "The simulated user must exist and be online to call.",
-                    ))?;
-                if !crate::call_permissions::calling_enabled(db, phone) {
-                    return Err(EngineError::Invalid(
-                        "Calling is not enabled on this business number.",
-                    ));
-                }
-                if crate::contacts::is_blocked(db, phone, wa_id) {
-                    return Err(EngineError::Invalid(
-                        "This business number has blocked the simulated user.",
-                    ));
-                }
-                if db.calls.iter().any(|call| {
-                    call.active() && call.phone_number_id == phone && call.wa_id == wa_id
-                }) {
-                    return Err(EngineError::Invalid(
-                        "This user already has a call with this business number.",
-                    ));
-                }
-                let call = Call::user_initiated(
-                    self.resource_id("wacid.palomar"),
-                    phone.into(),
-                    wa_id.into(),
-                    self.now(),
-                );
-                let waba = db.phone_waba(phone)?.to_owned();
-                let caller = Caller { wa_id, name: &name };
-                let value = user_connect(
-                    db,
-                    &waba,
-                    phone,
-                    &caller,
-                    &call.id,
-                    &call.created_at.to_string(),
-                );
-                let webhook = self.call_webhook(&waba, call.created_at, &value)?;
-                let callback = self.callback_permission(db, &waba, &call, &caller)?;
-                store(db, events, call.clone());
-                self.record_webhook(db, events, webhook);
-                if let Some(callback) = callback {
-                    self.record_webhook(db, events, callback);
-                }
-                Ok(call)
-            })?;
+    /// offer and the call rings until answered, ended or timed out. A call placed from a
+    /// call button names that message and carries its payload as `cta_payload`.
+    pub(crate) fn start_user_call(
+        &self,
+        phone: &str,
+        wa_id: &str,
+        button: Option<&str>,
+    ) -> Result<Call, EngineError> {
+        let call = self.mutate(|db, events| {
+            self.ensure_running()?;
+            validate_phone(db, phone)?;
+            let name = db
+                .sessions
+                .get(wa_id)
+                .filter(|session| session.online)
+                .map(|session| session.name.clone())
+                .ok_or(EngineError::Invalid(
+                    "The simulated user must exist and be online to call.",
+                ))?;
+            if !crate::call_permissions::calling_enabled(db, phone) {
+                return Err(EngineError::Invalid(
+                    "Calling is not enabled on this business number.",
+                ));
+            }
+            if crate::contacts::is_blocked(db, phone, wa_id) {
+                return Err(EngineError::Invalid(
+                    "This business number has blocked the simulated user.",
+                ));
+            }
+            if db
+                .calls
+                .iter()
+                .any(|call| call.active() && call.phone_number_id == phone && call.wa_id == wa_id)
+            {
+                return Err(EngineError::Invalid(
+                    "This user already has a call with this business number.",
+                ));
+            }
+            let cta_payload = button
+                .map(|id| {
+                    crate::call_permissions::tapped_call_button(db, phone, wa_id, id, self.now())
+                })
+                .transpose()?
+                .flatten();
+            let mut call = Call::user_initiated(
+                self.resource_id("wacid.palomar"),
+                phone.into(),
+                wa_id.into(),
+                self.now(),
+            );
+            call.cta_payload = cta_payload;
+            let waba = db.phone_waba(phone)?.to_owned();
+            let caller = Caller { wa_id, name: &name };
+            let value = user_connect(
+                db,
+                &waba,
+                phone,
+                &caller,
+                (&call.id, call.cta_payload.as_deref()),
+                &call.created_at.to_string(),
+            );
+            let webhook = self.call_webhook(&waba, call.created_at, &value)?;
+            let callback = self.callback_permission(db, &waba, &call, &caller)?;
+            store(db, events, call.clone());
+            self.record_webhook(db, events, webhook);
+            if let Some(callback) = callback {
+                self.record_webhook(db, events, callback);
+            }
+            Ok(call)
+        })?;
         self.spawn_ring_timeout(call.id.clone());
         Ok(call)
     }

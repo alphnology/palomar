@@ -54,6 +54,12 @@ documents no error). More than 100 names or a list that isn't one also fails wit
 code 100. If the copies wouldn't fit in Palomar's 64-Flow bound, nothing is copied and
 the request fails with HTTP 429.
 
+### Flows in templates
+
+A template's `FLOW` button opens a published Flow, and its `flow_json` creates one; see
+[Flow, call and contact buttons](templates.md#flow-call-and-contact-buttons). A template
+message opens and completes its Flow like a Flow message.
+
 Validation covers JSON syntax, basic version/screens/layout shape, unique screen
 IDs, terminal screens, and navigation targets. It does **not** replace Meta's full
 schema, version, or policy validation. Emulator bounds are 64 Flows, 256 KiB per

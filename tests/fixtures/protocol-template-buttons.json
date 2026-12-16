@@ -1,0 +1,260 @@
+[
+  {
+    "id": 1,
+    "type": "template_changed",
+    "data": {
+      "waba_id": "1000000000000101",
+      "id": "2000000000000030",
+      "name": "buttons",
+      "language": "en_US",
+      "category": "UTILITY",
+      "parameter_format": "POSITIONAL",
+      "status": "APPROVED",
+      "components": [
+        {
+          "type": "BODY",
+          "text": "Choose"
+        },
+        {
+          "type": "BUTTONS",
+          "buttons": [
+            {
+              "type": "FLOW",
+              "text": "Open flow!",
+              "flow_id": "1000000000000901",
+              "flow_action": "navigate",
+              "navigate_screen": "WELCOME"
+            },
+            {
+              "type": "VOICE_CALL",
+              "text": "Call Now",
+              "ttl_minutes": 1440
+            },
+            {
+              "type": "REQUEST_CONTACT_INFO"
+            }
+          ]
+        }
+      ],
+      "rejected_reason": null
+    }
+  },
+  {
+    "id": 2,
+    "type": "template_changed",
+    "data": {
+      "waba_id": "1000000000000101",
+      "id": "2000000000000031",
+      "name": "permission",
+      "language": "en_US",
+      "category": "MARKETING",
+      "parameter_format": "POSITIONAL",
+      "status": "APPROVED",
+      "components": [
+        {
+          "type": "BODY",
+          "text": "Can we call you?"
+        },
+        {
+          "type": "call_permission_request"
+        }
+      ],
+      "rejected_reason": null
+    }
+  },
+  {
+    "id": 3,
+    "type": "template_changed",
+    "data": {
+      "waba_id": "1000000000000101",
+      "id": "2000000000000032",
+      "name": "offer",
+      "language": "en_US",
+      "category": "MARKETING",
+      "parameter_format": "POSITIONAL",
+      "status": "APPROVED",
+      "components": [
+        {
+          "type": "limited_time_offer",
+          "limited_time_offer": {
+            "text": "Expiring offer!",
+            "has_expiration": true
+          }
+        },
+        {
+          "type": "BODY",
+          "text": "Use the code"
+        },
+        {
+          "type": "BUTTONS",
+          "buttons": [
+            {
+              "type": "COPY_CODE",
+              "example": "CARIBE25"
+            }
+          ]
+        }
+      ],
+      "rejected_reason": null
+    }
+  },
+  {
+    "id": 4,
+    "type": "message_changed",
+    "data": {
+      "waba_id": "1000000000000101",
+      "id": "wamid.template-buttons-0",
+      "phone_number_id": "1000000000000201",
+      "wa_id": "15551230001",
+      "direction": "outbound",
+      "body": "Choose",
+      "template": {
+        "id": "2000000000000030",
+        "name": "buttons",
+        "language": "en_US",
+        "category": "UTILITY",
+        "header": null,
+        "footer": null,
+        "buttons": [
+          {
+            "type": "flow",
+            "text": "Open flow!"
+          },
+          {
+            "type": "voice_call",
+            "text": "Call Now",
+            "ttl_minutes": 100,
+            "payload": "payload data"
+          },
+          {
+            "type": "request_contact_info"
+          }
+        ],
+        "flow": {
+          "id": "1000000000000901",
+          "name": "welcome",
+          "mode": "published",
+          "token": "FLOW_TOKEN",
+          "cta": "Open flow!",
+          "header": null,
+          "footer": null,
+          "screen": "WELCOME",
+          "data": {},
+          "definition": {
+            "version": "7.3",
+            "screens": [
+              {
+                "id": "WELCOME",
+                "terminal": true,
+                "data": {},
+                "layout": {
+                  "type": "SingleColumnLayout",
+                  "children": [
+                    {
+                      "type": "TextHeading",
+                      "text": "Hello"
+                    },
+                    {
+                      "type": "Footer",
+                      "label": "Complete",
+                      "on-click-action": {
+                        "name": "complete",
+                        "payload": {}
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      },
+      "status": "delivered",
+      "timestamp": "1700000000",
+      "error": null,
+      "callback_data": null,
+      "reply_to": null
+    }
+  },
+  {
+    "id": 5,
+    "type": "message_changed",
+    "data": {
+      "waba_id": "1000000000000101",
+      "id": "wamid.template-buttons-1",
+      "phone_number_id": "1000000000000201",
+      "wa_id": "15551230001",
+      "direction": "outbound",
+      "body": "Can we call you?",
+      "template": {
+        "id": "2000000000000031",
+        "name": "permission",
+        "language": "en_US",
+        "category": "MARKETING",
+        "header": null,
+        "footer": null,
+        "call_permission_request": true
+      },
+      "status": "delivered",
+      "timestamp": "1700000000",
+      "error": null,
+      "callback_data": null,
+      "reply_to": null
+    }
+  },
+  {
+    "id": 6,
+    "type": "message_changed",
+    "data": {
+      "waba_id": "1000000000000101",
+      "id": "wamid.template-buttons-2",
+      "phone_number_id": "1000000000000201",
+      "wa_id": "15551230001",
+      "direction": "outbound",
+      "body": "Use the code",
+      "template": {
+        "id": "2000000000000032",
+        "name": "offer",
+        "language": "en_US",
+        "category": "MARKETING",
+        "header": null,
+        "footer": null,
+        "buttons": [
+          {
+            "type": "copy_code",
+            "code": "CARIBE25"
+          }
+        ],
+        "limited_time_offer": {
+          "text": "Expiring offer!",
+          "has_expiration": true,
+          "expiration_time_ms": 1698562800000
+        },
+        "tap_target_configuration": [
+          {
+            "url": "https://www.luckyshrubs.com/",
+            "title": "Offer Details"
+          }
+        ]
+      },
+      "status": "delivered",
+      "timestamp": "1700000000",
+      "error": null,
+      "callback_data": null,
+      "reply_to": null
+    }
+  },
+  {
+    "id": 7,
+    "type": "call_changed",
+    "data": {
+      "id": "wacid.template-buttons",
+      "phone_number_id": "1000000000000201",
+      "wa_id": "15551230001",
+      "direction": "USER_INITIATED",
+      "state": "ringing",
+      "created_at": 1700000000,
+      "cta_payload": "payload data"
+    }
+  }
+]

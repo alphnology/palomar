@@ -43,7 +43,10 @@ Local administration and SSE use `/_palomar/*`.
 - `POST /_palomar/sessions/{wa_id}/calls`: the simulated user calls a business number
   (`phone_number_id`, default the seeded number) whose calling is enabled; sends the
   `calls` `connect` webhook. One call per user and number at a time. A call nobody
-  answers ends after 45 seconds (Meta allows 30 to 60).
+  answers ends after 45 seconds (Meta allows 30 to 60). With `message_id`, the user
+  taps the call button of that delivered `voice_call` message or call button template:
+  the button must not have expired, and its `payload` becomes the call's `cta_payload`
+  in `connect` and `terminate`.
 - `POST /_palomar/sessions/{wa_id}/messages` with an interactive `call_permission_reply`
   (`response` `accept` or `reject`, and `is_permanent` when accepting): the user answers
   a call permission request (`context.message_id`), or decides from the business profile
@@ -115,7 +118,9 @@ Local administration and SSE use `/_palomar/*`.
 - `GET/POST/DELETE /{version}/{phone}/block_users`: manage a per-number block list.
 - `GET/POST/DELETE /{version}/{phone}/message_qrdls`: manage local QR preview records.
 - `GET/DELETE /{version}/{phone}/message_qrdls/{code}`: read/delete a specific record.
-- `GET/POST/DELETE /{version}/{waba}/message_templates`: list/create/delete templates.
+- `GET/POST/DELETE /{version}/{waba}/message_templates`: list/create/delete templates,
+  including Flow, call and contact information buttons, call permission request and
+  limited-time offer components. Template sends also take `tap_target_configuration`.
 - `POST /{version}/{waba}/message_templates/archive` and `/unarchive`: archive or
   restore up to 100 templates.
 - `POST /{version}/{waba}/upsert_message_templates`: create or update a copy code

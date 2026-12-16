@@ -819,23 +819,24 @@ pub(crate) fn check_contact_request(
                 && message.wa_id == recipient
                 && message.direction == Direction::Outbound
                 && message.status.is_delivered()
-                && matches!(
-                    &message.content,
+                && match &message.content {
                     MessageContent::Rich {
-                        rich: RichContent::Interactive(Interactive {
-                            action: Action::RequestContactInfo { .. },
-                            ..
-                        }),
+                        rich: RichContent::Interactive(Interactive { action, .. }),
                         ..
-                    }
-                )
+                    } => matches!(action, Action::RequestContactInfo { .. }),
+                    // A template's REQUEST_CONTACT_INFO button shares the same way.
+                    MessageContent::Template { template, .. } => template
+                        .buttons
+                        .contains(&crate::template_send::RenderedButton::RequestContactInfo),
+                    _ => false,
+                }
         })
     });
     if requested {
         Ok(())
     } else {
         Err(EngineError::Invalid(
-            "share_contact_info must answer a retained, delivered request_contact_info message in this conversation.",
+            "share_contact_info must answer a retained, delivered request_contact_info message or template button in this conversation.",
         ))
     }
 }
@@ -980,6 +981,21 @@ impl Reply {
         // A permission decision from the business profile carries no context.
         if matches!(self, Self::CallPermissionReply { .. }) && target.is_none() {
             return Ok(());
+        }
+        // A call permission request template is answered like the interactive request.
+        if let Some(crate::model::Message {
+            content: MessageContent::Template { template, .. },
+            ..
+        }) = message
+            && matches!(self, Self::CallPermissionReply { .. })
+        {
+            return if template.call_permission_request {
+                Ok(())
+            } else {
+                Err(EngineError::Invalid(
+                    "A call_permission_reply must answer a call_permission_request.",
+                ))
+            };
         }
         let Some(crate::model::Message {
             content:

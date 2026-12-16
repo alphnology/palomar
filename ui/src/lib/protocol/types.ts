@@ -50,12 +50,28 @@ export type TemplateComponent =
       };
     }
   | { type: "FOOTER"; text: string }
-  | { type: "BUTTONS"; buttons: TemplateButton[] };
+  | { type: "BUTTONS"; buttons: TemplateButton[] }
+  // Meta spells these two component types in lowercase.
+  | { type: "call_permission_request" }
+  | {
+      type: "limited_time_offer";
+      limited_time_offer: { text: string; has_expiration?: boolean };
+    };
 export type TemplateButton =
   | { type: "QUICK_REPLY"; text: string }
   | { type: "URL"; text: string; url: string; example?: string[] }
   | { type: "PHONE_NUMBER"; text: string; phone_number: string }
-  | { type: "COPY_CODE"; example: string };
+  | { type: "COPY_CODE"; example: string }
+  // A stored FLOW button names its Flow by ID only.
+  | {
+      type: "FLOW";
+      text: string;
+      flow_id: string;
+      flow_action?: "navigate" | "data_exchange";
+      navigate_screen?: string;
+    }
+  | { type: "VOICE_CALL"; text?: string; ttl_minutes?: number }
+  | { type: "REQUEST_CONTACT_INFO" };
 export interface Template {
   waba_id: string;
   id: string;
@@ -153,6 +169,8 @@ export interface Call {
     | "not_answered";
   answer_sdp?: string;
   biz_opaque_callback_data?: string;
+  /** The payload of the call button the user called from. */
+  cta_payload?: string;
 }
 export interface RequestLog {
   timestamp?: string;
@@ -184,6 +202,22 @@ export interface RenderedTemplate {
   header_attachment?: HeaderAttachment;
   footer: string | null;
   buttons?: RenderedButton[];
+  limited_time_offer?: RenderedOffer;
+  /** Turns the message into a tappable link with a custom title. */
+  tap_target_configuration?: TapTarget[];
+  call_permission_request?: boolean;
+  /** The Flow a FLOW button opens. */
+  flow?: import("./flows").SentFlow;
+}
+export interface RenderedOffer {
+  text: string;
+  has_expiration?: boolean;
+  /** The offer code's expiration, in UNIX milliseconds. */
+  expiration_time_ms: number;
+}
+export interface TapTarget {
+  url: string;
+  title: string;
 }
 // A media header resolved from an upload, a link Palomar downloads before sending, or a map.
 export type HeaderAttachment =
@@ -195,7 +229,10 @@ export type RenderedButton =
   | { type: "url"; text: string; url: string }
   | { type: "phone_number"; text: string; phone_number: string }
   | { type: "copy_code"; code: string }
-  | { type: "otp"; text: string; code: string };
+  | { type: "otp"; text: string; code: string }
+  | { type: "flow"; text: string }
+  | { type: "voice_call"; text: string; ttl_minutes: number; payload?: string }
+  | { type: "request_contact_info" };
 export interface ButtonReply {
   payload: string;
   text: string;

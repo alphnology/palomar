@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Button } from "../../components/ui/Primitives";
 import { request, readJson } from "../../lib/api/client";
 import { object } from "../../lib/protocol/flows";
+import { messageFlow } from "../../lib/protocol/messages";
 import type { Message } from "../../protocol";
 import { FlowScreenForm } from "./FlowPlayer";
 import { checkForm, initialForm } from "./runtime";
@@ -133,7 +134,7 @@ export function EndpointPlayer({
         setState(result);
         return;
       }
-      const screen = message.flow!.definition.screens.find(
+      const screen = messageFlow(message)!.definition.screens.find(
         (s) => s.id === result.frame?.screen,
       );
       if (!screen || !result.frame)
@@ -187,7 +188,7 @@ export function EndpointPlayer({
         </Button>
       </div>
     );
-  const screen = message.flow!.definition.screens.find(
+  const screen = messageFlow(message)!.definition.screens.find(
     (s) => s.id === state?.frame?.screen,
   );
   if (!screen || !state?.frame)
