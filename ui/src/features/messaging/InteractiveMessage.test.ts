@@ -185,3 +185,61 @@ it("offers the user WhatsApp's three call permission answers", async () => {
   expect(html).toContain("Don&#x27;t allow");
   expect(sent).toEqual([]);
 });
+
+it("renders voice call, address, contact request and carousel messages", () => {
+  const render = (data: unknown) =>
+    renderToStaticMarkup(
+      createElement(InteractiveMessage, {
+        message: {
+          rich: { type: "interactive", data },
+          id: "m1",
+        } as unknown as Message,
+        disabled: false,
+        reply: async () => {},
+      }),
+    );
+  const call = {
+    type: "voice_call",
+    body: { text: "Call us" },
+    action: { name: "voice_call" },
+  };
+  expect(isInteractive(call)).toBe(true);
+  expect(render(call)).toContain("Call Now");
+  const address = {
+    type: "address_message",
+    body: { text: "Your address" },
+    action: {
+      name: "address_message",
+      parameters: { country: "IN", values: { city: "Mumbai" } },
+    },
+  };
+  expect(isInteractive(address)).toBe(true);
+  expect(render(address)).toContain("city: Mumbai");
+  const contact = {
+    type: "request_contact_info",
+    body: { text: "Share your contact" },
+    action: { name: "request_contact_info" },
+  };
+  expect(isInteractive(contact)).toBe(true);
+  expect(render(contact)).toContain("Share phone number");
+  const carousel = {
+    type: "carousel",
+    body: { text: "Products" },
+    action: {
+      cards: [1, 0].map((index) => ({
+        card_index: index,
+        type: "product",
+        action: { product_retailer_id: `sku${index}`, catalog_id: "301" },
+      })),
+    },
+  };
+  expect(isInteractive(carousel)).toBe(true);
+  const html = render(carousel);
+  expect(html.indexOf("sku0")).toBeLessThan(html.indexOf("sku1"));
+  expect(
+    isInteractive({
+      ...carousel,
+      action: { cards: carousel.action.cards.slice(1) },
+    }),
+  ).toBe(false);
+});

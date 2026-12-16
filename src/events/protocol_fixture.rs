@@ -358,3 +358,53 @@ fn static_flow_messages_match_the_shared_fixture() {
         encoded
     );
 }
+
+#[test]
+fn interactive_messages_match_the_shared_fixture() {
+    use crate::{
+        interactive::Interactive,
+        model::Direction,
+        rich_messages::{ContactShare, RichContent},
+    };
+    use serde_json::json;
+    let interactive = [
+        json!({"type":"voice_call","body":{"text":"Call us"},"action":{"name":"voice_call","parameters":{"display_text":"Call on WhatsApp","ttl_minutes":100,"payload":"payload data"}}}),
+        json!({"type":"address_message","body":{"text":"Your address"},"action":{"name":"address_message","parameters":{"country":"IN","values":{"name":"Ana","in_pin_code":"400063"},"saved_addresses":[{"id":"address1","value":{"city":"Mumbai","building_name":""}}],"validation_errors":{"in_pin_code":"We could not locate this pin code."}}}}),
+        json!({"type":"request_contact_info","body":{"text":"Share your contact"},"action":{"name":"request_contact_info"}}),
+        json!({"type":"carousel","body":{"text":"Products"},"action":{"cards":[{"card_index":0,"type":"product","action":{"product_retailer_id":"sku1","catalog_id":"1000000000000301"}},{"card_index":1,"type":"product","action":{"product_retailer_id":"sku2","catalog_id":"1000000000000301"}}]}}),
+        json!({"type":"carousel","body":{"text":"New arrivals"},"action":{"cards":[{"card_index":0,"type":"cta_url","header":{"type":"image","image":{"link":"https://example.test/a.jpeg"}},"body":{"text":"First"},"action":{"name":"cta_url","parameters":{"display_text":"Buy now","url":"https://example.test/a"}}},{"card_index":1,"type":"cta_url","header":{"type":"video","video":{"link":"https://example.test/b.mp4"}},"action":{"buttons":[{"type":"quick_reply","quick_reply":{"id":"b","title":"More"}}]}}]}}),
+    ];
+    let mut events: Vec<Event> = interactive
+        .into_iter()
+        .map(|value| RichContent::Interactive(serde_json::from_value::<Interactive>(value).unwrap()))
+        .chain([RichContent::ContactShare(ContactShare {
+            wa_id: "15551230001".into(),
+        })])
+        .enumerate()
+        .map(|(index, rich)| {
+            let mut message: Message = serde_json::from_value(json!({"id":format!("wamid.interactive-fixture-{index}"),"waba_id":WABA_ID,"phone_number_id":PHONE_ID,"wa_id":"15551230001","direction":"outbound","body":"","status":"delivered","timestamp":"1700000000","error":null,"callback_data":null,"reply_to":null})).unwrap();
+            message.content = rich.into_message();
+            Event {
+                id: index as u64 + 1,
+                kind: EventKind::MessageChanged(message),
+            }
+        })
+        .collect();
+    if let Some(Event {
+        kind: EventKind::MessageChanged(share),
+        ..
+    }) = events.last_mut()
+    {
+        share.direction = Direction::Inbound;
+    }
+    let encoded = serde_json::to_string_pretty(&events).unwrap() + "\n";
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/protocol-interactive-messages.json");
+    if std::env::var("PALOMAR_UPDATE_PROTOCOL_FIXTURES").as_deref() == Ok("1") {
+        std::fs::write(&path, &encoded).unwrap();
+    }
+    assert_eq!(
+        std::fs::read_to_string(path).expect("Regenerate protocol fixtures"),
+        encoded
+    );
+}

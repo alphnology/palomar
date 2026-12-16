@@ -81,7 +81,27 @@ async fn structured_messages_round_trip_and_match_inbound_envelopes() {
         .unwrap();
         let message = &body["entry"][0]["changes"][0]["value"]["messages"][0];
         assert_eq!(message["type"], kind);
-        assert_eq!(message[kind], inbound["data"]["rich"]["data"]);
+        let mut expected = inbound["data"]["rich"]["data"].clone();
+        // A contact the user shares directly carries Meta's origin and its vCard.
+        if kind == "contacts" {
+            for (contact, sent) in expected
+                .as_array_mut()
+                .unwrap()
+                .iter_mut()
+                .zip(message[kind].as_array().unwrap())
+            {
+                assert_eq!(sent["origin"], "other");
+                assert!(
+                    sent["vcard"]
+                        .as_str()
+                        .unwrap()
+                        .starts_with("BEGIN:VCARD\r\n")
+                );
+                contact["origin"] = sent["origin"].clone();
+                contact["vcard"] = sent["vcard"].clone();
+            }
+        }
+        assert_eq!(message[kind], expected);
         assert!(message.get("text").is_none());
         payload["messaging_product"] = json!("whatsapp");
         payload["to"] = json!("15551230001");

@@ -280,6 +280,11 @@ impl Params {
                 )),
                 context: self.message_context()?,
             }
+        } else if self.string("type")? == Some("share_contact_info") {
+            Outbound {
+                content: Submission::ContactShare,
+                context: self.message_context()?,
+            }
         } else if self.string("type")? == Some("button") {
             Outbound {
                 content: Submission::Rich(crate::rich_messages::RichContent::Button(

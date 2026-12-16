@@ -202,6 +202,8 @@ pub(crate) enum Submission {
     Flow(Box<crate::flows::messaging::Send>),
     FlowCompletion(crate::flows::messaging::Completion),
     EndpointCompletion,
+    /// A simulated tap on a `request_contact_info` button.
+    ContactShare,
     Rich(crate::rich_messages::RichContent),
     Text(String),
     Template(crate::template_send::TemplateSend),
@@ -219,12 +221,15 @@ impl Submission {
     fn resolve(self, db: &Db, phone: &str) -> Result<MessageContent, EngineError> {
         match self {
             Self::Flow(send) => send.render(db, phone),
-            Self::EndpointCompletion | Self::FlowCompletion(_) => Err(EngineError::Invalid(
-                "Flow completions are simulator actions only.",
-            )),
+            Self::EndpointCompletion | Self::FlowCompletion(_) | Self::ContactShare => {
+                Err(EngineError::Invalid(
+                    "Flow completions and contact shares are simulator actions only.",
+                ))
+            }
             Self::Rich(rich) => {
                 if let crate::rich_messages::RichContent::Interactive(interactive) = &rich {
                     interactive.check_media(db, phone)?;
+                    interactive.check_catalog(db, phone)?;
                 }
                 Ok(rich.into_message())
             }
@@ -264,6 +269,13 @@ impl AppState {
             let permission_request = crate::call_permissions::is_request(&content);
             if permission_request {
                 crate::call_permissions::check_request(db, phone, recipient, self.now())?;
+            }
+            // Meta's Direct Send page documents 138000 for a call button sent with calling
+            // off; Palomar applies it to the standard send too.
+            if crate::call_permissions::is_call_button(&content)
+                && !crate::call_permissions::calling_enabled(db, phone)
+            {
+                return Err(EngineError::Calling(CallingCode::Disabled));
             }
             let eviction = ensure_room(db, &content)?;
             let waba = db.phone_waba(phone)?.to_owned();
@@ -549,10 +561,20 @@ impl AppState {
                 && !reaction.valid_target(db, phone, recipient, self.now()) {
                     return Err(EngineError::Invalid("Reaction target must be a retained, delivered message in this conversation within 30 days, and cannot be another reaction."));
                 }
+            // Meta's sample contacts webhook for a tap carries no context, so the request is
+            // checked here and not quoted.
+            let mut input = input;
+            if matches!(input.content, Submission::ContactShare) {
+                crate::interactive::check_contact_request(
+                    db,
+                    phone,
+                    recipient,
+                    input.context.reply_to.take().as_deref(),
+                )?;
+            }
             // Either completion consumes its invitation, so a Flow is submitted at most once.
             let flow_parent=matches!(&input.content,Submission::EndpointCompletion|Submission::FlowCompletion(_)).then(||input.context.reply_to.clone()).flatten();
             // A call permission answer updates the user's permissions once accepted.
-            let mut input = input;
             let permissions = match &mut input.content {
                 Submission::Rich(crate::rich_messages::RichContent::Reply(
                     crate::interactive::Reply::CallPermissionReply {
@@ -571,6 +593,10 @@ impl AppState {
             let content = match input.content {
                 Submission::EndpointCompletion=>crate::flows::forms::completion(db,flow_parent.as_deref().ok_or(EngineError::Invalid("Flow invitation is required."))?,phone,recipient)?,
                 Submission::FlowCompletion(completion) => completion.render(db,phone,recipient,input.context.reply_to.as_deref())?,
+                Submission::ContactShare => crate::rich_messages::RichContent::ContactShare(
+                    crate::rich_messages::ContactShare { wa_id: recipient.to_owned() },
+                )
+                .into_message(),
                 content => content.resolve(db,phone)?,
             };
             let eviction = ensure_room(db, &content)?;

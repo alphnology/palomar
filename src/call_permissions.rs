@@ -43,6 +43,16 @@ pub(crate) const fn is_request(content: &MessageContent) -> bool {
     )
 }
 
+pub(crate) const fn is_call_button(content: &MessageContent) -> bool {
+    matches!(
+        content,
+        MessageContent::Rich {
+            rich: RichContent::Interactive(interactive),
+            ..
+        } if matches!(interactive.action, crate::interactive::Action::VoiceCall { .. })
+    )
+}
+
 /// A business may send a request only with calling enabled, without a permanent
 /// permission in force, and within the request limits.
 pub(crate) fn check_request(

@@ -358,6 +358,8 @@ function rich(value: unknown): value is RichContent {
       typeof value.data.response_json === "string"
     );
   if (value.type === "reply") return isInteractiveReply(value.data);
+  if (value.type === "contact_share")
+    return record(value.data) && typeof value.data.wa_id === "string";
   if (value.type === "button")
     return (
       record(value.data) &&

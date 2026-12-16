@@ -235,6 +235,8 @@ export type RichContent =
   | { type: "reply"; data: InteractiveReply }
   | { type: "location"; data: Location }
   | { type: "contacts"; data: Contact[] }
+  /** The user's own number, shared by tapping a request_contact_info button. */
+  | { type: "contact_share"; data: { wa_id: string } }
   | { type: "button"; data: ButtonReply };
 export interface Message {
   waba_id?: string;
