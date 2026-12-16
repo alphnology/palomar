@@ -30,6 +30,11 @@ Local administration and SSE use `/_palomar/*`.
 - `POST /_palomar/media?phone_number_id=…`: store a file a simulated user will send
   (multipart `file`, optional `type`), owned by that business number; no Graph token.
 - `GET /{version}/{waba}/phone_numbers`: list business numbers.
+- `POST /{version}/{waba}/phone_numbers`: add an unverified business number (`cc`,
+  `phone_number`, `verified_name`); see [Accounts](accounts.md#adding-numbers-through-graph).
+- `POST /{version}/{waba}`: update the account's `name` and `timezone_id` (see
+  [Accounts](accounts.md#updating-a-waba)). Template insights and
+  `disable_marketing_messages_on_cloud_api` are not emulated and are refused.
 - `POST /{version}/{phone}/messages`: send text, media, location, contacts, reply buttons/lists, CTA URL buttons, location requests, voice call buttons, address messages, contact requests, media and product carousels, product, product list and catalog messages, reactions, or approved templates (see [Messaging](messaging.md#voice-call-buttons-address-messages-contact-requests-and-carousels)); mark inbound messages read. A Direct Send `category` other than `service` is refused (see [Messaging](messaging.md#direct-send-category)).
 - `POST /{version}/{phone}/marketing_messages`: send an approved MARKETING template through the Marketing Messages API. Other types and requests containing `status` fail with #100; other template categories fail with #134100. Mark messages read through `/messages`. `product_policy` (`CLOUD_API_FALLBACK` or `STRICT`) and boolean `message_activity_sharing` are validated; every number counts as onboarded, so the policy never reroutes.
 - `GET/POST /_palomar/sessions`: list/create simulated users.
@@ -82,6 +87,11 @@ Local administration and SSE use `/_palomar/*`.
   ice breakers, and commands; read them with `GET /{version}/{phone}?fields=conversational_automation`.
 - `GET/POST /{version}/{phone}/whatsapp_commerce_settings`: read and set the shopping
   cart and catalog storefront flags (see [Accounts](accounts.md#commerce-settings)).
+- `GET/POST /{version}/{phone}/business_compliance_info`: read and replace a number's
+  legal entity details (see [Accounts](accounts.md#business-compliance-information)).
+- `GET /{version}/{phone}?fields=official_business_account,is_official_business_account`:
+  every number reads `{"oba_status":"NOT_STARTED"}` and `false`. Official Business
+  Account applications (`/{phone}/official_business_account`) are not emulated.
 - `GET/POST /{version}/{phone}/settings`: read and update the Calling API settings
   (`calling.status`, `call_icon_visibility`, `call_hours`, `callback_permission_status`,
   `call_permission_mode`), validated as Meta documents. Only `calling` is emulated; SIP

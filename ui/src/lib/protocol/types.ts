@@ -126,7 +126,9 @@ export interface ConversationalAutomation {
 export interface PhoneSettings {
   registration: "registered" | "deregistered";
   verification:
-    { status: "verified" } | { status: "code_requested"; expires_at: number };
+    | { status: "verified" }
+    | { status: "unverified" }
+    | { status: "code_requested"; expires_at: number };
   two_step_enabled: boolean;
   profile: BusinessProfile;
   search_visibility: "VISIBLE" | "HIDDEN";

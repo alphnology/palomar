@@ -10,6 +10,7 @@ pub mod call_permissions;
 pub mod calling;
 pub mod calls;
 pub mod commerce;
+pub mod compliance;
 pub mod error_codes;
 pub mod flows;
 pub mod messages;

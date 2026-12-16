@@ -6,6 +6,7 @@ mod blocks;
 mod calling;
 mod calls;
 mod commerce;
+mod compliance;
 mod flows;
 mod media;
 mod messages;
@@ -17,6 +18,7 @@ pub(crate) mod qr;
 mod subscriptions;
 mod template_groups;
 mod templates;
+mod waba;
 
 use axum::{
     Extension, Json,
@@ -269,6 +271,18 @@ async fn dispatch(
     if matches!(kind, NodeKind::Media) && edge.is_none() {
         return media::node(state, trace, id, &method, &params);
     }
+    if kind == NodeKind::Waba
+        && method == Method::POST
+        && matches!(edge, None | Some("phone_numbers"))
+    {
+        return if edge.is_none() {
+            waba::update(state, id, &params)
+        } else {
+            waba::add_phone(state, id, &params)
+        }
+        .map(Json)
+        .map_err(|error| GraphError::engine(trace, error));
+    }
     if method != Method::GET {
         return Err(GraphError::invalid(
             trace,
@@ -295,6 +309,8 @@ fn phone_resource(
         automation::dispatch(state, id, method, params)
     } else if edge == Some("settings") {
         calling::dispatch(state, id, method, params)
+    } else if edge == Some("business_compliance_info") {
+        compliance::dispatch(state, id, method, params)
     } else if edge == Some("whatsapp_commerce_settings") {
         commerce::dispatch(state, id, method, params)
     } else if edge == Some("calls") {
@@ -343,11 +359,11 @@ fn read_node(
             json!({"id":phone.id,"display_phone_number":phone.display_number,"verified_name":phone.verified_name})
         }
         (NodeKind::Waba, None) => {
-            let name = &db.wabas.get(id).ok_or_else(missing)?.name;
+            let waba = db.wabas.get(id).ok_or_else(missing)?;
             if params.fields().is_some() {
-                nodes::waba_details(&db, id, name)
+                nodes::waba_details(&db, waba)
             } else {
-                json!({"id":id,"name":name})
+                json!({"id":id,"name":waba.name})
             }
         }
         (NodeKind::Business, None) => json!(db.businesses.get(id).ok_or_else(missing)?),

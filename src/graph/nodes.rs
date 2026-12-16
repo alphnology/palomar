@@ -56,11 +56,12 @@ pub(super) fn webhook_configuration(db: &Db, waba_id: &str, phone: &str) -> Valu
 }
 
 /// Every readable WABA field; callers trim it to the requested `fields`.
-pub(super) fn waba_details(db: &Db, id: &str, name: &str) -> Value {
+pub(super) fn waba_details(db: &Db, waba: &crate::accounts::Waba) -> Value {
+    let id = waba.id.as_str();
     let mut details = json!({
         "id": id,
-        "name": name,
-        "timezone_id": "1",
+        "name": waba.name,
+        "timezone_id": waba.timezone_id(),
         "message_template_namespace": template_namespace(id),
         "account_review_status": "APPROVED",
         "business_verification_status": "verified",

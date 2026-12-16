@@ -319,6 +319,10 @@ pub(super) fn details(state: &AppState, id: &str) -> Result<Value, EngineError> 
         "account_mode": "LIVE",
         "is_on_biz_app": false,
         "conversational_automation": settings.conversational_automation(),
+        // Official Business Account applications are not emulated, so no number has one:
+        // the status is the guide's example for a number without an application.
+        "is_official_business_account": false,
+        "official_business_account": {"oba_status": "NOT_STARTED"},
     });
     if let Some(change) = settings.name_change() {
         details["new_display_name"] = json!(change.display_name);

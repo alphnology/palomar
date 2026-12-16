@@ -89,6 +89,21 @@ start deregistered with no PIN; register them through the existing Graph lifecyc
 They appear immediately in portal controls, Graph WABA reads, and simulator selectors.
 Reset restores the original seed.
 
+### Adding numbers through Graph
+
+Meta's [registration guide](https://developers.facebook.com/documentation/business-messaging/whatsapp/solution-providers/registering-phone-numbers)
+adds a number with `POST /{waba}/phone_numbers` and `cc`, `phone_number` and
+`verified_name`, and answers only `{"id": …}`. The number starts deregistered and
+`NOT_VERIFIED`, so it goes through `request_code`, `verify_code` (`123456`) and
+`register` before it can send. Meta's guide requires `cc` and its
+[reference](https://developers.facebook.com/documentation/business-messaging/whatsapp/reference/whatsapp-business-account/phone-number-management-api)
+does not; Palomar requires it (1 to 3 digits). Meta gives no rule for combining the two,
+so a `phone_number` that already starts with `cc` is used as is and any other is
+prefixed with it. Names follow the control route's 1–100-character limit, which is
+Palomar's own. A duplicate number, a missing or malformed field and a too-long name fail
+with code 100; `migrate_phone_number=true` and `preverified_id` are refused, since
+On-Premises migration and pre-verified numbers are not emulated.
+
 ## Phone lifecycle and business profiles
 
 The portal's **Business numbers** panel provides lifecycle controls and profile
@@ -144,6 +159,11 @@ Meta lists that value but does not document when it applies. `account_mode` is
 WhatsApp Business app ones). `last_onboarded_time` is accepted but never returned,
 because it dates Embedded Signup onboarding, which Palomar does not emulate. The same
 fields work on `GET /{waba}/phone_numbers`, and an unknown field fails either read.
+`is_official_business_account` is `false` and `official_business_account` is
+`{"oba_status":"NOT_STARTED"}`, the
+[guide's](https://developers.facebook.com/documentation/business-messaging/whatsapp/official-business-accounts)
+example for a number without an application: applications are not emulated, so no
+number becomes official.
 WABA reads with `fields` also expose `owner_business_info` as the owning business's
 `{id, name}`; Meta's marketing-messages onboarding status inside it is not modeled.
 `webhook_configuration` lists only the configured `phone_number`,
@@ -169,13 +189,27 @@ local snapshot. Meta documents it as writable only, so it is not a readable phon
 field.
 
 WABA reads keep `id` and `name` by default. Explicit `fields` also expose `timezone_id`
-(`"1"`), a stable `message_template_namespace`, `account_review_status` (`APPROVED`),
+(`"1"` until changed), a stable `message_template_namespace`, `account_review_status` (`APPROVED`),
 `business_verification_status` (`verified`), `whatsapp_business_manager_messaging_limit`,
 and `health_status`. `GET /{waba}/subscribed_apps` returns a WABA override as
 `override_callback_uri` beside `whatsapp_business_api_data`.
 Local snapshots expose `phone_settings` without PIN values; `phone_changed` events
 update lifecycle and profile controls. The profile editor saves only edited fields
 and retains unsaved edits when unrelated live updates arrive.
+
+### Updating a WABA
+
+`POST /{waba}` with `name`, `timezone_id`, or both, answers `{"success": true}`, as
+[Meta's reference](https://developers.facebook.com/documentation/business-messaging/whatsapp/reference/whatsapp-business-account/whatsapp-business-account-api)
+documents; a request with neither fails. An empty name fails with code 100 ("name must
+be a non-empty string"), and names keep Palomar's 1–100-character limit. `timezone_id`
+is a string or integer ID from Meta's
+[timezone table](https://developers.facebook.com/documentation/business-messaging/whatsapp/timezone-ids),
+1 to 591; the update is not documented to check the table, so refusing other values is
+Palomar's choice. The two other writes Meta's guides show on this node,
+`is_enabled_for_insights` and `disable_marketing_messages_on_cloud_api`, are refused
+with code 100 because template insights and the Marketing Messages opt-out are not
+emulated.
 
 ## Conversational automation
 
@@ -227,6 +261,28 @@ Meta doesn't say what the `id` identifies; its sample value isn't the phone numb
 Palomar returns a stable 15-digit ID derived from the phone number ID. Meta describes the
 flags' effect only in the WhatsApp client, so they don't change how product or catalog
 messages are sent. The settings are kept in checkpoints.
+
+## Business compliance information
+
+`GET/POST /{phone}/business_compliance_info` reads and replaces a number's legal entity
+details, following
+[Meta's reference](https://developers.facebook.com/documentation/business-messaging/whatsapp/reference/whatsapp-business-phone-number/business-compliance-information-api).
+A read returns `{"data":[…]}` with one item for the number, carrying the owning
+`whatsapp_business_account_id`; before any write every detail is `null` and
+`is_registered` is `false`, as in Meta's example. `fields` selects among the documented
+fields, and an unknown one fails with code 100.
+
+A write needs `messaging_product: "whatsapp"`, an `entity_name` of 2 to 128 characters,
+an `entity_type` (`LIMITED_LIABILITY_PARTNERSHIP`, `SOLE_PROPRIETORSHIP`, `PARTNERSHIP`,
+`PUBLIC_COMPANY`, `PRIVATE_COMPANY` or `OTHER`), `grievance_officer_details` with `name`
+and `email`, and `customer_care_details` with `email`; `mobile_number` and
+`landline_number` are optional in both. `entity_type_custom` is required with `OTHER`
+and refused with any other type, and `is_registered` is allowed only with `OTHER` and
+`PARTNERSHIP`. Meta asks for valid emails under 128 characters and phone numbers in
+international format without a precise rule, so Palomar requires an email with one `@`
+and no spaces, and `+` followed by 3 to 15 digits. Every failure is code 100, the only
+code Meta documents, and changes nothing. `entity_type` reads back in the uppercase
+spelling it was written in; Meta's read example shows `Partnership` instead.
 
 ## Blocking and QR previews
 

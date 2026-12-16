@@ -447,8 +447,8 @@ pub(crate) async fn create_phone(
     request: Request,
 ) -> Result<Response, GraphError> {
     let params = Params::parse(request, &trace).await?;
-    state
-        .create_phone(&params)
+    crate::business_numbers::NewPhone::from_control(&params)
+        .and_then(|new| state.create_phone(new))
         .map(|phone| account_json(phone.waba_id.clone(), json!({"data":phone})))
         .map_err(|error| GraphError::engine(&trace, error))
 }
