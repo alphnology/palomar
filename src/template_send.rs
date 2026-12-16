@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+mod catalog;
+
 use crate::{
     engine::EngineError,
     media_send::{MediaKind, SentMedia},
@@ -103,6 +105,17 @@ enum SendComponent {
     LimitedTimeOffer { parameters: Vec<OfferParameter> },
     #[serde(alias = "TAP_TARGET_CONFIGURATION")]
     TapTargetConfiguration { parameters: Vec<TapTargetParameter> },
+    /// Each card's header, body and button values.
+    #[serde(alias = "CAROUSEL")]
+    Carousel { cards: Vec<SentCard> },
+}
+/// Meta: `card_index` is the card's zero-based position in the carousel.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SentCard {
+    card_index: usize,
+    #[serde(default)]
+    components: Vec<SendComponent>,
 }
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
@@ -152,6 +165,17 @@ enum HeaderMedia {
     Location {
         location: crate::rich_messages::Location,
     },
+    /// A catalog product: single-product headers and product card headers.
+    Product {
+        product: ProductReference,
+    },
+}
+/// Meta requires both identifiers; the catalog must be the one linked to the account.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ProductReference {
+    pub product_retailer_id: String,
+    pub catalog_id: String,
 }
 /// Exactly one of an uploaded media `id` or a public `link`. Pywa may add a
 /// `filename`; it names documents and is ignored for images and videos.
@@ -178,6 +202,10 @@ enum ButtonSubType {
     Flow,
     #[serde(alias = "VOICE_CALL")]
     VoiceCall,
+    #[serde(alias = "CATALOG")]
+    Catalog,
+    #[serde(alias = "MPM")]
+    Mpm,
 }
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
@@ -193,23 +221,30 @@ enum ButtonParameter {
     CouponCode {
         coupon_code: String,
     },
-    /// A Flow button's token and first-screen data.
+    /// A Flow button's token and first-screen data, or a catalog or multi-product
+    /// button's products.
     Action {
-        action: FlowParameters,
+        action: ActionParameters,
     },
     /// A call button's lifetime, overriding the template's.
     TtlMinutes {
         ttl_minutes: i64,
     },
 }
-/// Meta: `flow_token` defaults to "unused"; `flow_action_data` is the first screen's data.
+/// Meta: a Flow button's `flow_token` (default "unused") and `flow_action_data`; a
+/// catalog button's `thumbnail_product_retailer_id`; a multi-product button's thumbnail
+/// and `sections`. Each button checks that it got only its own fields.
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct FlowParameters {
+struct ActionParameters {
     #[serde(default)]
     flow_token: Option<String>,
     #[serde(default)]
     flow_action_data: Option<serde_json::Value>,
+    #[serde(default)]
+    thumbnail_product_retailer_id: Option<String>,
+    #[serde(default)]
+    sections: Option<Vec<crate::interactive::ProductSection>>,
 }
 /// Meta's examples give the zero-based index as both `"0"` and `1`.
 fn button_index<'de, D: serde::Deserializer<'de>>(
@@ -324,6 +359,19 @@ pub(crate) struct RenderedTemplate {
     /// The Flow a FLOW button opens, frozen at acceptance like a Flow message.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flow: Option<Box<crate::flows::messaging::Sent>>,
+    /// Media or product cards, in `card_index` order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub carousel: Option<Vec<RenderedCard>>,
+}
+/// A carousel card as delivered.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct RenderedCard {
+    pub card_index: usize,
+    pub header: HeaderAttachment,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub buttons: Vec<RenderedButton>,
 }
 /// A limited-time offer's heading and, when sent, its code's expiration.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -347,7 +395,9 @@ impl RenderedTemplate {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub(crate) enum HeaderAttachment {
     /// Uploaded media resolved at acceptance, like a media message.
-    Media { media: SentMedia },
+    Media {
+        media: SentMedia,
+    },
     /// A public link, kept as sent and downloaded before the message is sent.
     Link {
         kind: MediaKind,
@@ -357,6 +407,9 @@ pub(crate) enum HeaderAttachment {
     },
     Location {
         location: crate::rich_messages::Location,
+    },
+    Product {
+        product: ProductReference,
     },
 }
 /// A button as delivered; a quick reply keeps the payload its tap reports.
@@ -397,6 +450,22 @@ pub(crate) enum RenderedButton {
     },
     /// Shares the user's phone number.
     RequestContactInfo,
+    /// Opens the catalog, showing the chosen product, else the catalog's first one.
+    Catalog {
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        thumbnail_product_retailer_id: Option<String>,
+    },
+    /// Opens the listed products.
+    Mpm {
+        text: String,
+        thumbnail_product_retailer_id: String,
+        sections: Vec<crate::interactive::ProductSection>,
+    },
+    /// Opens the product of the header or card.
+    Spm {
+        text: String,
+    },
 }
 /// Meta: a call button lasts 10080 minutes (7 days) unless the send overrides it.
 pub(crate) const VOICE_CALL_DEFAULT_TTL_MINUTES: u32 = 10_080;
@@ -448,7 +517,7 @@ impl TemplateSend {
         if let Some(spec) = &template.authentication {
             return authentication(template, spec, self.components);
         }
-        let sent = split(self.components)?;
+        let mut sent = split(self.components)?;
         let mut rendered = RenderedTemplate::of(template);
         let mut body = None;
         let mut has_header = false;
@@ -493,13 +562,23 @@ impl TemplateSend {
                     rendered.limited_time_offer =
                         Some(offer(limited_time_offer, sent.offer.as_deref())?);
                 }
+                Component::Carousel { cards } => {
+                    rendered.carousel = Some(catalog::cards(
+                        template,
+                        cards,
+                        sent.carousel.take(),
+                        db,
+                        phone,
+                    )?);
+                }
             }
         }
         finish(&mut rendered, sent, has_header, header_format)?;
+        catalog::check_catalog(db, phone, &rendered)?;
         let body = body.ok_or(SendError::Unavailable)?;
         Ok(MessageContent::Template {
             body,
-            template: rendered,
+            template: Box::new(rendered),
         })
     }
 }
@@ -516,6 +595,9 @@ fn finish(
     }
     if !has_header && sent.header.is_some() {
         return Err(SendError::ParameterFormat("This template has no header component.").into());
+    }
+    if sent.carousel.is_some() {
+        return Err(SendError::ParameterFormat("This template has no carousel component.").into());
     }
     if rendered.limited_time_offer.is_none() && sent.offer.is_some() {
         return Err(SendError::ParameterFormat(
@@ -539,6 +621,17 @@ fn finish(
 }
 
 impl RenderedTemplate {
+    /// Media links to download before sending: the header's and each card header's.
+    pub(crate) fn header_links(&self) -> Vec<(MediaKind, String)> {
+        self.header_attachment
+            .iter()
+            .chain(self.carousel.iter().flatten().map(|card| &card.header))
+            .filter_map(|header| match header {
+                HeaderAttachment::Link { kind, link, .. } => Some((*kind, link.clone())),
+                _ => None,
+            })
+            .collect()
+    }
     /// The template's identity with nothing rendered yet.
     fn of(template: &crate::templates::Template) -> Self {
         Self {
@@ -555,6 +648,7 @@ impl RenderedTemplate {
             tap_target_configuration: None,
             call_permission_request: false,
             flow: None,
+            carousel: None,
         }
     }
 }
@@ -627,8 +721,9 @@ fn authentication(
         buttons,
         offer,
         tap_target,
+        carousel,
     } = split(components)?;
-    if header.is_some() || offer.is_some() || tap_target.is_some() {
+    if header.is_some() || offer.is_some() || tap_target.is_some() || carousel.is_some() {
         return Err(SendError::ParameterFormat(
             "An authentication template takes only body and url button parameters.",
         )
@@ -667,7 +762,7 @@ fn authentication(
     let (body, footer, label) = spec.render(&template.language, code);
     Ok(MessageContent::Template {
         body,
-        template: RenderedTemplate {
+        template: Box::new(RenderedTemplate {
             footer,
             buttons: vec![
                 RenderedButton::Otp {
@@ -681,7 +776,7 @@ fn authentication(
                 },
             ],
             ..RenderedTemplate::of(template)
-        },
+        }),
     })
 }
 
@@ -698,6 +793,7 @@ fn split(components: Vec<SendComponent>) -> Result<Split, EngineError> {
             SendComponent::TapTargetConfiguration { parameters } => {
                 split.tap_target.replace(parameters).is_some()
             }
+            SendComponent::Carousel { cards } => split.carousel.replace(cards).is_some(),
             SendComponent::Button {
                 sub_type,
                 index,
@@ -735,6 +831,7 @@ struct Split {
     buttons: Vec<SentButton>,
     offer: Option<Vec<OfferParameter>>,
     tap_target: Option<Vec<TapTargetParameter>>,
+    carousel: Option<Vec<SentCard>>,
 }
 
 impl ButtonReply {
@@ -765,13 +862,23 @@ impl ButtonReply {
                 })
             })
             .and_then(|message| match &message.content {
-                MessageContent::Template { template, .. } => Some(&template.buttons),
+                MessageContent::Template { template, .. } => Some(template),
                 _ => None,
+            })
+            .map(|template| {
+                // A media card's quick replies report the same button reply.
+                template.buttons.iter().chain(
+                    template
+                        .carousel
+                        .iter()
+                        .flatten()
+                        .flat_map(|card| &card.buttons),
+                )
             })
             .ok_or(EngineError::Invalid(
                 "A button reply must reference a retained, delivered template message in this conversation.",
             ))?;
-        if buttons.iter().any(|button| {
+        if buttons.into_iter().any(|button| {
             matches!(button, RenderedButton::QuickReply { text, payload }
                 if *text == self.text && *payload == self.payload)
         }) {
@@ -857,6 +964,12 @@ fn render_buttons(
                     }
                 }
                 Button::RequestContactInfo {} => RenderedButton::RequestContactInfo,
+                Button::Catalog { text } => RenderedButton::Catalog {
+                    text: text.clone(),
+                    thumbnail_product_retailer_id: catalog::thumbnail(parameters)?,
+                },
+                Button::Mpm { text } => catalog::multi_product(text, parameters)?,
+                Button::Spm { text } => RenderedButton::Spm { text: text.clone() },
             })
         })
         .collect::<Result<Vec<_>, EngineError>>()?;
@@ -888,7 +1001,12 @@ fn resolve_indexes<'a>(
             Some(Button::CopyCode { .. }) => button.sub_type == ButtonSubType::CopyCode,
             Some(Button::Flow { .. }) => button.sub_type == ButtonSubType::Flow,
             Some(Button::VoiceCall { .. }) => button.sub_type == ButtonSubType::VoiceCall,
-            Some(Button::PhoneNumber { .. } | Button::RequestContactInfo {}) | None => false,
+            Some(Button::Catalog { .. }) => button.sub_type == ButtonSubType::Catalog,
+            Some(Button::Mpm { .. }) => button.sub_type == ButtonSubType::Mpm,
+            Some(
+                Button::PhoneNumber { .. } | Button::RequestContactInfo {} | Button::Spm { .. },
+            )
+            | None => false,
         };
         if !matches {
             return Err(SendError::ParameterFormat(MISMATCH).into());
@@ -921,11 +1039,16 @@ fn flow_button(
         return Err(SendError::Unavailable.into());
     };
     let action = match parameters {
-        None => FlowParameters::default(),
-        Some([ButtonParameter::Action { action }]) => FlowParameters {
-            flow_token: action.flow_token.clone(),
-            flow_action_data: action.flow_action_data.clone(),
-        },
+        None => ActionParameters::default(),
+        Some([ButtonParameter::Action { action }])
+            if action.thumbnail_product_retailer_id.is_none() && action.sections.is_none() =>
+        {
+            ActionParameters {
+                flow_token: action.flow_token.clone(),
+                flow_action_data: action.flow_action_data.clone(),
+                ..ActionParameters::default()
+            }
+        }
         Some(_) => {
             return Err(
                 SendError::ParameterFormat("A flow button takes one action parameter.").into(),
@@ -1041,7 +1164,7 @@ fn attachment(
 ) -> Result<HeaderAttachment, EngineError> {
     let [parameter] = parameters else {
         return Err(SendError::ParameterCount(
-            "A media or location header requires exactly one parameter.",
+            "A media, location or product header requires exactly one parameter.",
         )
         .into());
     };
@@ -1054,6 +1177,18 @@ fn attachment(
         }
         (HeaderFormat::Document, HeaderParameter::Media(HeaderMedia::Document { document })) => {
             (MediaKind::Document, document)
+        }
+        (HeaderFormat::Product, HeaderParameter::Media(HeaderMedia::Product { product })) => {
+            if !parameter_text(&product.product_retailer_id) || !parameter_text(&product.catalog_id)
+            {
+                return Err(SendError::ParameterFormat(
+                    "A product header needs product_retailer_id and catalog_id.",
+                )
+                .into());
+            }
+            return Ok(HeaderAttachment::Product {
+                product: product.clone(),
+            });
         }
         (HeaderFormat::Location, HeaderParameter::Media(HeaderMedia::Location { location })) => {
             if !location.is_valid() {

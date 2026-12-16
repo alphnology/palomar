@@ -50,25 +50,22 @@ pub(crate) fn check_upload(
     db: &crate::model::Db,
     components: &[Component],
 ) -> Result<(), EngineError> {
-    let Some((format, handle)) = palomar_domain::templates::components::header_handle(components)
-    else {
-        return Ok(());
-    };
-    let types: &[&str] = match format {
-        HeaderFormat::Image => &["image/jpeg", "image/jpg", "image/png"],
-        HeaderFormat::Video => &["video/mp4"],
-        HeaderFormat::Document => &["application/pdf"],
-        HeaderFormat::Text | HeaderFormat::Location => &[],
-    };
-    if db
-        .uploads
-        .get(handle)
-        .is_some_and(|file| types.contains(&file.mime_type.as_str()))
-    {
-        Ok(())
-    } else {
-        Err(EngineError::Invalid(
-            "header_handle must be a Resumable Upload API handle for a file of the header's type.",
-        ))
+    for (format, handle) in palomar_domain::templates::components::header_handles(components) {
+        let types: &[&str] = match format {
+            HeaderFormat::Image => &["image/jpeg", "image/jpg", "image/png"],
+            HeaderFormat::Video => &["video/mp4"],
+            HeaderFormat::Document => &["application/pdf"],
+            HeaderFormat::Text | HeaderFormat::Location | HeaderFormat::Product => &[],
+        };
+        if !db
+            .uploads
+            .get(handle)
+            .is_some_and(|file| types.contains(&file.mime_type.as_str()))
+        {
+            return Err(EngineError::Invalid(
+                "header_handle must be a Resumable Upload API handle for a file of the header's type.",
+            ));
+        }
     }
+    Ok(())
 }

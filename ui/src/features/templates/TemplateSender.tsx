@@ -10,6 +10,7 @@ import type {
   TemplateComponent,
 } from "../../protocol";
 import { Form } from "../../components/ui/Form";
+import { cardFields, carouselComponent, templateCards } from "./cards";
 import {
   authenticationSendPayload,
   authenticationText,
@@ -39,6 +40,7 @@ export function headerInputs(template: Template): string[] {
   const header = headerOf(template);
   if (!header) return [];
   if (header.format === "LOCATION") return LOCATION_FIELDS;
+  if (header.format === "PRODUCT") return ["Header product retailer ID"];
   if (header.format !== "TEXT")
     return [`Header ${header.format.toLowerCase()} media ID or https link`];
   const format = template.parameter_format;
@@ -46,8 +48,23 @@ export function headerInputs(template: Template): string[] {
     (name, index) => `Header variable ${format === "NAMED" ? name : index + 1}`,
   );
 }
-function headerParameters(template: Template, values: string[]) {
+function headerParameters(
+  template: Template,
+  values: string[],
+  catalogId?: string | null,
+) {
   const header = headerOf(template);
+  // The product comes from the catalog linked to the template's account.
+  if (header?.format === "PRODUCT")
+    return [
+      {
+        type: "product",
+        product: {
+          product_retailer_id: values[0] ?? "",
+          catalog_id: catalogId ?? "",
+        },
+      },
+    ];
   if (header?.format === "LOCATION") {
     const [latitude, longitude, name, address] = values;
     return [
@@ -106,15 +123,17 @@ export function templateButtons(template: Template): TemplateButton[] {
   );
   return component?.type === "BUTTONS" ? component.buttons : [];
 }
-// What a button needs when sending: a URL variable or coupon code is required,
-// and a quick-reply payload is optional (the label is reported otherwise).
+// What a button needs when sending: a URL variable, coupon code or product list is
+// required; a quick-reply payload or catalog thumbnail is optional.
 export function buttonInput(
   button: TemplateButton,
   format: Template["parameter_format"],
-): "url" | "coupon" | "payload" | null {
+): "url" | "coupon" | "payload" | "thumbnail" | "products" | null {
   if (button.type === "URL")
     return templateVariables(button.url, format).length ? "url" : null;
   if (button.type === "COPY_CODE") return "coupon";
+  if (button.type === "CATALOG") return "thumbnail";
+  if (button.type === "MPM") return "products";
   return button.type === "QUICK_REPLY" ? "payload" : null;
 }
 function buttonComponent(
@@ -151,6 +170,45 @@ function buttonComponent(
       index,
       parameters: [{ type: "payload", payload: value }],
     };
+  if (input === "thumbnail" && value.trim())
+    return {
+      type: "button",
+      sub_type: "CATALOG",
+      index,
+      parameters: [
+        {
+          type: "action",
+          action: { thumbnail_product_retailer_id: value.trim() },
+        },
+      ],
+    };
+  if (input === "products") {
+    // One untitled section; the first product is the thumbnail.
+    const products = value
+      .split(/[\s,]+/)
+      .map((product) => product.trim())
+      .filter(Boolean);
+    return {
+      type: "button",
+      sub_type: "mpm",
+      index,
+      parameters: [
+        {
+          type: "action",
+          action: {
+            thumbnail_product_retailer_id: products[0] ?? "",
+            sections: [
+              {
+                product_items: products.map((product_retailer_id) => ({
+                  product_retailer_id,
+                })),
+              },
+            ],
+          },
+        },
+      ],
+    };
+  }
   return null;
 }
 // Meta requires a limited-time offer's expiration, in UNIX milliseconds, on every send.
@@ -167,7 +225,13 @@ export function templateSendPayload(
   body: string[],
   buttons: string[] = [],
   offerExpiration?: number,
+  catalog: { catalogId?: string | null; cards?: string[] } = {},
 ) {
+  const carousel = carouselComponent(
+    template,
+    catalog.cards ?? [],
+    catalog.catalogId,
+  );
   const components = [
     ...(templateOffer(template) && offerExpiration !== undefined
       ? [
@@ -183,7 +247,12 @@ export function templateSendPayload(
         ]
       : []),
     ...(header.length
-      ? [{ type: "header", parameters: headerParameters(template, header) }]
+      ? [
+          {
+            type: "header",
+            parameters: headerParameters(template, header, catalog.catalogId),
+          },
+        ]
       : []),
     ...(body.length
       ? [{ type: "body", parameters: parameters(template, "BODY", body) }]
@@ -197,6 +266,7 @@ export function templateSendPayload(
       );
       return component ? [component] : [];
     }),
+    ...(carousel ? [carousel] : []),
   ];
   return {
     messaging_product: "whatsapp",
@@ -373,7 +443,10 @@ function SendForm({
   const [bodyValues, setBodyValues] = useState<string[]>([]);
   const [buttonValues, setButtonValues] = useState<string[]>([]);
   const [offerEnds, setOfferEnds] = useState("");
+  const [cardValues, setCardValues] = useState<string[]>([]);
   const offer = templateOffer(template);
+  const catalogId = state.data.wabas[template.waba_id]?.catalog_id;
+  const cards = cardFields(template);
   const offerExpiration = offerEnds ? new Date(offerEnds).getTime() : undefined;
   const buttons = templateButtons(template);
   const header = template.components.find(
@@ -414,6 +487,7 @@ function SendForm({
         bodyParams,
         buttonValues,
         offerExpiration,
+        { catalogId, cards: cardValues },
       ),
     );
   }
@@ -495,17 +569,23 @@ function SendForm({
               ? "Coupon code to copy"
               : input === "url"
                 ? `URL variable for “${buttonLabel(button)}”`
-                : `Optional payload for “${buttonLabel(button)}”`;
+                : input === "thumbnail"
+                  ? "Optional thumbnail product retailer ID"
+                  : input === "products"
+                    ? "Product retailer IDs, comma-separated (up to 30)"
+                    : `Optional payload for “${buttonLabel(button)}”`;
           return (
             <label key={`button${index}`}>
               {label}
               <input
-                required={input !== "payload"}
+                required={input !== "payload" && input !== "thumbnail"}
                 maxLength={input === "coupon" ? (offer ? 15 : 20) : 1024}
                 placeholder={
                   input === "payload"
                     ? "Defaults to the button label"
-                    : undefined
+                    : input === "thumbnail"
+                      ? "Defaults to the catalog's first product"
+                      : undefined
                 }
                 value={buttonValues[index] ?? ""}
                 onChange={(event) =>
@@ -520,6 +600,24 @@ function SendForm({
             </label>
           );
         })}
+        {cards.map((field, index) => (
+          <label key={`card${index}`}>
+            {field.label}
+            <input
+              required={field.required}
+              maxLength={2048}
+              value={cardValues[index] ?? ""}
+              onChange={(event) =>
+                setCardValues((values) => {
+                  const updated = [...values];
+                  updated[index] = event.target.value;
+                  return updated;
+                })
+              }
+              disabled={unavailable}
+            />
+          </label>
+        ))}
       </div>
       <div className="template-preview" aria-label="Template send preview">
         {header?.type === "HEADER" &&
@@ -533,6 +631,9 @@ function SendForm({
         {offer && <strong>{offer.text}</strong>}
         <p>{templatePreview(body?.text ?? "", bodyParams, format)}</p>
         {footer && <small>{footer.text}</small>}
+        {templateCards(template).length > 0 && (
+          <small>{templateCards(template).length} carousel cards defined</small>
+        )}
         {buttons.length > 0 && (
           <ul className="template-preview-buttons">
             {buttons.map((button, index) => (
@@ -556,8 +657,12 @@ function SendForm({
           (offer !== null && offerExpiration === undefined) ||
           buttons.some(
             (button, index) =>
-              ["url", "coupon"].includes(buttonInput(button, format) ?? "") &&
-              !buttonValues[index]?.trim(),
+              ["url", "coupon", "products"].includes(
+                buttonInput(button, format) ?? "",
+              ) && !buttonValues[index]?.trim(),
+          ) ||
+          cards.some(
+            (field, index) => field.required && !cardValues[index]?.trim(),
           )
         }
       >

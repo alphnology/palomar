@@ -23,6 +23,7 @@ import {
   OfferDetails,
   TapTargets,
   TemplateButtons,
+  TemplateCarousel,
 } from "./TemplateButtons";
 import { StructuredComposer, StructuredDetails } from "./StructuredMessages";
 import { InboundMedia } from "../simulator/InboundMedia";
@@ -589,6 +590,17 @@ export function ChatPhone({
                   )
                 }
                 call={callFrom}
+              />
+              <TemplateCarousel
+                message={message}
+                disabled={!enabled || !session.online}
+                reply={(payload) =>
+                  action(
+                    `/_palomar/sessions/${session.wa_id}/messages`,
+                    "POST",
+                    { ...payload, phone_number_id: phone?.id },
+                  )
+                }
               />
               <TapTargets message={message} />
               {message.template?.footer != null && (

@@ -5,6 +5,9 @@ use crate::validation::ValidationError;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
+mod catalog;
+pub use catalog::CARD_BODY_LIMIT;
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "SCREAMING_SNAKE_CASE", deny_unknown_fields)]
 /// Meta's examples spell component types in either case; storage is uppercase.
@@ -36,6 +39,15 @@ pub enum Component {
     LimitedTimeOffer {
         limited_time_offer: LimitedTimeOffer,
     },
+    /// Media or product cards shown side by side under the body.
+    #[serde(alias = "carousel")]
+    Carousel { cards: Vec<Card> },
+}
+/// A carousel card: a header, an optional body (media cards only) and buttons.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Card {
+    pub components: Vec<Component>,
 }
 /// Meta: `text` of at most 16 characters; `has_expiration` shows the expiration timer.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -97,6 +109,15 @@ pub enum Button {
     /// Shares the user's phone number; Meta documents no label or other field.
     #[serde(alias = "request_contact_info")]
     RequestContactInfo {},
+    /// Opens the business's catalog; the send may pick the thumbnail product.
+    #[serde(alias = "catalog")]
+    Catalog { text: String },
+    /// Opens the products the send lists in sections.
+    #[serde(alias = "mpm")]
+    Mpm { text: String },
+    /// Opens the product of a PRODUCT header or product card.
+    #[serde(alias = "spm")]
+    Spm { text: String },
 }
 /// Meta's Flow button actions; `navigate` is the default.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -119,6 +140,14 @@ impl Button {
     pub const fn is_quick_reply(&self) -> bool {
         matches!(self, Self::QuickReply { .. })
     }
+    /// Catalog, multi-product and single-product buttons open the business's catalog.
+    #[must_use]
+    pub const fn opens_catalog(&self) -> bool {
+        matches!(
+            self,
+            Self::Catalog { .. } | Self::Mpm { .. } | Self::Spm { .. }
+        )
+    }
 }
 /// Header formats Meta documents for utility and marketing templates. `GIF` is
 /// limited to the Marketing Messages API and is not accepted.
@@ -135,6 +164,9 @@ pub enum HeaderFormat {
     Document,
     #[serde(alias = "location")]
     Location,
+    /// A catalog product chosen when sending: single-product templates and product cards.
+    #[serde(alias = "product")]
+    Product,
 }
 /// Meta's template `parameter_format`; omitted means positional.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -185,9 +217,23 @@ pub fn validate(format: ParameterFormat, components: &[Component]) -> Result<(),
     let offer = components
         .iter()
         .any(|c| matches!(c, Component::LimitedTimeOffer { .. }));
+    let body_limit = if offer {
+        OFFER_BODY_LIMIT
+    } else if catalog::single_product(components) {
+        catalog::SINGLE_PRODUCT_BODY_LIMIT
+    } else {
+        1024
+    };
     let mut seen = BTreeSet::new();
     for component in components {
         let (kind, text, limit, max_params) = match component {
+            Component::Carousel { cards } => {
+                if !seen.insert("CAROUSEL") {
+                    return Err(invalid("Each template component type may occur only once."));
+                }
+                catalog::validate_cards(format, cards)?;
+                continue;
+            }
             Component::Buttons { buttons } => {
                 if !seen.insert("BUTTONS") {
                     return Err(invalid("Each template component type may occur only once."));
@@ -230,27 +276,13 @@ pub fn validate(format: ParameterFormat, components: &[Component]) -> Result<(),
                 60,
                 1,
             ),
-            Component::Body { text, .. } => (
-                "BODY",
-                text,
-                if offer { OFFER_BODY_LIMIT } else { 1024 },
-                10,
-            ),
+            Component::Body { text, .. } => ("BODY", text, body_limit, 10),
             Component::Footer { text } => ("FOOTER", text, 60, 0),
         };
         if !seen.insert(kind) {
             return Err(invalid("Each template component type may occur only once."));
         }
-        if text.trim().is_empty()
-            || text.chars().count() > limit
-            || text
-                .chars()
-                .any(|ch| ch.is_control() && !matches!(ch, '\n' | '\t'))
-        {
-            return Err(invalid(
-                "Component text is empty, exceeds its limit, or contains control characters.",
-            ));
-        }
+        checked_text(text, limit)?;
         let variables = variables(text, format, max_params)?;
         match component {
             Component::Header { example, .. } => {
@@ -262,13 +294,31 @@ pub fn validate(format: ParameterFormat, components: &[Component]) -> Result<(),
             Component::Footer { .. }
             | Component::Buttons { .. }
             | Component::CallPermissionRequest {}
-            | Component::LimitedTimeOffer { .. } => {}
+            | Component::LimitedTimeOffer { .. }
+            | Component::Carousel { .. } => {}
         }
     }
     if !seen.contains("BODY") {
         return Err(invalid("A BODY component is required."));
     }
-    combinations(components, &seen, offer)
+    combinations(components, &seen, offer)?;
+    catalog::combinations(components, &seen)
+}
+
+/// Component text is not blank, fits its limit, and holds no control characters other
+/// than line breaks and tabs.
+fn checked_text(text: &str, limit: usize) -> Result<(), ValidationError> {
+    if text.trim().is_empty()
+        || text.chars().count() > limit
+        || text
+            .chars()
+            .any(|ch| ch.is_control() && !matches!(ch, '\n' | '\t'))
+    {
+        return Err(invalid(
+            "Component text is empty, exceeds its limit, or contains control characters.",
+        ));
+    }
+    Ok(())
 }
 
 /// Rules for components that limit what else a template may contain.
@@ -316,6 +366,11 @@ pub fn validate_category(
     if offer && category != super::Category::Marketing {
         return Err(invalid("Limited-time offer templates must be MARKETING."));
     }
+    if catalog::uses_catalog(components) && category != super::Category::Marketing {
+        return Err(invalid(
+            "Catalog, product and carousel templates must be MARKETING.",
+        ));
+    }
     Ok(())
 }
 
@@ -356,6 +411,11 @@ fn validate_buttons(
     offer: bool,
 ) -> Result<(), ValidationError> {
     let count = |kind: fn(&Button) -> bool| buttons.iter().filter(|button| kind(button)).count();
+    if buttons.len() > 1 && buttons.iter().any(Button::opens_catalog) {
+        return Err(invalid(
+            "A CATALOG, MPM or SPM button must be the template's only button.",
+        ));
+    }
     if !(1..=10).contains(&buttons.len())
         || count(|button| matches!(button, Button::Url { .. })) > 2
         || count(|button| matches!(button, Button::PhoneNumber { .. })) > 1
@@ -390,7 +450,10 @@ fn validate_button(
     offer: bool,
 ) -> Result<(), ValidationError> {
     match button {
-        Button::QuickReply { text } => label(text)?,
+        Button::QuickReply { text }
+        | Button::Catalog { text }
+        | Button::Mpm { text }
+        | Button::Spm { text } => label(text)?,
         Button::Url { text, url, example } => {
             label(text)?;
             if !bounded(url, 2000) || url.chars().any(char::is_whitespace) {
@@ -502,7 +565,8 @@ fn media_header(
         )
     });
     match (format, handle) {
-        (HeaderFormat::Location, None) => Ok(()),
+        (HeaderFormat::Location | HeaderFormat::Product, None) => Ok(()),
+        (HeaderFormat::Product, Some(_)) => Err(invalid("PRODUCT headers take no example.")),
         (
             HeaderFormat::Image | HeaderFormat::Video | HeaderFormat::Document,
             Some((Some([handle]), true)),
@@ -514,21 +578,33 @@ fn media_header(
     }
 }
 
-/// Upload handle a media header was created with, for checking against stored uploads.
+/// Upload handles media headers were created with, including carousel card headers,
+/// for checking against stored uploads.
 #[must_use]
-pub fn header_handle(components: &[Component]) -> Option<(HeaderFormat, &str)> {
-    components.iter().find_map(|component| match component {
-        Component::Header {
-            format,
-            example:
-                Some(HeaderExample {
-                    header_handle: Some(handles),
-                    ..
-                }),
-            ..
-        } => handles.first().map(|handle| (*format, handle.as_str())),
-        _ => None,
-    })
+pub fn header_handles(components: &[Component]) -> Vec<(HeaderFormat, &str)> {
+    components
+        .iter()
+        .flat_map(|component| match component {
+            Component::Carousel { cards } => cards
+                .iter()
+                .flat_map(|card| header_handles(&card.components))
+                .collect(),
+            Component::Header {
+                format,
+                example:
+                    Some(HeaderExample {
+                        header_handle: Some(handles),
+                        ..
+                    }),
+                ..
+            } => handles
+                .first()
+                .map(|handle| (*format, handle.as_str()))
+                .into_iter()
+                .collect(),
+            _ => Vec::new(),
+        })
+        .collect()
 }
 
 fn header_examples(

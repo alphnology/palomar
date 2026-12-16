@@ -11,6 +11,10 @@ const blank: Record<Kind, TemplateButton> = {
   // Meta's default label.
   VOICE_CALL: { type: "VOICE_CALL", text: "Call Now" },
   REQUEST_CONTACT_INFO: { type: "REQUEST_CONTACT_INFO" },
+  // Meta's example labels; the button must be the template's only one.
+  CATALOG: { type: "CATALOG", text: "View catalog" },
+  MPM: { type: "MPM", text: "View items" },
+  SPM: { type: "SPM", text: "View" },
 };
 const names: Record<Kind, string> = {
   QUICK_REPLY: "Quick reply",
@@ -20,6 +24,9 @@ const names: Record<Kind, string> = {
   FLOW: "Flow",
   VOICE_CALL: "WhatsApp call",
   REQUEST_CONTACT_INFO: "Share phone number",
+  CATALOG: "View catalog",
+  MPM: "View products (multi-product)",
+  SPM: "View product (needs a product header)",
 };
 
 // Meta's limits are checked by the server; the inputs bound their own lengths.

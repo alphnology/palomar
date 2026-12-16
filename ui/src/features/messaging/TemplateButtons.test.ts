@@ -2,7 +2,12 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import type { Message, RenderedTemplate } from "../../protocol";
-import { OfferDetails, TapTargets, TemplateButtons } from "./TemplateButtons";
+import {
+  OfferDetails,
+  TapTargets,
+  TemplateButtons,
+  TemplateCarousel,
+} from "./TemplateButtons";
 
 function message(template: Partial<RenderedTemplate>): Message {
   return {
@@ -100,4 +105,80 @@ it("links tap targets only to web URLs", () => {
   expect(html).toContain('href="https://www.luckyshrubs.com/"');
   expect(html).toContain("Unsafe");
   expect(html).not.toContain("javascript:");
+});
+
+it("shows catalog buttons and the products a multi-product button lists", () => {
+  const html = render(
+    message({
+      buttons: [
+        {
+          type: "mpm",
+          text: "View items",
+          thumbnail_product_retailer_id: "sku1",
+          sections: [
+            {
+              title: "Bundles",
+              product_items: [{ product_retailer_id: "sku1" }],
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  expect(html).toContain("<summary>View items</summary>");
+  expect(html).toContain("Product sku1");
+  expect(
+    render(
+      message({
+        buttons: [
+          {
+            type: "catalog",
+            text: "View catalog",
+            thumbnail_product_retailer_id: "sku9",
+          },
+        ],
+      }),
+    ),
+  ).toContain("View catalog · thumbnail sku9");
+});
+
+it("draws carousel cards with their headers, bodies and tappable quick replies", () => {
+  const replies: object[] = [];
+  const html = renderToStaticMarkup(
+    createElement(TemplateCarousel, {
+      message: message({
+        carousel: [
+          {
+            card_index: 0,
+            header: {
+              type: "product",
+              product: { product_retailer_id: "sku1", catalog_id: "301" },
+            },
+            buttons: [{ type: "spm", text: "View" }],
+          },
+          {
+            card_index: 1,
+            header: {
+              type: "link",
+              kind: "image",
+              link: "https://a.test/b.png",
+            },
+            body: "Meet Aloe",
+            buttons: [
+              { type: "quick_reply", text: "More", payload: "more-aloe" },
+            ],
+          },
+        ],
+      }),
+      disabled: false,
+      reply: async (body) => {
+        replies.push(body);
+      },
+    }),
+  );
+  expect(html).toContain("Product sku1");
+  expect(html).toContain("Catalog 301");
+  expect(html).toContain("Meet Aloe");
+  expect(html).toContain(">More</button>");
+  expect(html).not.toContain("disabled");
 });

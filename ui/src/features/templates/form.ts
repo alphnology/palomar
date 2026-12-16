@@ -118,8 +118,9 @@ export function templateComponents(
   const named = value.parameterFormat === "NAMED";
   const components: TemplateComponent[] = [];
   const headerFormat = value.headerFormat ?? "TEXT";
-  if (headerFormat === "LOCATION")
-    components.push({ type: "HEADER", format: "LOCATION" });
+  // Location headers take no example; a product header's product is chosen on send.
+  if (headerFormat === "LOCATION" || headerFormat === "PRODUCT")
+    components.push({ type: "HEADER", format: headerFormat });
   else if (headerFormat !== "TEXT") {
     if (value.headerHandle)
       components.push({
@@ -176,6 +177,9 @@ export function templateComponents(
     previousBody.example.body_text[0]?.join("\n") === value.bodyExamples
   )
     body.example = previousBody.example;
+  // The editor has no card fields: editing a carousel template keeps its cards.
+  const carousel = original?.find((component) => component.type === "CAROUSEL");
+  if (carousel) components.push(carousel);
   if (value.footer) components.push({ type: "FOOTER", text: value.footer });
   if (value.buttons?.length)
     components.push({ type: "BUTTONS", buttons: value.buttons });

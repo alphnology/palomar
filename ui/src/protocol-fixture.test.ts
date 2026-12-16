@@ -201,3 +201,57 @@ it("accepts Rust-serialized template buttons, offers and tap targets", () => {
     "payload data",
   );
 });
+
+it("accepts Rust-serialized catalog, product and carousel templates", () => {
+  const samples = JSON.parse(
+    readFileSync(
+      new URL(
+        "../../tests/fixtures/protocol-catalog-templates.json",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  ) as unknown[];
+  const events = samples.map((sample) => parseEvent(JSON.stringify(sample)));
+  expect(events.map((event) => event.type)).toEqual([
+    ...Array(5).fill("template_changed"),
+    ...Array(5).fill("message_changed"),
+  ]);
+  const media = events[3];
+  expect(
+    media?.type === "template_changed" &&
+      media.data.components[1]?.type === "CAROUSEL" &&
+      media.data.components[1].cards.length,
+  ).toBe(2);
+  const [catalog, single, multi, cards, products] = events
+    .slice(5)
+    .map((event) =>
+      event.type === "message_changed" ? event.data.template : undefined,
+    );
+  expect(catalog?.buttons).toEqual([
+    {
+      type: "catalog",
+      text: "View catalog",
+      thumbnail_product_retailer_id: "2lc20305pt",
+    },
+  ]);
+  expect(single?.header_attachment).toEqual({
+    type: "product",
+    product: {
+      product_retailer_id: "nqryix03ez",
+      catalog_id: "1000000000000301",
+    },
+  });
+  expect(multi?.buttons?.[0]?.type).toBe("mpm");
+  expect(cards?.carousel?.map((card) => card.body)).toEqual([
+    "Meet aloe",
+    "Meet echeveria",
+  ]);
+  expect(cards?.carousel?.[1]?.buttons?.[0]).toEqual({
+    type: "quick_reply",
+    text: "Send me more like this!",
+    payload: "more-echeveria",
+  });
+  expect(products?.carousel).toHaveLength(3);
+  expect(products?.carousel?.[2]?.header.type).toBe("product");
+});

@@ -111,6 +111,8 @@ function templateButton(value: unknown): boolean {
   if (!record(value)) return false;
   if (value.type === "COPY_CODE") return typeof value.example === "string";
   if (value.type === "REQUEST_CONTACT_INFO") return true;
+  if (["CATALOG", "MPM", "SPM"].includes(String(value.type)))
+    return typeof value.text === "string";
   if (value.type === "VOICE_CALL")
     return (
       (value.text === undefined || typeof value.text === "string") &&
@@ -144,7 +146,7 @@ function templateComponent(value: unknown): value is TemplateComponent {
     );
   if (record(value) && value.type === "HEADER")
     return (
-      ["TEXT", "IMAGE", "VIDEO", "DOCUMENT", "LOCATION"].includes(
+      ["TEXT", "IMAGE", "VIDEO", "DOCUMENT", "LOCATION", "PRODUCT"].includes(
         String(value.format),
       ) &&
       (value.format === "TEXT"
@@ -160,6 +162,22 @@ function templateComponent(value: unknown): value is TemplateComponent {
             namedExamples(value.example.header_text_named_params))))
     );
   if (record(value) && value.type === "call_permission_request") return true;
+  if (record(value) && value.type === "CAROUSEL")
+    return (
+      Array.isArray(value.cards) &&
+      value.cards.length <= 10 &&
+      value.cards.every(
+        (card) =>
+          record(card) &&
+          Array.isArray(card.components) &&
+          card.components.every(
+            (component) =>
+              record(component) &&
+              component.type !== "CAROUSEL" &&
+              templateComponent(component),
+          ),
+      )
+    );
   if (record(value) && value.type === "limited_time_offer")
     return (
       record(value.limited_time_offer) &&
@@ -352,7 +370,38 @@ function renderedTemplate(value: unknown): value is RenderedTemplate {
         ))) &&
     (value.call_permission_request === undefined ||
       typeof value.call_permission_request === "boolean") &&
-    (value.flow === undefined || isSentFlow(value.flow))
+    (value.flow === undefined || isSentFlow(value.flow)) &&
+    (value.carousel === undefined ||
+      (Array.isArray(value.carousel) &&
+        value.carousel.length <= 10 &&
+        value.carousel.every(renderedCard)))
+  );
+}
+function renderedCard(value: unknown): boolean {
+  return (
+    record(value) &&
+    integer(value.card_index) &&
+    headerAttachment(value.header) &&
+    (value.body === undefined || typeof value.body === "string") &&
+    (value.buttons === undefined ||
+      (Array.isArray(value.buttons) &&
+        value.buttons.length <= 2 &&
+        value.buttons.every(renderedButton)))
+  );
+}
+function productSections(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (section) =>
+        record(section) &&
+        (section.title === undefined || typeof section.title === "string") &&
+        Array.isArray(section.product_items) &&
+        section.product_items.every(
+          (item) =>
+            record(item) && typeof item.product_retailer_id === "string",
+        ),
+    )
   );
 }
 function headerAttachment(value: unknown): boolean {
@@ -360,6 +409,12 @@ function headerAttachment(value: unknown): boolean {
   if (value.type === "media") return sentMedia(value.media);
   if (value.type === "location")
     return rich({ type: "location", data: value.location });
+  if (value.type === "product")
+    return (
+      record(value.product) &&
+      typeof value.product.product_retailer_id === "string" &&
+      typeof value.product.catalog_id === "string"
+    );
   return (
     value.type === "link" &&
     ["image", "video", "document"].includes(String(value.kind)) &&
@@ -383,7 +438,17 @@ function renderedButton(value: unknown): boolean {
     return typeof value.text === "string" && typeof value.code === "string";
   if (value.type === "request_contact_info") return true;
   if (typeof value.text !== "string") return false;
-  if (value.type === "flow") return true;
+  if (value.type === "flow" || value.type === "spm") return true;
+  if (value.type === "catalog")
+    return (
+      value.thumbnail_product_retailer_id === undefined ||
+      typeof value.thumbnail_product_retailer_id === "string"
+    );
+  if (value.type === "mpm")
+    return (
+      typeof value.thumbnail_product_retailer_id === "string" &&
+      productSections(value.sections)
+    );
   if (value.type === "voice_call")
     return (
       integer(value.ttl_minutes) &&

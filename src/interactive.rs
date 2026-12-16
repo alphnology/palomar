@@ -90,14 +90,14 @@ pub(crate) struct CatalogParameters {
     pub thumbnail_product_retailer_id: String,
 }
 /// A multi-product section: a title (required with more than one section) and products.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ProductSection {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     pub product_items: Vec<ProductItem>,
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ProductItem {
     pub product_retailer_id: String,

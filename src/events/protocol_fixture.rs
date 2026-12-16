@@ -595,3 +595,136 @@ fn template_buttons_match_the_shared_fixture() {
         encoded
     );
 }
+
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "One fixture: five templates and Meta's example sends."
+)]
+fn catalog_templates_match_the_shared_fixture() {
+    use crate::{
+        template_components::{Component, ParameterFormat},
+        templates::{Category, Template},
+    };
+    use serde_json::json;
+    let mut db = crate::model::Db::seeded();
+    let catalog = db
+        .wabas
+        .get(WABA_ID)
+        .and_then(|waba| waba.catalog_id.clone())
+        .unwrap();
+    let template = |id: &str, name: &str, components: serde_json::Value| Template {
+        id: id.into(),
+        waba_id: WABA_ID.into(),
+        name: name.into(),
+        language: "en_US".into(),
+        category: Category::Marketing,
+        parameter_format: ParameterFormat::Positional,
+        status: crate::templates::Status::Approved,
+        components: serde_json::from_value::<Vec<Component>>(components).unwrap(),
+        rejected_reason: None,
+        authentication: None,
+        previous_status: None,
+        message_send_ttl_seconds: None,
+        revision: 1,
+    };
+    let media_card = json!({"components":[
+        {"type":"HEADER","format":"IMAGE","example":{"header_handle":["4::aW1hZ2U="]}},
+        {"type":"BODY","text":"Meet {{1}}","example":{"body_text":[["Aloe"]]}},
+        {"type":"BUTTONS","buttons":[
+            {"type":"QUICK_REPLY","text":"Send me more like this!"},
+            {"type":"URL","text":"Shop","url":"https://www.luckyshrub.com/rare-succulents/{{1}}","example":["BUDDHA"]}]}]});
+    let product_card = json!({"components":[{"type":"HEADER","format":"PRODUCT"},{"type":"BUTTONS","buttons":[{"type":"SPM","text":"View"}]}]});
+    let templates = [
+        template(
+            "2000000000000040",
+            "intro_catalog_offer",
+            json!([{"type":"BODY","text":"Now shop for your favorite products right here on WhatsApp!"},
+                {"type":"FOOTER","text":"Best grocery deals on WhatsApp!"},
+                {"type":"BUTTONS","buttons":[{"type":"CATALOG","text":"View catalog"}]}]),
+        ),
+        template(
+            "2000000000000041",
+            "spm_template",
+            json!([{"type":"HEADER","format":"PRODUCT"},
+                {"type":"BODY","text":"Use code 15OFF to get 15% off our newest succulent!"},
+                {"type":"BUTTONS","buttons":[{"type":"SPM","text":"View"}]}]),
+        ),
+        template(
+            "2000000000000042",
+            "abandoned_cart",
+            json!([{"type":"HEADER","format":"TEXT","text":"Forget something?"},
+                {"type":"BODY","text":"Looks like you left these items in your cart."},
+                {"type":"BUTTONS","buttons":[{"type":"MPM","text":"View items"}]}]),
+        ),
+        template(
+            "2000000000000043",
+            "media_cards",
+            json!([{"type":"BODY","text":"Rare succulents for sale!"},
+                {"type":"CAROUSEL","cards":[media_card, media_card]}]),
+        ),
+        template(
+            "2000000000000044",
+            "product_cards",
+            json!([{"type":"BODY","text":"Rare succulents for sale!"},
+                {"type":"CAROUSEL","cards":[product_card, product_card]}]),
+        ),
+    ];
+    for template in &templates {
+        db.templates.insert(template.id.clone(), template.clone());
+    }
+    let media = |index: usize, plant: &str| {
+        json!({"card_index":index,"components":[
+        {"type":"header","parameters":[{"type":"image","image":{"link":format!("https://www.luckyshrub.com/{plant}.png")}}]},
+        {"type":"body","parameters":[{"type":"text","text":plant}]},
+        {"type":"button","sub_type":"quick_reply","index":0,"parameters":[{"type":"payload","payload":format!("more-{plant}")}]},
+        {"type":"button","sub_type":"url","index":1,"parameters":[{"type":"text","text":plant}]}]})
+    };
+    let product = |index: usize| {
+        json!({"card_index":index,"components":[
+        {"type":"header","parameters":[{"type":"product","product":{"product_retailer_id":format!("sku{index}"),"catalog_id":catalog}}]}]})
+    };
+    // Rendered by the real send path, from Meta's example requests.
+    let sends = [
+        json!({"name":"intro_catalog_offer","language":{"code":"en_US"},"components":[
+            {"type":"button","sub_type":"CATALOG","index":0,"parameters":[{"type":"action","action":{"thumbnail_product_retailer_id":"2lc20305pt"}}]}]}),
+        json!({"name":"spm_template","language":{"code":"en_US"},"components":[
+            {"type":"header","parameters":[{"type":"product","product":{"product_retailer_id":"nqryix03ez","catalog_id":catalog}}]}]}),
+        json!({"name":"abandoned_cart","language":{"code":"en_US"},"components":[
+            {"type":"button","sub_type":"mpm","index":0,"parameters":[{"type":"action","action":{"thumbnail_product_retailer_id":"2lc20305pt","sections":[
+                {"title":"Popular Bundles","product_items":[{"product_retailer_id":"2lc20305pt"},{"product_retailer_id":"nqryix03ez"}]},
+                {"title":"Premium Succulents","product_items":[{"product_retailer_id":"vrpj01fvwp"}]}]}}]}]}),
+        json!({"name":"media_cards","language":{"code":"en_US"},"components":[
+            {"type":"carousel","cards":[media(0, "aloe"), media(1, "echeveria")]}]}),
+        json!({"name":"product_cards","language":{"code":"en_US"},"components":[
+            {"type":"carousel","cards":[product(0), product(1), product(2)]}]}),
+    ];
+    let mut kinds: Vec<EventKind> = templates
+        .into_iter()
+        .map(EventKind::TemplateChanged)
+        .collect();
+    for (index, send) in sends.into_iter().enumerate() {
+        let send: crate::template_send::TemplateSend = serde_json::from_value(send).unwrap();
+        let mut message: Message = serde_json::from_value(json!({"id":format!("wamid.catalog-templates-{index}"),"waba_id":WABA_ID,"phone_number_id":PHONE_ID,"wa_id":"15551230001","direction":"outbound","body":"","status":"delivered","timestamp":"1700000000","error":null,"callback_data":null,"reply_to":null})).unwrap();
+        message.content = send.render(&db, PHONE_ID).unwrap();
+        kinds.push(EventKind::MessageChanged(message));
+    }
+    let events: Vec<Event> = kinds
+        .into_iter()
+        .enumerate()
+        .map(|(index, kind)| Event {
+            id: index as u64 + 1,
+            kind,
+        })
+        .collect();
+    let encoded = serde_json::to_string_pretty(&events).unwrap() + "\n";
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/protocol-catalog-templates.json");
+    if std::env::var("PALOMAR_UPDATE_PROTOCOL_FIXTURES").as_deref() == Ok("1") {
+        std::fs::write(&path, &encoded).unwrap();
+    }
+    assert_eq!(
+        std::fs::read_to_string(path).expect("Regenerate protocol fixtures"),
+        encoded
+    );
+}

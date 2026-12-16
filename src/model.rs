@@ -181,9 +181,10 @@ pub(crate) enum MessageContent {
         body: String,
         rich: crate::rich_messages::RichContent,
     },
+    /// Boxed: a rendered template is far larger than the other contents.
     Template {
         body: String,
-        template: crate::template_send::RenderedTemplate,
+        template: Box<crate::template_send::RenderedTemplate>,
     },
     Media {
         body: String,
