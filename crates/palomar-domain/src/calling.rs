@@ -15,10 +15,15 @@
 //! that are not eligible for quality-based business-initiated calling. Palomar does not
 //! emulate that model (its eligibility, tiers and permission-free calls), so opting in
 //! with `ALLOW_UNLESS_PERMISSION_REVOKED` is rejected.
+//!
+//! `audio` and `voicemail` are validated in [`audio`].
+
+pub mod audio;
 
 use serde::{Deserialize, Serialize, de::IgnoredAny};
 
 use crate::validation::ValidationError;
+use audio::{Audio, AudioRequest, CodecChange, Voicemail, VoicemailRequest};
 
 /// Most holiday overrides one schedule can hold.
 pub const MAX_HOLIDAYS: usize = 20;
@@ -154,6 +159,12 @@ pub struct CallingSettings {
     /// Unset until configured or until the Calling API is first enabled.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call_permission_mode: Option<PermissionMode>,
+    /// Unset until `audio` is first configured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio: Option<Audio>,
+    /// Unset until `voicemail` is first configured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voicemail: Option<Voicemail>,
 }
 
 impl CallingSettings {
@@ -181,6 +192,8 @@ pub struct CallingRequest {
     pub call_hours: Option<CallHoursRequest>,
     pub callback_permission_status: Option<String>,
     pub call_permission_mode: Option<String>,
+    pub audio: Option<AudioRequest>,
+    pub voicemail: Option<VoicemailRequest>,
     pub sip: Option<IgnoredAny>,
 }
 
@@ -218,6 +231,8 @@ pub struct CallingPatch {
     call_hours: Option<CallHours>,
     callback_permission_status: Option<Status>,
     call_permission_mode: Option<PermissionMode>,
+    audio: Option<CodecChange>,
+    voicemail: Option<Voicemail>,
 }
 
 impl CallingPatch {
@@ -235,9 +250,11 @@ impl CallingPatch {
             && request.call_hours.is_none()
             && request.callback_permission_status.is_none()
             && request.call_permission_mode.is_none()
+            && request.audio.is_none()
+            && request.voicemail.is_none()
         {
             return Err(ValidationError(
-                "Supply status, call_icon_visibility, call_hours, callback_permission_status, or call_permission_mode.",
+                "Supply status, call_icon_visibility, call_hours, callback_permission_status, call_permission_mode, audio, or voicemail.",
             ));
         }
         Ok(Self {
@@ -266,7 +283,16 @@ impl CallingPatch {
                 .call_permission_mode
                 .map(|value| PermissionMode::parse(&value))
                 .transpose()?,
+            audio: request.audio.map(audio::codecs).transpose()?,
+            voicemail: request.voicemail.map(audio::voicemail).transpose()?,
         })
+    }
+
+    /// The voicemail announcement media this update names, for the caller to check
+    /// against its media store.
+    #[must_use]
+    pub fn announcement(&self) -> Option<u64> {
+        self.voicemail.as_ref().and_then(Voicemail::announcement)
     }
 
     pub(crate) fn apply(self, settings: &mut CallingSettings) {
@@ -284,6 +310,15 @@ impl CallingPatch {
         }
         if let Some(value) = self.call_permission_mode {
             settings.call_permission_mode = Some(value);
+        }
+        if let Some(change) = self.audio {
+            let audio = settings.audio.get_or_insert_default();
+            if let CodecChange::Set(codecs) = change {
+                audio.additional_codecs = codecs;
+            }
+        }
+        if let Some(value) = self.voicemail {
+            settings.voicemail = Some(value);
         }
         settings.default_permission_mode();
     }
@@ -710,7 +745,7 @@ mod tests {
     fn empty_updates_unknown_values_and_sip_are_rejected() {
         assert_eq!(
             error(CallingRequest::default()),
-            "Supply status, call_icon_visibility, call_hours, callback_permission_status, or call_permission_mode."
+            "Supply status, call_icon_visibility, call_hours, callback_permission_status, call_permission_mode, audio, or voicemail."
         );
         assert_eq!(
             error(CallingRequest {
@@ -727,5 +762,123 @@ mod tests {
             }),
             "SIP calling is not emulated."
         );
+    }
+
+    fn json(body: &str) -> CallingRequest {
+        serde_json::from_str(body).unwrap()
+    }
+
+    fn patched(settings: &mut CallingSettings, body: &str) {
+        CallingPatch::new(json(body), NOW).unwrap().apply(settings);
+    }
+
+    #[test]
+    fn codecs_are_stored_deduplicated_and_cleared() {
+        use audio::Codec;
+        let mut settings = CallingSettings::default();
+        patched(&mut settings, r#"{"status":"ENABLED"}"#);
+        patched(
+            &mut settings,
+            r#"{"audio":{"additional_codecs":["PCMU","PCMA","PCMU"]}}"#,
+        );
+        assert!(settings.enabled());
+        assert_eq!(
+            settings.audio.as_ref().unwrap().additional_codecs,
+            [Codec::Pcmu, Codec::Pcma]
+        );
+        patched(&mut settings, r#"{"audio":{}}"#);
+        assert_eq!(settings.audio.as_ref().unwrap().additional_codecs.len(), 2);
+        patched(&mut settings, r#"{"audio":{"additional_codecs":[]}}"#);
+        assert_eq!(settings.audio, Some(Audio::default()));
+        for codec in ["OPUS", "G722", "pcma"] {
+            assert_eq!(
+                error(json(&format!(
+                    r#"{{"audio":{{"additional_codecs":["{codec}"]}}}}"#
+                ))),
+                "audio additional_codecs accepts PCMA and PCMU."
+            );
+        }
+    }
+
+    #[test]
+    fn voicemail_is_validated_and_replaced() {
+        let mut settings = CallingSettings::default();
+        let enabled = r#"{"voicemail":{"status":"ENABLED","triggers":["REJECT","TIMEOUT"],
+            "audio":{"default":{"announcement_media_id":"2000000000000001","timeout_seconds":30}}}}"#;
+        let patch = CallingPatch::new(json(enabled), NOW).unwrap();
+        assert_eq!(patch.announcement(), Some(2_000_000_000_000_001));
+        patch.apply(&mut settings);
+        let voicemail = settings.voicemail.clone().unwrap();
+        assert_eq!(voicemail.status, Status::Enabled);
+        assert_eq!(voicemail.triggers.len(), 2);
+        assert_eq!(
+            voicemail.audio.unwrap().default.timeout_seconds,
+            Some(audio::MAX_TIMEOUT_SECONDS)
+        );
+        patched(&mut settings, r#"{"voicemail":{"status":"DISABLED"}}"#);
+        let disabled = settings.voicemail.clone().unwrap();
+        assert!(disabled.triggers.is_empty() && disabled.audio.is_none());
+        assert_eq!(settings.status, Status::Disabled);
+        // Meta disables a TIMEOUT trigger that has no timeout instead of refusing it.
+        patched(
+            &mut settings,
+            r#"{"voicemail":{"status":"ENABLED","triggers":["TIMEOUT"],
+                "audio":{"default":{"announcement_media_id":7,"timeout_seconds":0}}}}"#,
+        );
+        patched(
+            &mut settings,
+            r#"{"voicemail":{"status":"ENABLED","triggers":["TIMEOUT"],
+                "audio":{"default":{"announcement_media_id":7}}}}"#,
+        );
+        assert_eq!(settings.voicemail.unwrap().announcement(), Some(7));
+    }
+
+    #[test]
+    fn incomplete_voicemail_settings_are_rejected() {
+        let cases = [
+            (
+                r#"{"status":"ENABLED","audio":{"default":{"announcement_media_id":7}}}"#,
+                "voicemail triggers needs at least one trigger when voicemail is ENABLED.",
+            ),
+            (
+                r#"{"status":"ENABLED","triggers":[],"audio":{"default":{"announcement_media_id":7}}}"#,
+                "voicemail triggers needs at least one trigger when voicemail is ENABLED.",
+            ),
+            (
+                r#"{"status":"ENABLED","triggers":["REJECT"]}"#,
+                "voicemail audio.default.announcement_media_id is required when voicemail is ENABLED.",
+            ),
+            (
+                r#"{"status":"ENABLED","triggers":["REJECT"],"audio":{"default":{}}}"#,
+                "voicemail audio.default.announcement_media_id is required when voicemail is ENABLED.",
+            ),
+            (
+                r#"{"status":"ENABLED","triggers":["HANGUP"]}"#,
+                "voicemail triggers accepts REJECT and TIMEOUT.",
+            ),
+            (
+                r#"{"status":"ON"}"#,
+                "voicemail status must be ENABLED or DISABLED.",
+            ),
+            (
+                r#"{"status":"DISABLED","audio":{"default":{"announcement_media_id":"abc"}}}"#,
+                "voicemail announcement_media_id must be a media ID.",
+            ),
+        ];
+        for (voicemail, message) in cases {
+            assert_eq!(
+                error(json(&format!(r#"{{"voicemail":{voicemail}}}"#))),
+                message
+            );
+        }
+        for seconds in [-1, 31] {
+            assert_eq!(
+                error(json(&format!(
+                    r#"{{"voicemail":{{"status":"ENABLED","triggers":["TIMEOUT"],
+                        "audio":{{"default":{{"announcement_media_id":7,"timeout_seconds":{seconds}}}}}}}}}"#
+                ))),
+                "voicemail timeout_seconds must be between 0 and 30."
+            );
+        }
     }
 }

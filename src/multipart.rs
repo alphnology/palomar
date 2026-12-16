@@ -15,12 +15,18 @@ pub(crate) struct Upload {
     pub data: Bytes,
 }
 
+/// Form fields of `POST /{phone}/media`. `description` is accepted and not kept: Meta
+/// documents it for voicemail announcements and never returns it.
+pub(crate) const MEDIA_FIELDS: &[&str] = &[
+    "messaging_product",
+    "type",
+    "access_token",
+    "use_case",
+    "description",
+];
+
 pub(crate) fn decode(body: &Bytes, content_type: &str) -> Result<Upload, MediaError> {
-    decode_fields(
-        body,
-        content_type,
-        &["messaging_product", "type", "access_token"],
-    )
+    decode_fields(body, content_type, MEDIA_FIELDS)
 }
 
 pub(crate) fn decode_fields(

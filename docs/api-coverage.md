@@ -89,8 +89,11 @@ Local administration and SSE use `/_palomar/*`.
   kept when omitted; enabling calling without one sets `ALLOW_APPROVED_PERMISSION_ONLY`,
   Meta's default for numbers outside quality-based business-initiated calling. That
   model (eligibility, calling tiers, calls without prior permission) is not emulated,
-  so `ALLOW_UNLESS_PERMISSION_REVOKED` is refused with code 100. The
-  `account_settings_update` webhook is not emitted.
+  so `ALLOW_UNLESS_PERMISSION_REVOKED` is refused with code 100. `audio.additional_codecs`
+  (`PCMA`, `PCMU`; `[]` removes them) and `voicemail` are stored and returned once set;
+  see [Media](media.md#voicemail-announcements) for the announcement. Neither has an
+  effect: Palomar's SDP is fixed, and calls are never answered with a voicemail
+  recording. The `account_settings_update` webhook is not emitted.
 - `POST /{version}/{phone}/calls`: answer user-initiated calls with `pre_accept`,
   `accept` (both need a `session` SDP answer; `accept` must repeat a pre-accepted one
   and may carry `biz_opaque_callback_data`), `reject`, and `terminate`. Signaling only:

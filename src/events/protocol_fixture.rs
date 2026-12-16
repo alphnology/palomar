@@ -41,6 +41,7 @@ fn samples() -> Vec<EventKind> {
         sha256: "a".repeat(64),
         file_size: 5,
         created_at: "1700000000".into(),
+        use_case: None,
     };
     let qr = crate::qr::QrCode {
         code: "fixture".into(),

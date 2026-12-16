@@ -2,11 +2,14 @@
 //! Meta's settings edge also carries payload encryption, storage and user identity
 //! change settings; Palomar emulates only `calling`, one feature per request as Meta
 //! requires. Validation failures are Graph's generic invalid-parameter error (code 100).
+//! A voicemail announcement must name audio this number uploaded with
+//! `use_case=call_voicemail_announcement`. Meta requires such an upload but documents no
+//! error for another ID, so that check is Palomar's and uses the same code 100.
 
 use axum::http::Method;
 use serde_json::{Value, json};
 
-use crate::{engine::EngineError, params::Params, phone::Command, state::AppState};
+use crate::{engine::EngineError, params::Params, state::AppState};
 use palomar_domain::calling::{CallingPatch, CallingRequest};
 
 const OTHER_FEATURES: [&str; 3] = [
@@ -51,11 +54,11 @@ fn update(state: &AppState, id: &str, params: &Params) -> Result<Value, EngineEr
         .ok_or(EngineError::Parameter("calling is required."))?;
     let request: CallingRequest = serde_json::from_value(Value::Object(calling)).map_err(|_| {
         EngineError::Parameter(
-            "calling accepts status, call_icon_visibility, call_hours, callback_permission_status, and call_permission_mode with the documented types.",
+            "calling accepts status, call_icon_visibility, call_hours, callback_permission_status, call_permission_mode, audio, and voicemail with the documented types.",
         )
     })?;
     let patch =
         CallingPatch::new(request, state.now()).map_err(|error| EngineError::Parameter(error.0))?;
-    state.update_phone(id, Command::ConfigureCalling(patch))?;
+    state.configure_calling(id, patch)?;
     Ok(json!({"success": true}))
 }

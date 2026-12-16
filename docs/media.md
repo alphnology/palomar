@@ -22,7 +22,9 @@ curl -X DELETE -H 'Authorization: Bearer EMULATOR_TOKEN' \
 Upload requires `messaging_product=whatsapp` and exactly one `file` with a filename.
 Specify its Content-Type or a `type` field; concrete declarations must agree.
 Media IDs are numeric strings, as Meta's are; checkpoints from older versions keep their
-`media.palomar.*` IDs.
+`media.palomar.*` IDs. `use_case=call_voicemail_announcement` marks a
+[voicemail announcement](#voicemail-announcements); an optional `description` is
+accepted and not kept, since Meta never returns it.
 Metadata returns `id`, `messaging_product`, `url`, `mime_type`, hexadecimal `sha256`,
 and numeric `file_size`. GET supports `fields`; GET/DELETE optionally check
 `phone_number_id` ownership. Download URLs expire after five minutes and still
@@ -124,6 +126,39 @@ Images/stickers use image elements; audio/video use native controls; documents o
 an explicit download rather than inline HTML/PDF rendering. Unsupported codecs show
 browser errors and remain downloadable. Image/video codec validation still has the
 upload limitations above, and downloads may load the full file (up to 100 MiB).
+
+## Voicemail announcements
+
+Meta's [call settings guide](https://developers.facebook.com/documentation/business-messaging/whatsapp/calling/call-settings#voicemail)
+uploads the audio a caller hears before leaving a voicemail through this same endpoint:
+
+```sh
+curl -H 'Authorization: Bearer EMULATOR_TOKEN' \
+  -F messaging_product=whatsapp -F use_case=call_voicemail_announcement \
+  -F 'description=Default announcement (English)' \
+  -F 'file=@greeting.ogg;type=audio/ogg' \
+  http://127.0.0.1:4590/v26.0/PHONE_NUMBER_ID/media
+```
+
+The file must be `audio/ogg` with Opus; Meta's limit of under 60 seconds is not checked,
+because Palomar does not decode audio. Such media "can only be used as a voicemail
+announcement and cannot be sent as a regular message", so a message that names it is
+refused with code 131009. Then name it in the number's settings:
+
+```json
+{"calling": {"voicemail": {"status": "ENABLED", "triggers": ["REJECT", "TIMEOUT"],
+  "audio": {"default": {"announcement_media_id": MEDIA_ID, "timeout_seconds": 20}}}}}
+```
+
+Meta requires the announcement to come from such an upload but documents no error for
+any other ID. Palomar checks it when the settings are saved: an ID that is not an
+announcement this number uploaded is refused with code 100. `announcement_media_id` is
+an integer in Meta's guide; the string the upload returns is accepted too. A voicemail
+update replaces the stored one (Meta documents that for `call_hours` and is silent on
+voicemail). `ENABLED` needs at least one trigger and an announcement, and
+`timeout_seconds` is 0 to 30. A `TIMEOUT` trigger without `timeout_seconds` is stored as
+sent, since Meta says the trigger is then disabled. Meta exempts announcements from the
+30-day media lifetime; Palomar does not expire uploads yet.
 
 ## Sending media by link
 

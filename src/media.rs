@@ -61,6 +61,18 @@ pub(crate) struct Media {
     pub sha256: String,
     pub file_size: u64,
     pub created_at: String,
+    /// Set for media uploaded for a single purpose, such as a voicemail announcement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub use_case: Option<UseCase>,
+}
+
+/// The Media Upload API's `use_case`. Meta documents one value: a voicemail
+/// announcement, which "can only be used as a voicemail announcement and cannot be sent
+/// as a regular message".
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum UseCase {
+    CallVoicemailAnnouncement,
 }
 
 #[derive(Clone)]
@@ -105,6 +117,7 @@ struct Prepared {
     upload: multipart::Upload,
     mime_type: String,
     sha256: String,
+    use_case: Option<UseCase>,
 }
 
 /// Who is uploading: a Graph client authorized for the phone, or the local simulator
@@ -314,11 +327,29 @@ fn prepare(upload: multipart::Upload) -> Result<Prepared, MediaError> {
         ));
     }
     validate_file(mime, &upload.data)?;
+    let use_case = upload
+        .fields
+        .get("use_case")
+        .map(|value| match value.as_str() {
+            Some("call_voicemail_announcement") => Ok(UseCase::CallVoicemailAnnouncement),
+            _ => Err(MediaError::Invalid(
+                "use_case must be call_voicemail_announcement.",
+            )),
+        })
+        .transpose()?;
+    // Meta also requires the Opus codec and under 60 seconds; Palomar does not decode
+    // audio, so only the MIME type is checked.
+    if use_case.is_some() && mime.essence_str() != "audio/ogg" {
+        return Err(MediaError::Invalid(
+            "A voicemail announcement must be audio/ogg.",
+        ));
+    }
     let sha256 = format!("{:x}", Sha256::digest(&upload.data));
     Ok(Prepared {
         mime_type: mime.to_string(),
         upload,
         sha256,
+        use_case,
     })
 }
 
@@ -423,6 +454,7 @@ impl AppState {
                 sha256: prepared.sha256,
                 file_size: size,
                 created_at: self.now().to_string(),
+                use_case: prepared.use_case,
             };
             self.inner
                 .media
