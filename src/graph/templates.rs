@@ -29,23 +29,7 @@ pub(super) fn dispatch(
             state.archive_templates(id, &hsm_ids(params)?, action == Some("archive"))
         }
         _ if action.is_some() => Err(EngineError::Invalid("Unsupported template operation.")),
-        (false, &Method::POST) => {
-            let parameter_format = parameter_format(params)?.unwrap_or_default();
-            let components =
-                components(params, true)?.ok_or(EngineError::Missing("components is required."))?;
-            template_components::validate(parameter_format, &components)?;
-            let draft = Draft {
-                name: name(params.required("name")?)?.into(),
-                language: language(params.required("language")?)?.into(),
-                category: category(params.required("category")?)?,
-                parameter_format,
-                components,
-                message_send_ttl_seconds: ttl(params)?,
-            };
-            unsupported(params)?;
-            let template = state.create_template(id, draft)?;
-            Ok(json!({"id":template.id,"status":template.status,"category":template.category}))
-        }
+        (false, &Method::POST) => create(state, id, params),
         (false, &Method::GET) => list(state, version, id, params),
         (false, &Method::DELETE) => {
             state.delete_templates(
@@ -74,6 +58,25 @@ pub(super) fn dispatch(
             }
             unsupported(params)?;
             let category = params.string("category")?.map(category).transpose()?;
+            let current = state
+                .inner
+                .db
+                .read()
+                .templates
+                .get(id)
+                .map(|template| template.category)
+                .ok_or(EngineError::Invalid("Unknown template."))?;
+            if category.is_some_and(|category| {
+                category != current
+                    && (category == Category::Authentication || current == Category::Authentication)
+            }) {
+                return Err(EngineError::Invalid(
+                    "Moving a template into or out of AUTHENTICATION is not implemented.",
+                ));
+            }
+            if current == Category::Authentication {
+                return edit_authentication(state, id, params);
+            }
             let parameter_format = parameter_format(params)?;
             let components = components(params, false)?;
             let message_send_ttl_seconds = ttl(params)?;
@@ -92,6 +95,7 @@ pub(super) fn dispatch(
                     category,
                     parameter_format,
                     components,
+                    authentication: None,
                     message_send_ttl_seconds,
                 },
             )?;
@@ -121,6 +125,62 @@ fn hsm_ids(params: &Params) -> Result<Vec<String>, EngineError> {
         })
         .collect()
 }
+/// `POST /{waba}/message_templates`.
+fn create(state: &AppState, id: &str, params: &Params) -> Result<Value, EngineError> {
+    let category = category(params.required("category")?)?;
+    let (parameter_format, components, authentication) = if category == Category::Authentication {
+        // The one code parameter is positional; the text is preset.
+        let spec = super::authentication::components(params, false)?;
+        (ParameterFormat::Positional, Vec::new(), Some(spec))
+    } else {
+        let format = parameter_format(params)?.unwrap_or_default();
+        let components =
+            components(params, true)?.ok_or(EngineError::Missing("components is required."))?;
+        template_components::validate(format, &components)?;
+        (format, components, None)
+    };
+    let draft = Draft {
+        name: name(params.required("name")?)?.into(),
+        language: language(params.required("language")?)?.into(),
+        category,
+        parameter_format,
+        components,
+        authentication,
+        message_send_ttl_seconds: ttl(params)?,
+    };
+    unsupported(params)?;
+    let template = state.create_template(id, draft)?;
+    Ok(json!({"id":template.id,"status":template.status,"category":template.category}))
+}
+/// Edits an authentication template: its components and TTL, as on creation.
+fn edit_authentication(state: &AppState, id: &str, params: &Params) -> Result<Value, EngineError> {
+    if params.value("parameter_format").is_some() {
+        return Err(EngineError::Parameter(
+            "Authentication templates have no parameter_format to edit.",
+        ));
+    }
+    let authentication = params
+        .value("components")
+        .map(|_| super::authentication::components(params, false))
+        .transpose()?;
+    let message_send_ttl_seconds = ttl(params)?;
+    if authentication.is_none() && message_send_ttl_seconds.is_none() {
+        return Err(EngineError::Missing(
+            "Supply components or message_send_ttl_seconds to edit an authentication template.",
+        ));
+    }
+    state.edit_template(
+        id,
+        Patch {
+            category: None,
+            parameter_format: None,
+            components: None,
+            authentication,
+            message_send_ttl_seconds,
+        },
+    )?;
+    Ok(json!({"success":true}))
+}
 /// Meta's docs show both `NAMED` and `named`; the stored form is uppercase.
 fn parameter_format(params: &Params) -> Result<Option<ParameterFormat>, EngineError> {
     params
@@ -135,7 +195,7 @@ fn parameter_format(params: &Params) -> Result<Option<ParameterFormat>, EngineEr
         .transpose()
 }
 /// An integer, or its decimal text in a URL-encoded body.
-fn ttl(params: &Params) -> Result<Option<i64>, EngineError> {
+pub(super) fn ttl(params: &Params) -> Result<Option<i64>, EngineError> {
     params
         .value("message_send_ttl_seconds")
         .filter(|value| !value.is_null())
@@ -165,16 +225,16 @@ fn components(params: &Params, required: bool) -> Result<Option<Vec<Component>>,
             Ok(None)
         };
     };
-    decode::<Vec<Component>>(value).map(Some).map_err(|_|EngineError::Invalid("components must contain BODY text with optional TEXT HEADER, FOOTER, and BUTTONS; media headers and authentication components are not implemented."))
+    decode::<Vec<Component>>(value).map(Some).map_err(|_|EngineError::Invalid("components must contain BODY text with optional TEXT HEADER, FOOTER, and BUTTONS; media headers, or the documented button types."))
 }
-fn decode<T: DeserializeOwned>(value: &Value) -> Result<T, serde_json::Error> {
+pub(super) fn decode<T: DeserializeOwned>(value: &Value) -> Result<T, serde_json::Error> {
     if let Some(text) = value.as_str() {
         serde_json::from_str(text)
     } else {
         serde_json::from_value(value.clone())
     }
 }
-fn name(value: &str) -> Result<&str, EngineError> {
+pub(super) fn name(value: &str) -> Result<&str, EngineError> {
     if value.is_empty()
         || value.len() > 512
         || !value
@@ -187,7 +247,7 @@ fn name(value: &str) -> Result<&str, EngineError> {
     }
     Ok(value)
 }
-fn language(value: &str) -> Result<&str, EngineError> {
+pub(super) fn language(value: &str) -> Result<&str, EngineError> {
     let (base, region) = value
         .split_once('_')
         .map_or((value, None), |(base, region)| (base, Some(region)));
@@ -203,15 +263,13 @@ fn language(value: &str) -> Result<&str, EngineError> {
     }
     Ok(value)
 }
-fn category(value: &str) -> Result<Category, EngineError> {
+pub(super) fn category(value: &str) -> Result<Category, EngineError> {
     match value {
         // Meta's fundamentals examples use lowercase categories.
         "MARKETING" | "marketing" => Ok(Category::Marketing),
         "UTILITY" | "utility" => Ok(Category::Utility),
         // A valid Meta category the emulator cannot build yet.
-        "AUTHENTICATION" | "authentication" => Err(EngineError::Invalid(
-            "Only MARKETING and UTILITY text templates are implemented.",
-        )),
+        "AUTHENTICATION" | "authentication" => Ok(Category::Authentication),
         _ => Err(EngineError::Parameter(
             "category must be MARKETING, UTILITY, or AUTHENTICATION.",
         )),
@@ -236,6 +294,14 @@ pub(super) fn selected(template: &Template, fields: Option<&str>) -> Result<Valu
     if let Some(object) = value.as_object_mut() {
         object.remove("waba_id");
         object.remove("previous_status");
+        if let Some(spec) = object.remove("authentication") {
+            let spec = serde_json::from_value(spec)
+                .map_err(|_| EngineError::Invalid("Template fields unavailable."))?;
+            object.insert(
+                "components".into(),
+                super::authentication::read_back(template, &spec),
+            );
+        }
         // Meta reports an unrejected template's reason as NONE rather than null.
         if object.get("rejected_reason").is_some_and(Value::is_null) {
             object.insert("rejected_reason".into(), json!("NONE"));

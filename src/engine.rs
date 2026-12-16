@@ -266,6 +266,13 @@ impl AppState {
                 return Err(EngineError::Blocked);
             }
             let content = input.content.resolve(db, phone)?;
+            // Meta: authentication templates must be sent to a phone number.
+            if input.context.to_user_id
+                && matches!(&content, MessageContent::Template { template, .. }
+                    if template.category == crate::templates::Category::Authentication)
+            {
+                return Err(crate::template_send::SendError::UserIdRecipient.into());
+            }
             let permission_request = crate::call_permissions::is_request(&content);
             if permission_request {
                 crate::call_permissions::check_request(db, phone, recipient, self.now())?;

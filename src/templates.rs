@@ -18,18 +18,23 @@ pub(crate) struct Draft {
     pub category: Category,
     pub parameter_format: ParameterFormat,
     pub components: Vec<Component>,
+    pub authentication: Option<palomar_domain::templates::authentication::Authentication>,
     pub message_send_ttl_seconds: Option<i64>,
 }
 pub(crate) struct Patch {
     pub category: Option<Category>,
     pub parameter_format: Option<ParameterFormat>,
     pub components: Option<Vec<Component>>,
+    pub authentication: Option<palomar_domain::templates::authentication::Authentication>,
     pub message_send_ttl_seconds: Option<i64>,
 }
 impl Patch {
     /// A TTL-only edit changes no content, so it needs no new review.
     const fn is_ttl_only(&self) -> bool {
-        self.category.is_none() && self.parameter_format.is_none() && self.components.is_none()
+        self.category.is_none()
+            && self.parameter_format.is_none()
+            && self.components.is_none()
+            && self.authentication.is_none()
     }
 }
 
@@ -79,6 +84,7 @@ impl AppState {
                 components: draft.components,
                 rejected_reason: None,
                 previous_status: None,
+                authentication: draft.authentication,
                 message_send_ttl_seconds: draft.message_send_ttl_seconds,
                 revision: 1,
             };
@@ -118,8 +124,10 @@ impl AppState {
             // A format change revalidates the retained components against it.
             let format = patch.parameter_format.unwrap_or(current.parameter_format);
             let components = patch.components.as_deref().unwrap_or(&current.components);
-            template_components::validate(format, components)?;
-            template_components::check_upload(db, components)?;
+            if current.authentication.is_none() {
+                template_components::validate(format, components)?;
+                template_components::check_upload(db, components)?;
+            }
             let category = patch.category.unwrap_or(current.category);
             check_ttl(category, patch.message_send_ttl_seconds)?;
             // Meta clears the TTL when an automatic category update moves a template to a
@@ -138,6 +146,9 @@ impl AppState {
             template.parameter_format = format;
             if let Some(components) = patch.components {
                 template.components = components;
+            }
+            if let Some(authentication) = patch.authentication {
+                template.authentication = Some(authentication);
             }
             template.revision = revision;
             template.status = Status::Pending;
@@ -528,6 +539,91 @@ impl AppState {
                 events.publish(EventKind::TemplateChanged(template));
             }
             Ok(json!({"migrated_templates": migrated, "failed_templates": failed}))
+        })
+    }
+}
+
+impl AppState {
+    /// `POST /{waba}/upsert_message_templates`: per language, replaces the matching
+    /// authentication template's options or creates one. Meta's only example answers
+    /// `APPROVED`, so both are approved at once with a status webhook. All or nothing.
+    pub(crate) fn upsert_authentication(
+        &self,
+        waba: &str,
+        name: &str,
+        languages: &[String],
+        spec: &palomar_domain::templates::authentication::Authentication,
+        ttl: Option<i64>,
+    ) -> Result<Vec<(String, String)>, EngineError> {
+        check_ttl(Category::Authentication, ttl)?;
+        self.mutate(|db, events| {
+            self.template_running()?;
+            if !db.wabas.contains_key(waba) {
+                return Err(EngineError::Invalid("Unknown business account."));
+            }
+            let mut plan = Vec::new();
+            for language in languages {
+                if plan.iter().any(|(_, seen): &(Option<String>, &String)| *seen == language) {
+                    continue;
+                }
+                let existing = db.templates.values().find(|item| {
+                    item.waba_id == waba && item.name == name && item.language == *language
+                });
+                if existing.is_some_and(|item| item.category != Category::Authentication) {
+                    return Err(EngineError::Parameter(
+                        "A template with this name and language exists and is not an AUTHENTICATION template.",
+                    ));
+                }
+                plan.push((existing.map(|item| item.id.clone()), language));
+            }
+            let new = plan.iter().filter(|(id, _)| id.is_none()).count();
+            if db.templates.len() + new > CAPACITY {
+                return Err(EngineError::Capacity(
+                    "Template limit reached; delete templates or reset state.",
+                ));
+            }
+            let mut answer = Vec::with_capacity(plan.len());
+            for (id, language) in plan {
+                let mut template = match id.and_then(|id| db.templates.get(&id).cloned()) {
+                    Some(mut template) => {
+                        // A newer revision makes any pending review stale.
+                        template.revision = template.revision.saturating_add(1);
+                        template
+                    }
+                    None => Template {
+                        waba_id: waba.into(),
+                        id: self.numeric_id()?,
+                        name: name.into(),
+                        language: language.clone(),
+                        category: Category::Authentication,
+                        parameter_format: ParameterFormat::Positional,
+                        status: Status::Pending,
+                        components: Vec::new(),
+                        rejected_reason: None,
+                        previous_status: None,
+                        authentication: None,
+                        message_send_ttl_seconds: None,
+                        revision: 1,
+                    },
+                };
+                template.authentication = Some(spec.clone());
+                if ttl.is_some() {
+                    template.message_send_ttl_seconds = ttl;
+                }
+                template.status = Status::Approved;
+                template.rejected_reason = None;
+                template.previous_status = None;
+                answer.push((template.id.clone(), language.clone()));
+                self.template_webhook(
+                    db,
+                    events,
+                    template,
+                    &json!(Status::Approved),
+                    &json!("NONE"),
+                    None,
+                )?;
+            }
+            Ok(answer)
         })
     }
 }

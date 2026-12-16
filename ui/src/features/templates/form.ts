@@ -47,7 +47,8 @@ export function fields(template?: Template): Fields {
   return {
     name: template.name,
     language: template.language,
-    category: template.category,
+    // The editor is not offered for authentication templates, whose text is preset.
+    category: template.category === "MARKETING" ? "MARKETING" : "UTILITY",
     parameterFormat: format,
     headerFormat: header?.format ?? "TEXT",
     header: header?.text ?? "",

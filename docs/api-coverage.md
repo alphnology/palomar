@@ -118,6 +118,10 @@ Local administration and SSE use `/_palomar/*`.
 - `GET/POST/DELETE /{version}/{waba}/message_templates`: list/create/delete templates.
 - `POST /{version}/{waba}/message_templates/archive` and `/unarchive`: archive or
   restore up to 100 templates.
+- `POST /{version}/{waba}/upsert_message_templates`: create or update a copy code
+  authentication template per language.
+- `GET /{version}/{waba}/message_template_previews`: Meta's preset authentication text
+  for `en_US` and `es_ES`.
 - `POST /{version}/{waba}/template_groups`, `GET/POST/DELETE /{version}/{group-id}`:
   template groups.
 - `POST /{version}/{waba}/migrate_message_templates`: copy approved templates from a

@@ -9,6 +9,24 @@ pub(crate) fn validate(
 ) -> Result<(), EngineError> {
     palomar_domain::templates::components::validate(format, components).map_err(Into::into)
 }
+/// A stored template is either an authentication template, with only its typed options,
+/// or a text template whose components validate.
+pub(crate) fn validate_stored(template: &crate::templates::Template) -> Result<(), EngineError> {
+    use crate::templates::Category;
+    match (&template.authentication, template.category) {
+        (Some(spec), Category::Authentication)
+            if template.components.is_empty() && spec.is_valid() =>
+        {
+            Ok(())
+        }
+        (None, Category::Marketing | Category::Utility) => {
+            validate(template.parameter_format, &template.components)
+        }
+        _ => Err(EngineError::Invalid(
+            "Inconsistent authentication template.",
+        )),
+    }
+}
 pub(crate) fn variables(
     text: &str,
     format: ParameterFormat,

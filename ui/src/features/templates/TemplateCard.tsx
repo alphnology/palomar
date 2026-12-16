@@ -3,6 +3,7 @@ import type { Template, TemplateStatus } from "../../lib/protocol";
 import { TemplateEditor } from "./TemplateEditor";
 import { exampleValues, templatePreview } from "./preview";
 import { buttonLabel, templateButtons } from "./TemplateSender";
+import { authenticationText } from "./authentication";
 export type Run = (
   path: string,
   method: string,
@@ -35,6 +36,7 @@ export function TemplateCard({
       status,
     });
   }
+  const preset = authenticationText(template);
   const deletion = new URLSearchParams({
     name: template.name,
     hsm_id: template.id,
@@ -47,59 +49,82 @@ export function TemplateCard({
       <p className="muted">
         {template.language} · {template.category} · <code>{template.id}</code>
       </p>
-      <div
-        className="template-preview"
-        role="group"
-        aria-label={`${template.name} preview`}
-      >
-        {header?.type === "HEADER" && (
-          <strong className="template-preview-header">
-            {header.format === "TEXT"
-              ? templatePreview(
-                  header.text ?? "",
-                  exampleValues(header, template.parameter_format),
-                  template.parameter_format,
-                )
-              : `${header.format.toLowerCase()} header`}
-          </strong>
-        )}
-        <p>
-          {templatePreview(
-            body?.text ?? "",
-            exampleValues(body, template.parameter_format),
-            template.parameter_format,
+      {preset ? (
+        <div
+          className="template-preview"
+          role="group"
+          aria-label={`${template.name} preview`}
+        >
+          <p>{preset.body}</p>
+          {preset.footer && (
+            <small className="template-preview-footer">{preset.footer}</small>
           )}
-        </p>
-        {footer && (
-          <small className="template-preview-footer">{footer.text}</small>
-        )}
-        {templateButtons(template).length > 0 && (
           <ul className="template-preview-buttons">
-            {templateButtons(template).map((button, index) => (
-              <li key={index}>{buttonLabel(button)}</li>
-            ))}
+            <li>{preset.button}</li>
           </ul>
-        )}
-      </div>
+        </div>
+      ) : (
+        <div
+          className="template-preview"
+          role="group"
+          aria-label={`${template.name} preview`}
+        >
+          {header?.type === "HEADER" && (
+            <strong className="template-preview-header">
+              {header.format === "TEXT"
+                ? templatePreview(
+                    header.text ?? "",
+                    exampleValues(header, template.parameter_format),
+                    template.parameter_format,
+                  )
+                : `${header.format.toLowerCase()} header`}
+            </strong>
+          )}
+          <p>
+            {templatePreview(
+              body?.text ?? "",
+              exampleValues(body, template.parameter_format),
+              template.parameter_format,
+            )}
+          </p>
+          {footer && (
+            <small className="template-preview-footer">{footer.text}</small>
+          )}
+          {templateButtons(template).length > 0 && (
+            <ul className="template-preview-buttons">
+              {templateButtons(template).map((button, index) => (
+                <li key={index}>{buttonLabel(button)}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
       {template.rejected_reason && (
         <p className="notice error">{template.rejected_reason}</p>
       )}
-      <details className="disclosure">
-        <summary>Edit components</summary>
-        <TemplateEditor
-          wabaId={waba}
-          initial={template}
-          disabled={disabled}
-          upload={upload}
-          save={(value) =>
-            run(`/v26.0/${template.id}`, "POST", {
-              category: value.category,
-              parameter_format: value.parameter_format,
-              components: value.components,
-            })
-          }
-        />
-      </details>
+      {preset ? (
+        <p className="muted">
+          Authentication templates use Meta's preset text. Change their options
+          through the Graph API or bulk upsert.
+        </p>
+      ) : (
+        <details className="disclosure">
+          <summary>Edit components</summary>
+          <TemplateEditor
+            wabaId={waba}
+            initial={template}
+            disabled={disabled}
+            upload={upload}
+            save={(value) =>
+              run(`/v26.0/${template.id}`, "POST", {
+                category: value.category,
+                parameter_format: value.parameter_format,
+                components: value.components,
+              })
+            }
+          />
+        </details>
+      )}
       <div className="template-actions">
         {template.status === "PAUSED" && (
           <Button
