@@ -1,6 +1,7 @@
 //! Button/list choices are immutable snapshots; simulator replies must match a delivered choice.
-//! CTA URL, location request, voice call, address, contact request and carousel messages
-//! follow Meta's documented subsets: a part a message's page does not show is refused.
+//! CTA URL, location request, voice call, address, contact request, carousel, product,
+//! product list and catalog messages follow Meta's documented subsets: a part a message's
+//! page does not show is refused.
 
 use crate::{
     engine::EngineError,
@@ -77,6 +78,29 @@ pub(crate) enum AddressName {
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ContactInfoName {
     RequestContactInfo,
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum CatalogName {
+    CatalogMessage,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CatalogParameters {
+    pub thumbnail_product_retailer_id: String,
+}
+/// A multi-product section: a title (required with more than one section) and products.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ProductSection {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    pub product_items: Vec<ProductItem>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ProductItem {
+    pub product_retailer_id: String,
 }
 /// The optional `voice_call` parameters; the app shows `Call Now` and keeps the button
 /// for 7 days when they are omitted, so Palomar stores only what was sent.
@@ -223,6 +247,19 @@ pub(crate) enum Action {
     Carousel {
         cards: Vec<Card>,
     },
+    Product {
+        catalog_id: String,
+        product_retailer_id: String,
+    },
+    ProductList {
+        catalog_id: String,
+        sections: Vec<ProductSection>,
+    },
+    Catalog {
+        name: CatalogName,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parameters: Option<CatalogParameters>,
+    },
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -316,12 +353,13 @@ impl Interactive {
             .object("interactive")?
             .ok_or(EngineError::Missing("interactive is required."))?;
         decode_string_action(&mut value)?;
-        let value: Self = serde_json::from_value(serde_json::Value::Object(value)).map_err(|_| EngineError::Invalid("Use a button, list, cta_url, location_request_message, call_permission_request, voice_call, address_message, request_contact_info, or carousel interactive message with a matching action."))?;
+        let value: Self = serde_json::from_value(serde_json::Value::Object(value)).map_err(|_| EngineError::Invalid("Use a button, list, cta_url, location_request_message, call_permission_request, voice_call, address_message, request_contact_info, carousel, product, product_list, or catalog_message interactive message with a matching action."))?;
         value.validate()?;
         Ok(value)
     }
     fn validate(&self) -> Result<(), EngineError> {
-        let optional_body = self.r#type == "call_permission_request";
+        // Meta's reference makes the body optional for product messages too.
+        let optional_body = matches!(self.r#type.as_str(), "call_permission_request" | "product");
         let body = self.body.as_ref().map(|body| body.text.as_str());
         if body.is_none_or(|body| {
             body.trim().is_empty()
@@ -378,7 +416,10 @@ impl Interactive {
             | Action::VoiceCall { .. }
             | Action::Address { .. }
             | Action::RequestContactInfo { .. }
-            | Action::Carousel { .. } => false,
+            | Action::Carousel { .. }
+            | Action::Product { .. }
+            | Action::ProductList { .. }
+            | Action::Catalog { .. } => false,
             Action::List { button, sections } => {
                 self.r#type == "list"
                     && label(button, 20)
@@ -453,6 +494,17 @@ impl Interactive {
                 })
             }
             ("carousel", Action::Carousel { cards }) => Some(self.validate_carousel(cards)),
+            ("product", Action::Product { .. }) => Some(self.validate_product()),
+            (
+                "product_list",
+                Action::ProductList {
+                    catalog_id,
+                    sections,
+                },
+            ) => Some(self.validate_product_list(catalog_id, sections)),
+            ("catalog_message", Action::Catalog { parameters, .. }) => {
+                Some(self.validate_catalog(parameters.as_ref()))
+            }
             (
                 "cta_url"
                 | "location_request_message"
@@ -460,10 +512,13 @@ impl Interactive {
                 | "voice_call"
                 | "address_message"
                 | "request_contact_info"
-                | "carousel",
+                | "carousel"
+                | "product"
+                | "product_list"
+                | "catalog_message",
                 _,
             ) => Some(Err(EngineError::Invalid(
-                "cta_url, location_request_message, call_permission_request, voice_call, address_message, and request_contact_info need the action of the same name (send_location for location requests); carousel needs cards.",
+                "cta_url, location_request_message, call_permission_request, voice_call, address_message, request_contact_info, and catalog_message need the action of the same name (send_location for location requests); carousel needs cards, product needs catalog_id and product_retailer_id, and product_list needs catalog_id and sections.",
             ))),
             _ => None,
         }
@@ -558,20 +613,94 @@ impl Interactive {
         }
         Ok(())
     }
-    /// A product carousel must use the catalog connected to the sender's business
-    /// account; product retailer IDs are not checked, as Palomar keeps no inventory.
-    pub fn check_catalog(&self, db: &Db, phone: &str) -> Result<(), EngineError> {
-        let Action::Carousel { cards } = &self.action else {
+    /// Meta: no header, an optional body and footer, and both identifiers.
+    fn validate_product(&self) -> Result<(), EngineError> {
+        let Action::Product {
+            catalog_id,
+            product_retailer_id,
+        } = &self.action
+        else {
             return Ok(());
         };
+        if self.header.is_none()
+            && !catalog_id.trim().is_empty()
+            && !product_retailer_id.trim().is_empty()
+        {
+            Ok(())
+        } else {
+            Err(EngineError::Invalid(
+                "A product message takes no header and needs catalog_id and product_retailer_id.",
+            ))
+        }
+    }
+    /// Meta: a body, an optional footer, no header, and an optional thumbnail product.
+    fn validate_catalog(&self, parameters: Option<&CatalogParameters>) -> Result<(), EngineError> {
+        if self.header.is_none()
+            && parameters.is_none_or(|parameters| {
+                !parameters.thumbnail_product_retailer_id.trim().is_empty()
+            })
+        {
+            Ok(())
+        } else {
+            Err(EngineError::Invalid(
+                "A catalog_message takes no header, and thumbnail_product_retailer_id must not be empty.",
+            ))
+        }
+    }
+    /// Meta: a text header, a body, and 1 or more sections holding at most 30 products in
+    /// all, each section titled (at most 24 characters) when there is more than one.
+    fn validate_product_list(
+        &self,
+        catalog_id: &str,
+        sections: &[ProductSection],
+    ) -> Result<(), EngineError> {
+        let items: usize = sections
+            .iter()
+            .map(|section| section.product_items.len())
+            .sum();
+        let valid = self
+            .header
+            .as_ref()
+            .is_some_and(|header| header.r#type == "text")
+            && !catalog_id.trim().is_empty()
+            && !sections.is_empty()
+            && items <= 30
+            && sections.iter().all(|section| {
+                !section.product_items.is_empty()
+                    && (sections.len() == 1 || section.title.is_some())
+                    && section.title.as_ref().is_none_or(|title| label(title, 24))
+                    && section
+                        .product_items
+                        .iter()
+                        .all(|item| !item.product_retailer_id.trim().is_empty())
+            });
+        if valid {
+            Ok(())
+        } else {
+            Err(EngineError::Invalid(
+                "A product_list needs a text header, a body, and sections of products (at most 30 in all); with more than one section each needs a title of up to 24 characters.",
+            ))
+        }
+    }
+    /// Product, product list, catalog and product carousel messages need the catalog
+    /// connected to the sender's business account. Product retailer IDs are not checked,
+    /// as Palomar keeps no inventory.
+    pub fn check_catalog(&self, db: &Db, phone: &str) -> Result<(), EngineError> {
         let linked = db
             .phone_waba(phone)
             .ok()
             .and_then(|waba| db.wabas.get(waba))
             .and_then(|waba| waba.catalog_id.as_deref());
-        let unlinked = cards.iter().any(|card| {
-            matches!(card, Card::Product { action, .. } if Some(action.catalog_id.as_str()) != linked)
-        });
+        let unlinked = match &self.action {
+            Action::Carousel { cards } => cards.iter().any(|card| {
+                matches!(card, Card::Product { action, .. } if Some(action.catalog_id.as_str()) != linked)
+            }),
+            Action::Product { catalog_id, .. } | Action::ProductList { catalog_id, .. } => {
+                Some(catalog_id.as_str()) != linked
+            }
+            Action::Catalog { .. } => linked.is_none(),
+            _ => false,
+        };
         if unlinked {
             return Err(EngineError::Invalid(
                 "catalog_id must be the catalog connected to this WhatsApp Business Account.",
@@ -668,7 +797,10 @@ impl Interactive {
             | Action::VoiceCall { .. }
             | Action::Address { .. }
             | Action::RequestContactInfo { .. }
-            | Action::Carousel { .. } => Vec::new(),
+            | Action::Carousel { .. }
+            | Action::Product { .. }
+            | Action::ProductList { .. }
+            | Action::Catalog { .. } => Vec::new(),
         }
     }
 }

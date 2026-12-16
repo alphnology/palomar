@@ -373,6 +373,9 @@ fn interactive_messages_match_the_shared_fixture() {
         json!({"type":"request_contact_info","body":{"text":"Share your contact"},"action":{"name":"request_contact_info"}}),
         json!({"type":"carousel","body":{"text":"Products"},"action":{"cards":[{"card_index":0,"type":"product","action":{"product_retailer_id":"sku1","catalog_id":"1000000000000301"}},{"card_index":1,"type":"product","action":{"product_retailer_id":"sku2","catalog_id":"1000000000000301"}}]}}),
         json!({"type":"carousel","body":{"text":"New arrivals"},"action":{"cards":[{"card_index":0,"type":"cta_url","header":{"type":"image","image":{"link":"https://example.test/a.jpeg"}},"body":{"text":"First"},"action":{"name":"cta_url","parameters":{"display_text":"Buy now","url":"https://example.test/a"}}},{"card_index":1,"type":"cta_url","header":{"type":"video","video":{"link":"https://example.test/b.mp4"}},"action":{"buttons":[{"type":"quick_reply","quick_reply":{"id":"b","title":"More"}}]}}]}}),
+        json!({"type":"product","action":{"catalog_id":"1000000000000301","product_retailer_id":"sku1"}}),
+        json!({"type":"product_list","header":{"type":"text","text":"Shop"},"body":{"text":"Our products"},"action":{"catalog_id":"1000000000000301","sections":[{"title":"Top","product_items":[{"product_retailer_id":"sku1"}]},{"title":"New","product_items":[{"product_retailer_id":"sku2"}]}]}}),
+        json!({"type":"catalog_message","body":{"text":"See our catalog"},"action":{"name":"catalog_message","parameters":{"thumbnail_product_retailer_id":"sku1"}},"footer":{"text":"Deals"}}),
     ];
     let mut events: Vec<Event> = interactive
         .into_iter()

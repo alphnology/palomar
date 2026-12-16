@@ -211,6 +211,23 @@ type; choosing one fills in `/name ` for you to finish and send.
 The welcome-message toggle is saved and read back, but Palomar sends no webhook when a
 user opens a chat: Meta's current docs don't describe that payload.
 
+## Commerce settings
+
+`GET/POST /{version}/{phone}/whatsapp_commerce_settings` follows Meta's
+[commerce settings guide](https://developers.facebook.com/documentation/business-messaging/whatsapp/catalogs/set-commerce-settings).
+Each business number keeps `is_cart_enabled` (default `true`) and `is_catalog_visible`
+(default `false`). A POST takes either flag as `true` or `false`, in the query string as
+Meta's samples send it, or in a form or JSON body. It changes only the flags it names and
+returns `{"success":true}`. A request naming neither flag changes nothing; any other
+value is code 100. A GET returns
+`{"data":[{"is_cart_enabled":…,"is_catalog_visible":…,"id":…}]}`, with the defaults
+before any write.
+
+Meta doesn't say what the `id` identifies; its sample value isn't the phone number ID.
+Palomar returns a stable 15-digit ID derived from the phone number ID. Meta describes the
+flags' effect only in the WhatsApp client, so they don't change how product or catalog
+messages are sent. The settings are kept in checkpoints.
+
 ## Blocking and QR previews
 
 Block-list POST/DELETE use Paloma's request shape:

@@ -4,6 +4,7 @@ mod automation;
 mod blocks;
 mod calling;
 mod calls;
+mod commerce;
 mod flows;
 mod media;
 mod messages;
@@ -224,6 +225,8 @@ fn phone_resource(
         automation::dispatch(state, id, method, params)
     } else if edge == Some("settings") {
         calling::dispatch(state, id, method, params)
+    } else if edge == Some("whatsapp_commerce_settings") {
+        commerce::dispatch(state, id, method, params)
     } else if edge == Some("calls") {
         calls::dispatch(state, id, method, params)
     } else if edge == Some("call_permissions") {

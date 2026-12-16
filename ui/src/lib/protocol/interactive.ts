@@ -53,8 +53,11 @@ export interface Interactive {
     | "voice_call"
     | "address_message"
     | "request_contact_info"
-    | "carousel";
-  /** Optional only for `call_permission_request`. */
+    | "carousel"
+    | "product"
+    | "product_list"
+    | "catalog_message";
+  /** Optional only for `call_permission_request` and `product`. */
   body?: { text: string };
   header?: InteractiveHeader;
   footer?: { text: string };
@@ -67,7 +70,19 @@ export interface Interactive {
     | { name: "voice_call"; parameters?: VoiceCallParameters }
     | { name: "address_message"; parameters: AddressParameters }
     | { name: "request_contact_info" }
-    | { cards: CarouselCard[] };
+    | { cards: CarouselCard[] }
+    | { catalog_id: string; product_retailer_id: string }
+    | {
+        catalog_id: string;
+        sections: {
+          title?: string;
+          product_items: { product_retailer_id: string }[];
+        }[];
+      }
+    | {
+        name: "catalog_message";
+        parameters?: { thumbnail_product_retailer_id: string };
+      };
 }
 /** `call_permission_reply`; Palomar adds the expiry and source. */
 export interface PermissionReply {
@@ -165,7 +180,7 @@ export function isInteractive(value: unknown): value is Interactive {
   if (
     !record(value) ||
     (value.body === undefined
-      ? value.type !== "call_permission_request"
+      ? value.type !== "call_permission_request" && value.type !== "product"
       : !record(value.body) || typeof value.body.text !== "string") ||
     !record(value.action) ||
     (value.header !== undefined && !header(value.header, value.type)) ||
@@ -204,6 +219,34 @@ export function isInteractive(value: unknown): value is Interactive {
     );
   if (value.type === "request_contact_info")
     return value.action.name === "request_contact_info";
+  if (value.type === "product")
+    return (
+      typeof value.action.catalog_id === "string" &&
+      typeof value.action.product_retailer_id === "string"
+    );
+  if (value.type === "product_list")
+    return (
+      typeof value.action.catalog_id === "string" &&
+      Array.isArray(value.action.sections) &&
+      value.action.sections.every(
+        (section) =>
+          record(section) &&
+          optional(section.title, "string") &&
+          Array.isArray(section.product_items) &&
+          section.product_items.every(
+            (item) =>
+              record(item) && typeof item.product_retailer_id === "string",
+          ),
+      )
+    );
+  if (value.type === "catalog_message")
+    return (
+      value.action.name === "catalog_message" &&
+      (value.action.parameters === undefined ||
+        (record(value.action.parameters) &&
+          typeof value.action.parameters.thumbnail_product_retailer_id ===
+            "string"))
+    );
   if (value.type === "carousel")
     return (
       Array.isArray(value.action.cards) &&

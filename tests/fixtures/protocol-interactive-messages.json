@@ -235,6 +235,119 @@
       "id": "wamid.interactive-fixture-5",
       "phone_number_id": "1000000000000201",
       "wa_id": "15551230001",
+      "direction": "outbound",
+      "body": "Product",
+      "rich": {
+        "type": "interactive",
+        "data": {
+          "type": "product",
+          "action": {
+            "catalog_id": "1000000000000301",
+            "product_retailer_id": "sku1"
+          }
+        }
+      },
+      "status": "delivered",
+      "timestamp": "1700000000",
+      "error": null,
+      "callback_data": null,
+      "reply_to": null
+    }
+  },
+  {
+    "id": 7,
+    "type": "message_changed",
+    "data": {
+      "waba_id": "1000000000000101",
+      "id": "wamid.interactive-fixture-6",
+      "phone_number_id": "1000000000000201",
+      "wa_id": "15551230001",
+      "direction": "outbound",
+      "body": "Our products",
+      "rich": {
+        "type": "interactive",
+        "data": {
+          "type": "product_list",
+          "body": {
+            "text": "Our products"
+          },
+          "header": {
+            "type": "text",
+            "text": "Shop"
+          },
+          "action": {
+            "catalog_id": "1000000000000301",
+            "sections": [
+              {
+                "title": "Top",
+                "product_items": [
+                  {
+                    "product_retailer_id": "sku1"
+                  }
+                ]
+              },
+              {
+                "title": "New",
+                "product_items": [
+                  {
+                    "product_retailer_id": "sku2"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "status": "delivered",
+      "timestamp": "1700000000",
+      "error": null,
+      "callback_data": null,
+      "reply_to": null
+    }
+  },
+  {
+    "id": 8,
+    "type": "message_changed",
+    "data": {
+      "waba_id": "1000000000000101",
+      "id": "wamid.interactive-fixture-7",
+      "phone_number_id": "1000000000000201",
+      "wa_id": "15551230001",
+      "direction": "outbound",
+      "body": "See our catalog",
+      "rich": {
+        "type": "interactive",
+        "data": {
+          "type": "catalog_message",
+          "body": {
+            "text": "See our catalog"
+          },
+          "footer": {
+            "text": "Deals"
+          },
+          "action": {
+            "name": "catalog_message",
+            "parameters": {
+              "thumbnail_product_retailer_id": "sku1"
+            }
+          }
+        }
+      },
+      "status": "delivered",
+      "timestamp": "1700000000",
+      "error": null,
+      "callback_data": null,
+      "reply_to": null
+    }
+  },
+  {
+    "id": 9,
+    "type": "message_changed",
+    "data": {
+      "waba_id": "1000000000000101",
+      "id": "wamid.interactive-fixture-8",
+      "phone_number_id": "1000000000000201",
+      "wa_id": "15551230001",
       "direction": "inbound",
       "body": "+15551230001",
       "rich": {

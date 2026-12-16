@@ -150,6 +150,29 @@ Palomar refuses them. Every violation below is `131009` unless the text names an
   - The simulator shows the cards in order. Meta documents no webhook for a card's
     quick-reply tap, so none is sent.
 
+## Product, product list, and catalog messages
+
+These follow Meta's [single-product](https://developers.facebook.com/documentation/business-messaging/whatsapp/catalogs/single-product-messages),
+[multi-product](https://developers.facebook.com/documentation/business-messaging/whatsapp/catalogs/multi-product-messages)
+and [catalog](https://developers.facebook.com/documentation/business-messaging/whatsapp/catalogs/catalog-messages)
+message pages. Violations are `131009`.
+
+- `type:"product"`: `action.catalog_id` and `action.product_retailer_id`, an optional
+  body and footer, and no header.
+- `type:"product_list"`: a text header, a body, an optional footer, and
+  `action.catalog_id` with `sections` of `product_items`. At most 30 products in all;
+  with more than one section, each needs a title of up to 24 characters. Meta documents a
+  10-section limit only for multi-product templates, so none is applied here.
+- `type:"catalog_message"`: a body of up to 1024 characters, an optional footer of up
+  to 60, no header, and `"action":{"name":"catalog_message"}` with an optional
+  `parameters.thumbnail_product_retailer_id`.
+
+`catalog_id` must be the catalog connected to the sender's WhatsApp Business Account. A
+catalog message needs that account to have a connected catalog. Palomar keeps no
+product inventory, so product retailer IDs aren't checked, and Meta's rules for products
+missing from the catalog aren't emulated. The simulator lists the products by retailer
+ID. A user's cart (`order`) or product question (`referred_product`) isn't emulated yet.
+
 ## Quoted replies and reactions
 
 Open **Message actions → Reply** on a simulator bubble to select a text reply.

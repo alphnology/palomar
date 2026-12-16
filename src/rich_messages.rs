@@ -351,7 +351,13 @@ impl RichContent {
         let body = match &self {
             Self::Reaction(reaction) => reaction.emoji.clone(),
             Self::Interactive(interactive) => interactive.body.as_ref().map_or_else(
-                || "Call permission request".to_owned(),
+                || {
+                    if interactive.r#type == "product" {
+                        "Product".to_owned()
+                    } else {
+                        "Call permission request".to_owned()
+                    }
+                },
                 |body| body.text.clone(),
             ),
             Self::Reply(reply) => reply.summary(),
