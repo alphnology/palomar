@@ -45,6 +45,37 @@ impl AppState {
         })
     }
 
+    /// Apply a Calling settings update, checking its voicemail announcement against
+    /// this number's uploads in the same mutation.
+    pub(crate) fn configure_calling(
+        &self,
+        id: &str,
+        patch: palomar_domain::calling::CallingPatch,
+    ) -> Result<(), EngineError> {
+        self.mutate(|db, events| {
+            if self.inner.shutdown.is_cancelled() {
+                return Err(EngineError::ShuttingDown);
+            }
+            let phone = db
+                .phone_settings
+                .get_mut(id)
+                .ok_or(EngineError::Invalid("Unknown business phone number."))?;
+            if let Some(media) = patch.announcement()
+                && !db.media.get(&media.to_string()).is_some_and(|media| {
+                    media.phone_number_id == id
+                        && media.use_case == Some(crate::media::UseCase::CallVoicemailAnnouncement)
+                })
+            {
+                return Err(EngineError::Parameter(
+                    "voicemail announcement_media_id must be audio this number uploaded with use_case=call_voicemail_announcement.",
+                ));
+            }
+            phone.apply(Command::ConfigureCalling(patch), self.now())?;
+            events.publish(EventKind::PhoneChanged(phone.view(id)));
+            Ok(())
+        })
+    }
+
     /// Settle a pending display name the way Meta's review does: an approval becomes the
     /// verified name, and either outcome sends a `phone_number_name_update` webhook.
     pub(crate) fn review_display_name(

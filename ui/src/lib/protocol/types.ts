@@ -150,6 +150,7 @@ export interface Media {
   sha256: string;
   file_size: number;
   created_at: string;
+  use_case?: "call_voicemail_announcement";
 }
 export interface Session {
   wa_id: string;

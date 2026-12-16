@@ -150,6 +150,11 @@ pub(crate) fn uploaded(
         .ok_or(EngineError::Invalid(
             "Use an uploaded media ID owned by this business number.",
         ))?;
+    if stored.use_case.is_some() {
+        return Err(EngineError::Invalid(
+            "Media uploaded as a voicemail announcement cannot be sent as a message.",
+        ));
+    }
     if !kind.matches(&stored.mime_type) {
         return Err(EngineError::Invalid(
             "The uploaded MIME type does not match the message type.",
@@ -268,6 +273,7 @@ mod tests {
                 sha256: "a".repeat(64),
                 file_size: 1,
                 created_at: "1700000000".into(),
+                use_case: None,
             },
         );
         assert!(input().resolve(&db, PHONE_ID).is_err());

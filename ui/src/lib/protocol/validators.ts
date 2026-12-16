@@ -295,7 +295,9 @@ function media(value: unknown): value is Media {
     typeof value.sha256 === "string" &&
     /^[a-f0-9]{64}$/.test(value.sha256) &&
     integer(value.file_size) &&
-    typeof value.created_at === "string"
+    typeof value.created_at === "string" &&
+    (value.use_case === undefined ||
+      value.use_case === "call_voicemail_announcement")
   );
 }
 const CALL_STATES = ["ringing", "pre_accepted", "ongoing", "ended"];
