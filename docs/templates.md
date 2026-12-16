@@ -107,13 +107,93 @@ curl -H 'Content-Type: application/json' \
   -d '{"status":"APPROVED"}'
 ```
 
-Manual review may override any current status; repeating a decision is a no-op.
+Manual review may override any current status except archival, which only the Graph
+calls below set; repeating a decision is a no-op.
 Rejections use the simulated reason `INVALID_FORMAT`. Review changes capture signed
 `message_template_status_update` webhooks containing WABA ID/time, numeric template
 ID, name, language, category, event, and reason. Subscribe to that field separately
 from `messages` in the webhook panel or Graph subscription API. Existing delivery
 bounds, retries, redelivery, and signing apply. Creation, edits, and deletion publish
 live state events; only review decisions create template-status webhooks.
+
+### Unpausing, archiving, and unarchiving
+
+`POST /{version}/{template-id}/unpause` follows Meta's
+[template pausing guide](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-pausing):
+a `PAUSED` template becomes `APPROVED` again. The `message_template_status_update`
+webhook has `event:"APPROVED"` and the `other_info` notice from Meta's webhook reference,
+`{"title":"UNPAUSE","description":"Your WhatsApp message template has been unpaused."}`.
+Meta's page doesn't show a response body or an error. Palomar answers
+`{"success":true}`, and code 100 when the template isn't paused.
+
+`POST /{version}/{waba}/message_templates/archive` and `/unarchive` follow Meta's
+[template archival guide](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-archival).
+Each takes `{"hsm_ids":[…]}` with 1 to 100 template IDs (strings or integers) and
+answers 200 with `archived_templates` or `unarchived_templates` and a `failed_templates`
+map from ID to reason:
+- Archiving accepts `APPROVED` and `REJECTED` templates. Others fail with Meta's
+  "Only approved or rejected templates can be archived".
+- Unarchiving restores the status the template had before, keeping a rejection's
+  reason. A template that isn't archived fails with Meta's "Template is not archived".
+- An ID that isn't a template of this WhatsApp Business Account fails with
+  "Template does not exist in this WhatsApp Business Account". That wording is
+  Palomar's, as is code 100 for an empty, missing or longer `hsm_ids` list.
+- Each change sends a `message_template_status_update` webhook with `event` `ARCHIVED`
+  or `UNARCHIVED`. Meta's reason is `null` for a template scheduled for deletion, so
+  `ARCHIVED` carries `reason:null`; `UNARCHIVED` carries the restored reason or `NONE`.
+- An archived template can't be sent. Meta names no error code for it, so the send
+  fails with `132001`, which covers templates that aren't approved.
+
+Meta deletes an archived template after 28 days and archives templates unused for
+12 months; Palomar emulates neither. The portal shows Archive, Unarchive and Unpause on
+each template.
+
+### Template groups
+
+Template groups follow Meta's
+[template groups guide](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-groups):
+- `POST /{version}/{waba}/template_groups` takes `name` (1 to 256 characters),
+  an optional `description` (up to 512) and `whatsapp_business_templates`, a non-empty
+  array of template IDs as integers or strings. It answers `{"id":"…"}`.
+- `GET /{version}/{group-id}` answers `name`, `description`, `creation_time` and
+  `update_time` (ISO 8601 with `+0000`), `whatsapp_business_account` (`id`, `name`,
+  `timezone_id`, `message_template_namespace`; Meta's sample also has `currency`, which
+  Palomar doesn't model), `whatsapp_business_templates` (the member templates, as a
+  template read returns them, with paging cursors) and `id`. `fields` narrows it.
+- `POST /{version}/{group-id}` takes any of `name`, `description`, `add_templates` and
+  `remove_templates`, and answers `{"success":true}`.
+- `DELETE /{version}/{group-id}` answers `{"success":true}` and keeps the templates.
+
+As Meta says, a template belongs to at most one group and group names are unique. Meta
+doesn't say whether names are unique per account or per business; Palomar checks per
+WABA. Deleting a template removes it from its group. Meta documents no errors here,
+so Palomar answers code 100 when a template isn't one of the WABA's own, is already in
+another group, isn't a member it is asked to remove, or is both added and removed, and
+when a name is taken or too long. A missing `name` is `131008`, as elsewhere. Palomar
+keeps at most 64 groups. Groups are checkpointed and reset clears them. Template group
+analytics are not emulated.
+
+### Migrating templates between WABAs
+
+`POST /{version}/{destination-waba}/migrate_message_templates` follows Meta's
+[template migration guide](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-migration).
+It recreates templates from `source_waba_id` in the destination with new IDs. The
+fields may come in the query string, as in Meta's example, or in a JSON body:
+- `page_number` (default 0) and `count` (1 to 500, default 500) choose a page of the
+  source's templates, ordered by ID.
+- `template_ids` (1 to 500) limits the copy to those templates.
+
+Meta migrates only `APPROVED` templates with a `GREEN` or `UNKNOWN` quality score;
+Palomar has no quality score, so every approved template qualifies. Copies are
+`APPROVED`, like their source, and no status webhook is sent, since Meta's guide
+describes none. The answer is `{"migrated_templates":[new IDs],"failed_templates":{source
+ID: reason}}`. Meta lists its reasons only by example, so these are Palomar's: "Only
+approved templates can be migrated", "A template with this name and language already
+exists in the destination WhatsApp Business Account", and "Template does not exist in
+the source WhatsApp Business Account" for a listed ID that isn't there. Both accounts
+must belong to one business, and the token must cover both; otherwise the request fails
+with code 100, also Palomar's choice. If the copies wouldn't fit in the 128-template
+bound, nothing is copied and the request fails with HTTP 429.
 
 Review jobs share the 256-slot pending-work budget with message lifecycles. Rapid
 edits/deletions may leave stale jobs until their deadlines; stale revisions and
@@ -209,7 +289,7 @@ delivered or read template message in that conversation. URL, phone-number, and
 copy-code taps send no webhook.
 
 Failures use Graph envelopes: `132001` for missing/wrong-language/unapproved templates,
-`132015` paused, `132016` disabled, `132000` parameter-count mismatch, `132012` parameter
+`132015` paused, `132016` disabled (an archived template fails with `132001`), `132000` parameter-count mismatch, `132012` parameter
 format (including a missing, repeated, or unknown `parameter_name`, and a button
 component whose index or `sub_type` does not match a template button), and `132005`
 rendered size. A missing URL variable or coupon code is a `132000` count mismatch. These validation failures return HTTP 400 before

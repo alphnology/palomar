@@ -16,6 +16,8 @@ pub enum Status {
     Rejected,
     Paused,
     Disabled,
+    /// Archived by the business; it cannot be sent until unarchived.
+    Archived,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -31,6 +33,9 @@ pub struct Template {
     pub status: Status,
     pub components: Vec<Component>,
     pub rejected_reason: Option<std::borrow::Cow<'static, str>>,
+    /// The status an archived template returns to when unarchived.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous_status: Option<Status>,
     /// A custom time-to-live; absent means the category's default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message_send_ttl_seconds: Option<i64>,

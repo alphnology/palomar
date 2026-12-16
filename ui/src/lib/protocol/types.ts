@@ -22,7 +22,7 @@ export interface PhoneNumber {
   verified_name: string;
 }
 export type TemplateStatus =
-  "PENDING" | "APPROVED" | "REJECTED" | "PAUSED" | "DISABLED";
+  "PENDING" | "APPROVED" | "REJECTED" | "PAUSED" | "DISABLED" | "ARCHIVED";
 export type ParameterFormat = "POSITIONAL" | "NAMED";
 export type HeaderFormat = "TEXT" | "IMAGE" | "VIDEO" | "DOCUMENT" | "LOCATION";
 export interface NamedExample {

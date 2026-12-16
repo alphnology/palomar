@@ -24,6 +24,9 @@ pub(crate) struct Db {
     pub phone_numbers: BTreeMap<String, PhoneNumber>,
     pub sessions: BTreeMap<String, Session>,
     pub templates: BTreeMap<String, crate::templates::Template>,
+    /// Absent in checkpoints saved before template groups existed.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub template_groups: BTreeMap<String, crate::template_groups::TemplateGroup>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub flows: BTreeMap<String, crate::flows::Flow>,
     #[serde(skip)]
@@ -65,6 +68,7 @@ pub(crate) enum NodeKind {
     Catalog,
     Media,
     Template,
+    TemplateGroup,
     Flow,
 }
 
@@ -125,6 +129,7 @@ impl Db {
                 })
                 .collect(),
             templates: BTreeMap::new(),
+            template_groups: BTreeMap::new(),
             flows: BTreeMap::new(),
             flow_keys: BTreeMap::new(),
             flow_forms: BTreeMap::new(),
@@ -152,6 +157,8 @@ impl Db {
             Some(NodeKind::Phone)
         } else if self.templates.contains_key(id) {
             Some(NodeKind::Template)
+        } else if self.template_groups.contains_key(id) {
+            Some(NodeKind::TemplateGroup)
         } else if self.flows.contains_key(id) {
             Some(NodeKind::Flow)
         } else if self.media.contains_key(id) {

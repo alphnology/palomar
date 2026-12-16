@@ -8,11 +8,13 @@ mod commerce;
 mod flows;
 mod media;
 mod messages;
+mod migration;
 mod nodes;
 mod phone;
 mod phone_numbers;
 pub(crate) mod qr;
 mod subscriptions;
+mod template_groups;
 mod templates;
 
 use axum::{
@@ -38,6 +40,22 @@ pub(crate) async fn node(
     let Path((version, id)) =
         path.map_err(|_| GraphError::invalid(&trace, "Invalid route encoding."))?;
     dispatch(&state, &trace, &version, &id, None, request).await
+}
+
+/// `/{version}/{waba}/message_templates/{action}`: only `archive` and `unarchive` exist.
+pub(crate) async fn template_action(
+    State(state): State<AppState>,
+    Extension(trace): Extension<RequestId>,
+    path: Result<Path<(String, String, String)>, PathRejection>,
+    request: Request,
+) -> Result<Json<Value>, GraphError> {
+    let Path((version, id, action)) =
+        path.map_err(|_| GraphError::invalid(&trace, "Invalid route encoding."))?;
+    if !matches!(action.as_str(), "archive" | "unarchive") {
+        return Err(GraphError::missing(&trace));
+    }
+    let edge = format!("message_templates/{action}");
+    dispatch(&state, &trace, &version, &id, Some(&edge), request).await
 }
 
 pub(crate) async fn edge(
@@ -139,18 +157,57 @@ async fn dispatch(
     }
     if matches!(
         (kind, edge),
-        (NodeKind::Waba, Some("message_templates")) | (NodeKind::Template, None)
+        (
+            NodeKind::Waba,
+            Some("message_templates" | "message_templates/archive" | "message_templates/unarchive")
+        ) | (NodeKind::Template, None | Some("unpause"))
     ) {
+        let action = edge.and_then(|edge| {
+            edge.strip_prefix("message_templates/")
+                .or_else(|| (edge == "unpause").then_some(edge))
+        });
         return templates::dispatch(
             state,
             version,
             id,
             matches!(kind, NodeKind::Template),
+            action,
             &method,
             &params,
         )
         .map(Json)
         .map_err(|error| GraphError::engine(trace, error));
+    }
+    if kind == NodeKind::Waba && matches!(edge, Some("migrate_message_templates" | "migrate_flows"))
+    {
+        if method != Method::POST {
+            return Err(GraphError::invalid(
+                trace,
+                "Unsupported migration operation.",
+            ));
+        }
+        // The token must also cover the source account; a WABA-scoped credential covers
+        // only one.
+        let source =
+            migration::source(&params).map_err(|error| GraphError::engine(trace, error))?;
+        state.authorize_graph(params.token(), &source, &Method::GET, trace)?;
+        return if edge == Some("migrate_flows") {
+            migration::flows(state, id, &params)
+        } else {
+            migration::templates(state, id, &params)
+        }
+        .map(Json)
+        .map_err(|error| GraphError::engine(trace, error));
+    }
+    if matches!((kind, edge), (NodeKind::Waba, Some("template_groups"))) {
+        return template_groups::create(state, id, &method, &params)
+            .map(Json)
+            .map_err(|error| GraphError::engine(trace, error));
+    }
+    if kind == NodeKind::TemplateGroup && edge.is_none() {
+        return template_groups::node(state, id, &method, &params)
+            .map(Json)
+            .map_err(|error| GraphError::engine(trace, error));
     }
     if matches!((kind, edge), (NodeKind::App, Some("uploads"))) && method == Method::POST {
         return crate::uploads::start(state, &params)

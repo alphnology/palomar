@@ -78,6 +78,7 @@ impl AppState {
                 status: Status::Pending,
                 components: draft.components,
                 rejected_reason: None,
+                previous_status: None,
                 message_send_ttl_seconds: draft.message_send_ttl_seconds,
                 revision: 1,
             };
@@ -172,6 +173,7 @@ impl AppState {
             }
             for id in ids {
                 db.templates.remove(&id);
+                crate::template_groups::forget_template(db, &id);
                 events.publish(EventKind::TemplateDeleted(id));
             }
             Ok(())
@@ -259,7 +261,8 @@ impl AppState {
     }
 
     pub(crate) fn review_template(&self, id: &str, status: Status) -> Result<(), EngineError> {
-        if status == Status::Pending {
+        // Archiving goes through Graph, which keeps the status to restore.
+        if matches!(status, Status::Pending | Status::Archived) {
             return Err(EngineError::Invalid(
                 "Choose APPROVED, REJECTED, PAUSED, or DISABLED.",
             ));
@@ -286,12 +289,30 @@ impl AppState {
             return Ok(());
         }
         template.status = status;
+        template.previous_status = None;
         template.rejected_reason = if status == Status::Rejected {
             Some(std::borrow::Cow::Borrowed("INVALID_FORMAT"))
         } else {
             None
         };
-        let value = json!({"event":status,"message_template_id":template.id.parse::<u64>().map_err(|_|EngineError::Invalid("Invalid template ID."))?,"message_template_name":template.name,"message_template_language":template.language,"message_template_category":template.category,"reason":template.rejected_reason.as_deref().unwrap_or("NONE")});
+        let reason = json!(template.rejected_reason.as_deref().unwrap_or("NONE"));
+        self.template_webhook(db, events, template, &json!(status), &reason, None)
+    }
+
+    /// Stores the template and records its signed `message_template_status_update`.
+    fn template_webhook(
+        &self,
+        db: &mut crate::model::Db,
+        events: &mut crate::events::EventBus,
+        template: Template,
+        event: &serde_json::Value,
+        reason: &serde_json::Value,
+        other_info: Option<serde_json::Value>,
+    ) -> Result<(), EngineError> {
+        let mut value = json!({"event":event,"message_template_id":template.id.parse::<u64>().map_err(|_|EngineError::Invalid("Invalid template ID."))?,"message_template_name":template.name,"message_template_language":template.language,"message_template_category":template.category,"reason":reason});
+        if let Some(other_info) = other_info {
+            value["other_info"] = other_info;
+        }
         let webhook = Webhook::capture_field(
             self.resource_id("webhook"),
             self.now().to_string(),
@@ -300,9 +321,213 @@ impl AppState {
             &value,
             self.inner.config.app_secret(),
         )?;
-        db.templates.insert(id.into(), template.clone());
+        db.templates.insert(template.id.clone(), template.clone());
         events.publish(EventKind::TemplateChanged(template));
         self.record_webhook(db, events, webhook);
         Ok(())
+    }
+
+    /// `POST /{template-id}/unpause`: a paused template becomes approved again, with the
+    /// `UNPAUSE` notice Meta's webhook reference describes.
+    pub(crate) fn unpause_template(&self, id: &str) -> Result<(), EngineError> {
+        self.mutate(|db, events| {
+            self.template_running()?;
+            let mut template = db
+                .templates
+                .get(id)
+                .cloned()
+                .ok_or(EngineError::Invalid("Unknown template."))?;
+            if template.status != Status::Paused {
+                return Err(EngineError::Parameter("Only a paused template can be unpaused."));
+            }
+            template.status = Status::Approved;
+            template.rejected_reason = None;
+            let notice = json!({"title":"UNPAUSE","description":"Your WhatsApp message template has been unpaused."});
+            self.template_webhook(
+                db,
+                events,
+                template,
+                &json!(Status::Approved),
+                &json!("NONE"),
+                Some(notice),
+            )
+        })
+    }
+
+    /// `POST /{waba}/message_templates/archive` or `/unarchive`: Meta answers 200 with
+    /// the templates it changed and a reason for each one it did not.
+    pub(crate) fn archive_templates(
+        &self,
+        waba: &str,
+        ids: &[String],
+        archive: bool,
+    ) -> Result<serde_json::Value, EngineError> {
+        self.mutate(|db, events| {
+            self.template_running()?;
+            let mut done = Vec::new();
+            let mut failed = serde_json::Map::new();
+            for id in ids {
+                if done.contains(id) || failed.contains_key(id) {
+                    continue;
+                }
+                let Some(mut template) = db
+                    .templates
+                    .get(id)
+                    .filter(|template| template.waba_id == waba)
+                    .cloned()
+                else {
+                    // Meta documents no reason for an unknown ID; this one is Palomar's.
+                    failed.insert(
+                        id.clone(),
+                        json!("Template does not exist in this WhatsApp Business Account"),
+                    );
+                    continue;
+                };
+                let (event, reason) = if archive {
+                    if !matches!(template.status, Status::Approved | Status::Rejected) {
+                        failed.insert(
+                            id.clone(),
+                            json!("Only approved or rejected templates can be archived"),
+                        );
+                        continue;
+                    }
+                    template.previous_status = Some(template.status);
+                    template.status = Status::Archived;
+                    // Meta's reason is null for a template scheduled for deletion.
+                    ("ARCHIVED", serde_json::Value::Null)
+                } else {
+                    if template.status != Status::Archived {
+                        failed.insert(id.clone(), json!("Template is not archived"));
+                        continue;
+                    }
+                    template.status = template.previous_status.take().unwrap_or(Status::Approved);
+                    (
+                        "UNARCHIVED",
+                        json!(template.rejected_reason.as_deref().unwrap_or("NONE")),
+                    )
+                };
+                done.push(id.clone());
+                self.template_webhook(db, events, template, &json!(event), &reason, None)?;
+            }
+            let key = if archive {
+                "archived_templates"
+            } else {
+                "unarchived_templates"
+            };
+            Ok(json!({key: done, "failed_templates": failed}))
+        })
+    }
+}
+
+/// Which source templates `POST /{waba}/migrate_message_templates` copies.
+pub(crate) struct Migration {
+    pub source: String,
+    pub page: usize,
+    pub count: usize,
+    pub ids: Option<Vec<String>>,
+}
+
+/// Both accounts must exist and belong to one business, as Meta requires for template
+/// and Flow migration. Meta documents no error for it; code 100 is Palomar's.
+pub(crate) fn same_business(
+    db: &crate::model::Db,
+    destination: &str,
+    source: &str,
+) -> Result<(), EngineError> {
+    let business = |id: &str| db.wabas.get(id).map(|waba| waba.business_id.as_str());
+    let destination =
+        business(destination).ok_or(EngineError::Invalid("Unknown business account."))?;
+    if business(source) != Some(destination) {
+        return Err(EngineError::Parameter(
+            "source_waba_id must be a WhatsApp Business Account owned by the same business.",
+        ));
+    }
+    Ok(())
+}
+
+impl AppState {
+    /// Recreates the source's approved templates in `destination` as approved templates
+    /// with new IDs. Meta lists the new IDs and maps each source ID it skipped to a reason;
+    /// these reasons are Palomar's, since Meta lists none.
+    pub(crate) fn migrate_templates(
+        &self,
+        destination: &str,
+        migration: &Migration,
+    ) -> Result<serde_json::Value, EngineError> {
+        self.mutate(|db, events| {
+            self.template_running()?;
+            same_business(db, destination, &migration.source)?;
+            let mut failed = serde_json::Map::new();
+            let mut selected = Vec::new();
+            for template in db
+                .templates
+                .values()
+                .filter(|template| template.waba_id == migration.source)
+            {
+                if migration
+                    .ids
+                    .as_ref()
+                    .is_none_or(|ids| ids.contains(&template.id))
+                {
+                    selected.push(template.clone());
+                }
+            }
+            for id in migration.ids.iter().flatten() {
+                if !selected.iter().any(|template| &template.id == id) && !failed.contains_key(id) {
+                    failed.insert(
+                        id.clone(),
+                        json!("Template does not exist in the source WhatsApp Business Account"),
+                    );
+                }
+            }
+            let page = selected
+                .into_iter()
+                .skip(migration.page.saturating_mul(migration.count))
+                .take(migration.count);
+            let mut copies = Vec::new();
+            for template in page {
+                let reason = if template.status != Status::Approved {
+                    Some("Only approved templates can be migrated")
+                } else if db
+                    .templates
+                    .values()
+                    .chain(copies.iter())
+                    .any(|item| {
+                        item.waba_id == destination
+                            && item.name == template.name
+                            && item.language == template.language
+                    })
+                {
+                    Some("A template with this name and language already exists in the destination WhatsApp Business Account")
+                } else {
+                    None
+                };
+                if let Some(reason) = reason {
+                    failed.insert(template.id, json!(reason));
+                    continue;
+                }
+                copies.push(Template {
+                    waba_id: destination.into(),
+                    id: String::new(),
+                    revision: 1,
+                    previous_status: None,
+                    rejected_reason: None,
+                    ..template
+                });
+            }
+            if db.templates.len() + copies.len() > CAPACITY {
+                return Err(EngineError::Capacity(
+                    "Template limit reached; delete templates or reset state.",
+                ));
+            }
+            let mut migrated = Vec::with_capacity(copies.len());
+            for mut template in copies {
+                template.id = self.numeric_id()?;
+                migrated.push(template.id.clone());
+                db.templates.insert(template.id.clone(), template.clone());
+                events.publish(EventKind::TemplateChanged(template));
+            }
+            Ok(json!({"migrated_templates": migrated, "failed_templates": failed}))
+        })
     }
 }

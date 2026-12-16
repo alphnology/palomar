@@ -186,14 +186,19 @@ export function TemplatePanel({
                 onChange={(event) => setStatus(event.target.value)}
               >
                 <option value="">All statuses</option>
-                {["PENDING", "APPROVED", "REJECTED", "PAUSED", "DISABLED"].map(
-                  (value) => (
-                    <option key={value} value={value}>
-                      {value[0]}
-                      {value.slice(1).toLowerCase()}
-                    </option>
-                  ),
-                )}
+                {[
+                  "PENDING",
+                  "APPROVED",
+                  "REJECTED",
+                  "PAUSED",
+                  "DISABLED",
+                  "ARCHIVED",
+                ].map((value) => (
+                  <option key={value} value={value}>
+                    {value[0]}
+                    {value.slice(1).toLowerCase()}
+                  </option>
+                ))}
               </select>
             </label>
           </div>

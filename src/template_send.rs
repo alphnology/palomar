@@ -322,7 +322,11 @@ impl TemplateSend {
             Status::Approved => {}
             Status::Paused => return Err(SendError::Paused.into()),
             Status::Disabled => return Err(SendError::Disabled.into()),
-            Status::Pending | Status::Rejected => return Err(SendError::Unavailable.into()),
+            // Meta names no code for an archived template; 132001 covers templates
+            // that are not approved.
+            Status::Pending | Status::Rejected | Status::Archived => {
+                return Err(SendError::Unavailable.into());
+            }
         }
         let (header_params, body_params, sent_buttons) = split(self.components)?;
         let (mut header, mut body, mut footer, mut buttons) = (None, None, None, Vec::new());

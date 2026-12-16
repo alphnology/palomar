@@ -166,9 +166,14 @@ function template(value: unknown): value is Template {
     typeof value.language === "string" &&
     ["MARKETING", "UTILITY"].includes(String(value.category)) &&
     ["POSITIONAL", "NAMED"].includes(String(value.parameter_format)) &&
-    ["PENDING", "APPROVED", "REJECTED", "PAUSED", "DISABLED"].includes(
-      String(value.status),
-    ) &&
+    [
+      "PENDING",
+      "APPROVED",
+      "REJECTED",
+      "PAUSED",
+      "DISABLED",
+      "ARCHIVED",
+    ].includes(String(value.status)) &&
     Array.isArray(value.components) &&
     value.components.every(templateComponent) &&
     (value.rejected_reason === null ||

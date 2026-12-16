@@ -81,6 +81,7 @@ impl AppState {
             }
             let has_resources = db.phone_numbers.values().any(|phone| phone.waba_id == id)
                 || db.templates.values().any(|template| template.waba_id == id)
+                || db.template_groups.values().any(|group| group.waba_id == id)
                 || db.flows.values().any(|flow| flow.metadata.waba_id == id);
             let has_activity = db.messages.iter().any(|message| message.waba_id == id)
                 || db.webhooks.iter().any(|hook| hook.waba_id == id);

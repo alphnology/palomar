@@ -402,6 +402,36 @@ impl Checkpoint {
         }
         Ok(())
     }
+    /// Each group belongs to a WABA and holds that WABA's templates, each in one group.
+    fn validate_template_groups(&self) -> io::Result<()> {
+        let db = &self.data;
+        let mut members = BTreeSet::new();
+        let mut names = BTreeSet::new();
+        if db.template_groups.len() > crate::template_groups::CAPACITY
+            || db.template_groups.iter().any(|(id, group)| {
+                id != &group.id
+                    || !db.wabas.contains_key(&group.waba_id)
+                    || group.name.is_empty()
+                    || group.name.chars().count() > 256
+                    || !names.insert((&group.waba_id, &group.name))
+                    || group
+                        .description
+                        .as_ref()
+                        .is_some_and(|text| text.chars().count() > 512)
+                    || group.created_at > group.updated_at
+                    || group.templates.iter().any(|template| {
+                        !members.insert(template)
+                            || db
+                                .templates
+                                .get(template)
+                                .is_none_or(|template| template.waba_id != group.waba_id)
+                    })
+            })
+        {
+            return Err(invalid("Checkpoint contains inconsistent template groups."));
+        }
+        Ok(())
+    }
     fn validate_accounts(&self) -> io::Result<()> {
         let db = &self.data;
         if db
@@ -411,6 +441,7 @@ impl Checkpoint {
             .chain(db.catalogs.keys())
             .chain(db.phone_numbers.keys())
             .chain(db.templates.keys())
+            .chain(db.template_groups.keys())
             .chain(db.flows.keys())
             .any(|id| id.len() != 16 || !id.bytes().all(|byte| byte.is_ascii_digit()))
             || db
@@ -458,7 +489,7 @@ impl Checkpoint {
         {
             return Err(invalid("Inconsistent account ownership."));
         }
-        Ok(())
+        self.validate_template_groups()
     }
     fn validate_ids(&self) -> io::Result<()> {
         let db = &self.data;
@@ -470,6 +501,7 @@ impl Checkpoint {
             .chain(db.wabas.keys())
             .chain(db.catalogs.keys())
             .chain(db.templates.keys())
+            .chain(db.template_groups.keys())
             .chain(db.flows.keys())
             .chain(db.media.keys())
             .chain(db.messages.iter().map(|message| &message.id))
@@ -485,6 +517,7 @@ impl Checkpoint {
             .chain(db.wabas.keys())
             .chain(db.catalogs.keys())
             .chain(db.templates.keys())
+            .chain(db.template_groups.keys())
             .chain(db.flows.keys())
             // Media IDs are numeric now; checkpoints may still hold `media.palomar.<hex>` ones.
             .chain(db.media.keys())
