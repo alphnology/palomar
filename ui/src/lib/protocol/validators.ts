@@ -269,6 +269,7 @@ function phoneSettings(value: unknown): value is PhoneSettings {
           String(value.name_change.status),
         ))) &&
     (verification.status === "verified" ||
+      verification.status === "unverified" ||
       (verification.status === "code_requested" &&
         integer(verification.expires_at))) &&
     profile.messaging_product === "whatsapp" &&

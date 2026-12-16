@@ -20,6 +20,11 @@ pub(crate) fn name(value: &str) -> Result<String, EngineError> {
 pub(crate) struct AccountName {
     pub name: String,
 }
+/// A validated `POST /{waba}` body.
+pub(crate) struct WabaUpdate {
+    pub name: Option<String>,
+    pub timezone_id: Option<String>,
+}
 pub(crate) struct CreateWaba {
     pub name: String,
     pub business_id: String,
@@ -50,6 +55,7 @@ impl AppState {
                 business_id: business.clone(),
                 name,
                 catalog_id: None,
+                timezone_id: None,
             };
             db.wabas.insert(waba.id.clone(), waba.clone());
             events.publish(EventKind::WabaChanged(waba.clone()));
@@ -68,6 +74,24 @@ impl AppState {
             let waba = waba.clone();
             events.publish(EventKind::WabaChanged(waba.clone()));
             Ok(waba)
+        })
+    }
+    /// `POST /{waba}`: change the name, the timezone, or both, at once.
+    pub(crate) fn update_waba(&self, id: &str, update: WabaUpdate) -> Result<(), EngineError> {
+        self.mutate(|db, events| {
+            self.ensure_running()?;
+            let waba = db
+                .wabas
+                .get_mut(id)
+                .ok_or(EngineError::Invalid("Unknown WABA."))?;
+            if let Some(name) = update.name {
+                waba.name = name;
+            }
+            if let Some(timezone_id) = update.timezone_id {
+                waba.timezone_id = Some(timezone_id);
+            }
+            events.publish(EventKind::WabaChanged(waba.clone()));
+            Ok(())
         })
     }
     pub(crate) fn delete_waba(&self, id: &str) -> Result<(), EngineError> {

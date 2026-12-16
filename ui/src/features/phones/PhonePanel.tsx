@@ -272,7 +272,9 @@ function PhoneCard({
         ·{" "}
         {settings.verification.status === "verified"
           ? "Number verified"
-          : "Verification code requested"}{" "}
+          : settings.verification.status === "unverified"
+            ? "Number not verified"
+            : "Verification code requested"}{" "}
         · Two-step verification{" "}
         {settings.two_step_enabled ? "enabled" : "not set"}
       </p>

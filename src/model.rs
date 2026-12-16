@@ -95,6 +95,7 @@ impl Db {
                     business_id: crate::accounts::BUSINESS_ID.into(),
                     name: "Emulator Business".into(),
                     catalog_id: Some(CATALOG_ID.into()),
+                    timezone_id: None,
                 },
             )]),
             catalogs: BTreeMap::from([(

@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize, Serializer};
 use crate::automation::{AutomationPatch, ConversationalAutomation};
 use crate::calling::{CallingPatch, CallingSettings};
 use crate::commerce::{CommercePatch, CommerceSettings};
+use crate::compliance::ComplianceInfo;
 use crate::validation::ValidationError;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -19,7 +20,11 @@ pub enum Registration {
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum Verification {
     Verified,
-    CodeRequested { expires_at: u64 },
+    CodeRequested {
+        expires_at: u64,
+    },
+    /// Added through `POST /{waba}/phone_numbers` and not yet verified with a code.
+    Unverified,
 }
 
 /// `search_visibility` on `POST /{phone-id}`; Meta documents `VISIBLE` and `HIDDEN`.
@@ -118,6 +123,7 @@ pub struct ManagedPhone {
     conversational_automation: ConversationalAutomation,
     calling: CallingSettings,
     commerce: CommerceSettings,
+    compliance: Option<ComplianceInfo>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -147,6 +153,8 @@ impl Serialize for ManagedPhone {
             conversational_automation: &'a ConversationalAutomation,
             calling: &'a CallingSettings,
             commerce: CommerceSettings,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            compliance: &'a Option<ComplianceInfo>,
         }
         Public {
             registration: self.registration,
@@ -158,6 +166,7 @@ impl Serialize for ManagedPhone {
             conversational_automation: &self.conversational_automation,
             calling: &self.calling,
             commerce: self.commerce,
+            compliance: &self.compliance,
         }
         .serialize(serializer)
     }
@@ -184,6 +193,9 @@ impl<'de> Deserialize<'de> for ManagedPhone {
             // Checkpoints written before commerce settings existed omit them.
             #[serde(default)]
             commerce: CommerceSettings,
+            // Set only once business compliance information is written.
+            #[serde(default)]
+            compliance: Option<ComplianceInfo>,
         }
         let mut value = Public::deserialize(deserializer)?;
         // Numbers enabled before `call_permission_mode` existed get the default enabling sets.
@@ -198,6 +210,7 @@ impl<'de> Deserialize<'de> for ManagedPhone {
             conversational_automation: value.conversational_automation,
             calling: value.calling,
             commerce: value.commerce,
+            compliance: value.compliance,
         })
     }
 }
@@ -214,6 +227,7 @@ impl Default for ManagedPhone {
             conversational_automation: ConversationalAutomation::default(),
             calling: CallingSettings::default(),
             commerce: CommerceSettings::default(),
+            compliance: None,
         }
     }
 }
@@ -259,6 +273,11 @@ impl ManagedPhone {
     pub const fn commerce(&self) -> CommerceSettings {
         self.commerce
     }
+    /// The legal entity details last written to `business_compliance_info`, if any.
+    #[must_use]
+    pub const fn compliance(&self) -> Option<&ComplianceInfo> {
+        self.compliance.as_ref()
+    }
 
     /// Expose the PIN only for a private checkpoint writer; never include it in diagnostics.
     #[must_use]
@@ -279,6 +298,15 @@ impl ManagedPhone {
         Self {
             registration: Registration::Deregistered,
             ..Self::default()
+        }
+    }
+    /// A number added through Graph: deregistered and not yet verified, so it must go
+    /// through `request_code`, `verify_code` and `register`, as Meta's guide describes.
+    #[must_use]
+    pub fn unverified() -> Self {
+        Self {
+            verification: Verification::Unverified,
+            ..Self::unregistered()
         }
     }
     /// Build a secret-free view for snapshots and live events.
@@ -332,6 +360,8 @@ pub enum Command {
     ConfigureCalling(CallingPatch),
     /// `POST /{phone-id}/whatsapp_commerce_settings`.
     ConfigureCommerce(CommercePatch),
+    /// `POST /{phone-id}/business_compliance_info`; replaces the stored details.
+    SetCompliance(Box<ComplianceInfo>),
 }
 
 impl ManagedPhone {
@@ -408,6 +438,7 @@ impl ManagedPhone {
             Command::ConfigureAutomation(patch) => patch.apply(&mut self.conversational_automation),
             Command::ConfigureCalling(patch) => patch.apply(&mut self.calling),
             Command::ConfigureCommerce(patch) => patch.apply(&mut self.commerce),
+            Command::SetCompliance(info) => self.compliance = Some(*info),
         }
         Ok(())
     }
@@ -464,6 +495,7 @@ impl std::fmt::Debug for Command {
             Self::ConfigureAutomation(_) => "ConfigureAutomation(..)",
             Self::ConfigureCalling(_) => "ConfigureCalling(..)",
             Self::ConfigureCommerce(_) => "ConfigureCommerce(..)",
+            Self::SetCompliance(_) => "SetCompliance(..)",
         })
     }
 }

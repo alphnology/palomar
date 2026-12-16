@@ -112,7 +112,7 @@ fn read(state: &AppState, id: &str, params: &Params) -> Result<Value, EngineErro
         .get(&group.waba_id)
         .ok_or(EngineError::Invalid("Unknown business account."))?;
     // Meta's sample also shows the account's currency, which Palomar does not model.
-    let details = super::nodes::waba_details(&db, &waba.id, &waba.name);
+    let details = super::nodes::waba_details(&db, waba);
     let account: serde_json::Map<String, Value> =
         ["id", "name", "timezone_id", "message_template_namespace"]
             .into_iter()
