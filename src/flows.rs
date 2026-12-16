@@ -345,3 +345,77 @@ impl AppState {
         })
     }
 }
+
+/// Meta's code for every Flow migration failure.
+const MIGRATION_ERROR: &str = "4233041";
+
+impl AppState {
+    /// Copies the named Flows, or every Flow, from `source` into `destination` with new
+    /// IDs: published if the source is published, otherwise draft.
+    pub(crate) fn migrate_flows(
+        &self,
+        destination: &str,
+        source: &str,
+        names: Option<Vec<String>>,
+    ) -> Result<serde_json::Value, EngineError> {
+        self.mutate(|db, events| {
+            self.ensure_running()?;
+            crate::templates::same_business(db, destination, source)?;
+            let in_source = |name: &str| {
+                db.flows.values().find(|flow| {
+                    flow.metadata.waba_id == source && flow.metadata.name == name
+                })
+            };
+            let names = names.unwrap_or_else(|| {
+                db.flows
+                    .values()
+                    .filter(|flow| flow.metadata.waba_id == source)
+                    .map(|flow| flow.metadata.name.clone())
+                    .collect()
+            });
+            let mut failed = Vec::new();
+            let mut copies: Vec<(String, Flow)> = Vec::new();
+            for name in names {
+                if copies.iter().any(|(_, flow)| flow.metadata.name == name)
+                    || failed.iter().any(|item: &serde_json::Value| item["source_name"] == name.as_str())
+                {
+                    continue;
+                }
+                let message = if db.flows.values().any(|flow| {
+                    flow.metadata.waba_id == destination && flow.metadata.name == name
+                }) {
+                    "Flows Migration Error: Flow with the same name exists in destination WABA."
+                } else if let Some(flow) = in_source(&name) {
+                    let mut copy = flow.clone();
+                    copy.metadata.waba_id = destination.into();
+                    copy.metadata.status = if flow.metadata.status == Status::Published {
+                        Status::Published
+                    } else {
+                        Status::Draft
+                    };
+                    copy.updated_at = self.now().min(MAX_TIMESTAMP);
+                    copy.asset_revision = 0;
+                    copies.push((flow.metadata.id.clone(), copy));
+                    continue;
+                } else {
+                    // Meta's OpenAPI description gives this message for the same code.
+                    "Flows Migration Error: Flow name not found in source WABA."
+                };
+                failed.push(serde_json::json!({"source_name": name, "error_code": MIGRATION_ERROR, "error_message": message}));
+            }
+            if db.flows.len() + copies.len() > CAPACITY {
+                return Err(EngineError::Capacity(
+                    "Flow limit reached; delete unused drafts or reset state.",
+                ));
+            }
+            let mut migrated = Vec::with_capacity(copies.len());
+            for (source_id, mut flow) in copies {
+                flow.metadata.id = self.numeric_id()?;
+                migrated.push(serde_json::json!({"source_name": flow.metadata.name, "source_id": source_id, "migrated_id": flow.metadata.id}));
+                db.flows.insert(flow.metadata.id.clone(), flow.clone());
+                events.publish(EventKind::FlowChanged(flow));
+            }
+            Ok(serde_json::json!({"migrated_flows": migrated, "failed_flows": failed}))
+        })
+    }
+}

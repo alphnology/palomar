@@ -116,7 +116,15 @@ Local administration and SSE use `/_palomar/*`.
 - `GET/POST/DELETE /{version}/{phone}/message_qrdls`: manage local QR preview records.
 - `GET/DELETE /{version}/{phone}/message_qrdls/{code}`: read/delete a specific record.
 - `GET/POST/DELETE /{version}/{waba}/message_templates`: list/create/delete templates.
+- `POST /{version}/{waba}/message_templates/archive` and `/unarchive`: archive or
+  restore up to 100 templates.
+- `POST /{version}/{waba}/template_groups`, `GET/POST/DELETE /{version}/{group-id}`:
+  template groups.
+- `POST /{version}/{waba}/migrate_message_templates`: copy approved templates from a
+  WABA of the same business.
+- `POST /{version}/{waba}/migrate_flows`: copy Flows from a WABA of the same business.
 - `GET/POST /{version}/{template-id}`: read/edit a template.
+- `POST /{version}/{template-id}/unpause`: return a paused template to `APPROVED`.
 - `GET /_palomar/templates`: current template records.
 - `POST /_palomar/templates/{id}/review`: manually simulate a review decision.
 

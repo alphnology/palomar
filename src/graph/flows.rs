@@ -274,7 +274,7 @@ fn list(
 
 // Gregorian civil date from days since the Unix epoch; UTC only, no host timezone.
 // Clamp synthetic clocks to the four-digit year range accepted by Graph clients.
-fn timestamp(seconds: u64) -> String {
+pub(super) fn timestamp(seconds: u64) -> String {
     let seconds = seconds.min(253_402_300_799);
     let days = seconds / 86_400 + 719_468;
     let era = days / 146_097;

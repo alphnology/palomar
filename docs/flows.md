@@ -33,6 +33,27 @@ An empty `endpoint_uri` clears a draft's endpoint (Palomar's choice; Meta docume
 no way to clear it). Collection paging supports `limit=1..100`, `after`/`before`
 cursors with `next`/`previous` links, and field selection; links exclude access tokens.
 
+### Migrating Flows between WABAs
+
+`POST /{version}/{destination-waba}/migrate_flows` follows Meta's
+[Flows API guide](https://developers.facebook.com/documentation/business-messaging/whatsapp/flows/guides/flowsapi#migrate).
+It copies Flows from `source_waba_id` with new IDs and the same names, JSON and endpoint.
+A copy is `PUBLISHED` if its source is published, otherwise `DRAFT`, so a deprecated
+Flow becomes a draft. `source_flow_names` names up to 100 Flows; without it, every Flow
+in the source is copied. Both fields may be sent in the query string, as in Meta's
+example, or in the body, and the names may be a JSON array or its text.
+
+The answer lists `migrated_flows` (`source_name`, `source_id`, `migrated_id`) and
+`failed_flows`. A name that already exists in the destination fails with Meta's
+`error_code` `"4233041"` and "Flows Migration Error: Flow with the same name exists in
+destination WABA.". A name missing from the source fails with the same code and "Flows
+Migration Error: Flow name not found in source WABA.", the message Meta's OpenAPI
+description gives. Both accounts must belong to one business, and the access token must
+cover both; otherwise the request fails with code 100 (Palomar's choice, since Meta
+documents no error). More than 100 names or a list that isn't one also fails with
+code 100. If the copies wouldn't fit in Palomar's 64-Flow bound, nothing is copied and
+the request fails with HTTP 429.
+
 Validation covers JSON syntax, basic version/screens/layout shape, unique screen
 IDs, terminal screens, and navigation targets. It does **not** replace Meta's full
 schema, version, or policy validation. Emulator bounds are 64 Flows, 256 KiB per

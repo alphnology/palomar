@@ -101,6 +101,34 @@ export function TemplateCard({
         />
       </details>
       <div className="template-actions">
+        {template.status === "PAUSED" && (
+          <Button
+            disabled={disabled}
+            onClick={() =>
+              void run(`/v26.0/${template.id}/unpause`, "POST", {})
+            }
+          >
+            Unpause
+          </Button>
+        )}
+        {(template.status === "APPROVED" ||
+          template.status === "REJECTED" ||
+          template.status === "ARCHIVED") && (
+          <Button
+            disabled={disabled}
+            onClick={() =>
+              void run(
+                `/v26.0/${template.waba_id}/message_templates/${
+                  template.status === "ARCHIVED" ? "unarchive" : "archive"
+                }`,
+                "POST",
+                { hsm_ids: [template.id] },
+              )
+            }
+          >
+            {template.status === "ARCHIVED" ? "Unarchive" : "Archive"}
+          </Button>
+        )}
         <Button
           disabled={disabled || template.status === "APPROVED"}
           onClick={() => void review("APPROVED")}

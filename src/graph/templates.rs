@@ -16,10 +16,19 @@ pub(super) fn dispatch(
     version: &str,
     id: &str,
     is_node: bool,
+    action: Option<&str>,
     method: &Method,
     params: &Params,
 ) -> Result<Value, EngineError> {
     match (is_node, method) {
+        (true, &Method::POST) if action == Some("unpause") => {
+            state.unpause_template(id)?;
+            Ok(json!({"success":true}))
+        }
+        (false, &Method::POST) if matches!(action, Some("archive" | "unarchive")) => {
+            state.archive_templates(id, &hsm_ids(params)?, action == Some("archive"))
+        }
+        _ if action.is_some() => Err(EngineError::Invalid("Unsupported template operation.")),
         (false, &Method::POST) => {
             let parameter_format = parameter_format(params)?.unwrap_or_default();
             let components =
@@ -92,6 +101,26 @@ pub(super) fn dispatch(
     }
 }
 
+/// Meta allows up to 100 template IDs per archive or unarchive request. An empty, missing
+/// or longer list is code 100; Meta documents no error for it.
+fn hsm_ids(params: &Params) -> Result<Vec<String>, EngineError> {
+    const ERROR: &str = "hsm_ids must be an array of 1 to 100 template IDs.";
+    let value = params
+        .value("hsm_ids")
+        .ok_or(EngineError::Parameter(ERROR))?;
+    let items: Vec<Value> = decode(value).map_err(|_| EngineError::Parameter(ERROR))?;
+    if items.is_empty() || items.len() > 100 {
+        return Err(EngineError::Parameter(ERROR));
+    }
+    items
+        .into_iter()
+        .map(|item| match item {
+            Value::String(id) if !id.is_empty() => Ok(id),
+            Value::Number(id) if id.is_u64() => Ok(id.to_string()),
+            _ => Err(EngineError::Parameter(ERROR)),
+        })
+        .collect()
+}
 /// Meta's docs show both `NAMED` and `named`; the stored form is uppercase.
 fn parameter_format(params: &Params) -> Result<Option<ParameterFormat>, EngineError> {
     params
@@ -202,10 +231,11 @@ const UNSET_FIELDS: [&str; 8] = [
     "degrees_of_freedom_spec",
 ];
 
-fn selected(template: &Template, fields: Option<&str>) -> Result<Value, EngineError> {
+pub(super) fn selected(template: &Template, fields: Option<&str>) -> Result<Value, EngineError> {
     let mut value = json!(template);
     if let Some(object) = value.as_object_mut() {
         object.remove("waba_id");
+        object.remove("previous_status");
         // Meta reports an unrejected template's reason as NONE rather than null.
         if object.get("rejected_reason").is_some_and(Value::is_null) {
             object.insert("rejected_reason".into(), json!("NONE"));
@@ -307,7 +337,7 @@ fn list(
     }
     Ok(result)
 }
-fn cursor(id: &str) -> String {
+pub(super) fn cursor(id: &str) -> String {
     format!("palomar-template-{id}")
 }
 fn parse_cursor(value: &str) -> Result<&str, EngineError> {

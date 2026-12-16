@@ -39,6 +39,7 @@ mod settings;
 pub mod state;
 mod subscriptions;
 mod template_components;
+mod template_groups;
 mod template_send;
 mod templates;
 pub mod transport;
@@ -188,6 +189,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/{version}/{id}/message_qrdls/{code}",
             any(graph::qr::individual),
+        )
+        .route(
+            "/{version}/{id}/message_templates/{action}",
+            any(graph::template_action),
         )
         .route("/{version}/{id}", any(graph::node))
         .route("/{version}/{id}/{edge}", any(graph::edge))
