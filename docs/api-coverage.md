@@ -120,7 +120,8 @@ Local administration and SSE use `/_palomar/*`.
 - `GET/DELETE /{version}/{phone}/message_qrdls/{code}`: read/delete a specific record.
 - `GET/POST/DELETE /{version}/{waba}/message_templates`: list/create/delete templates,
   including Flow, call and contact information buttons, call permission request and
-  limited-time offer components. Template sends also take `tap_target_configuration`.
+  limited-time offer components, catalog, single- and multi-product templates, and
+  media and product card carousels. Template sends also take `tap_target_configuration`.
 - `POST /{version}/{waba}/message_templates/archive` and `/unarchive`: archive or
   restore up to 100 templates.
 - `POST /{version}/{waba}/upsert_message_templates`: create or update a copy code

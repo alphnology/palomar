@@ -292,6 +292,35 @@ table treats the copy code as optional, so Palomar requires neither.
 
 Meta's lowercase spellings of these component types are kept on reads.
 
+### Catalog, product and carousel templates
+
+These are `MARKETING` templates; Meta allows them in no other category. Palomar
+creates them without checking the catalog, since Meta documents no creation error for
+a missing one; sending needs the catalog linked to the account (see below).
+
+- A [catalog template](https://developers.facebook.com/documentation/business-messaging/whatsapp/catalogs/catalog-template-messages)
+  has a `BODY` (≤ 1024), an optional `FOOTER` and one `CATALOG` button (label ≤ 25).
+- A [single-product template](https://developers.facebook.com/documentation/business-messaging/whatsapp/catalogs/spm-template-messages)
+  has a `PRODUCT` header with no example, a `BODY` of at most 160 characters, an
+  optional `FOOTER` and one `SPM` button. Meta writes the types in lowercase
+  (`"format":"product"`, `"type":"spm"`); reads return them in uppercase like the
+  other types.
+- A [multi-product template](https://developers.facebook.com/documentation/business-messaging/whatsapp/catalogs/mpm-template-messages)
+  has a `TEXT` header (≤ 60, one variable), a `BODY`, an optional `FOOTER` and one
+  `MPM` button.
+- A [media card carousel template](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/marketing-templates/media-card-carousel-templates)
+  has a `BODY` and a `CAROUSEL` component of 2 to 10 cards. Each card has an `IMAGE`
+  or `VIDEO` header with an upload handle, an optional body of at most 160 characters,
+  and up to two `QUICK_REPLY`, `URL` or `PHONE_NUMBER` buttons. Every card has the
+  same components.
+- A [product card carousel template](https://developers.facebook.com/documentation/business-messaging/whatsapp/catalogs/product-card-carousel-template-messages)
+  has a `BODY` and a `CAROUSEL` of exactly two cards, each with a `PRODUCT` header and
+  one `SPM` or `URL` button, and no card body.
+
+Meta's pages show each family with only these components, so Palomar refuses other
+combinations: a carousel template has only its body and carousel, and a `CATALOG`,
+`MPM` or `SPM` button is the template's only button. Violations fail with `131009`.
+
 Review jobs share the 256-slot pending-work budget with message lifecycles. Rapid
 edits/deletions may leave stale jobs until their deadlines; stale revisions and
 removed records cannot change state or emit decisions. Reset/shutdown cancels review
@@ -301,8 +330,10 @@ The portal edits text components and previews the first example row as escaped t
 unchanged body examples retain additional rows. Unsaved drafts survive status updates.
 Management and sending support text components and buttons with positional or named
 variables, media or location headers, Flow, call and contact information buttons, call
-permission requests, limited-time offers, tap target overrides, and copy code
-authentication templates.
+permission requests, limited-time offers, tap target overrides, catalog, single- and
+multi-product templates, media and product card carousels, and copy code
+authentication templates. The portal creates catalog and product templates; carousel
+templates are created through the API, and editing one in the portal keeps its cards.
 **One-tap and zero-tap authentication templates, category reassignment,
 quality/category update webhooks, and Meta policy/rate-limit simulation remain pending.**
 The local workflow does not imply Meta approval; see the [template lifecycle reference](https://docs.aws.amazon.com/social-messaging/latest/userguide/managing-templates-console-detailed.html).
@@ -411,6 +442,36 @@ Each entry needs an `http` or `https` `url` (≤ 2048, an emulator bound) and a
 `title`. Meta lists text, image and header-less templates, so other headers fail with
 `132012`. Meta requires a fully verified, high-quality account; every emulated account
 qualifies, so ineligibility isn't emulated. The simulator shows each title as a link.
+
+Catalog, product and product card sends need the catalog connected to the sender's
+WhatsApp Business Account, as the free-form catalog and product messages do: with
+none linked, or a `catalog_id` naming another catalog, the send fails with `131009`.
+Palomar keeps no inventory, so product retailer IDs are not checked.
+
+- A `CATALOG` button takes an optional
+  `{"type":"action","action":{"thumbnail_product_retailer_id":…}}`; without it,
+  WhatsApp shows the catalog's first product.
+- A single-product send needs the header parameter
+  `{"type":"product","product":{"product_retailer_id":…,"catalog_id":…}}` (`132000`
+  when missing).
+- An `mpm` button needs
+  `{"type":"action","action":{"thumbnail_product_retailer_id":…,"sections":[…]}}`
+  with 1 to 10 sections holding at most 30 products, and section titles of at most 24
+  characters. Meta's page doesn't say which fields are required; Palomar requires both,
+  as every example has them, and requires a title on each section when there is more
+  than one, as a free-form product list does.
+- A `carousel` component lists `cards`, each with its `card_index` (numbered from 0,
+  each once) and the card's `header`, `body` and `button` components. A media card
+  carousel sends exactly the cards its template defines, each header an `image` or
+  `video` by `id` or `link`. A product card carousel sends 2 to 10 cards, each with a
+  product header. Meta gives no minimum, so Palomar uses the free-form product
+  carousel's 2. A wrong card count fails with `132000`; other card errors with
+  `132012`. Card bodies render within 160 characters (`132005`).
+
+The simulator shows catalog buttons, the products of an `mpm` button, product headers
+and the cards; a card's quick reply sends the same `button` reply as a template
+button. Catalog and product taps open nothing, and Meta's `order` webhook isn't
+emulated yet.
 
 The simulator shows uploaded header media like a media message, a linked header as
 its URL without loading it, and a location header as its place.

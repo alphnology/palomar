@@ -514,3 +514,168 @@ it("keeps offer and permission components and sends the offer's expiration", () 
     "call_permission_request",
   );
 });
+
+it("sends catalog products, multi-product sections and every carousel card", () => {
+  const marketing = (components: TemplateComponent[]): Template => ({
+    ...template,
+    category: "MARKETING",
+    components,
+  });
+  const body: TemplateComponent = { type: "BODY", text: "Shop now" };
+  const single = marketing([
+    { type: "HEADER", format: "PRODUCT" },
+    body,
+    { type: "BUTTONS", buttons: [{ type: "SPM", text: "View" }] },
+  ]);
+  expect(headerInputs(single)).toEqual(["Header product retailer ID"]);
+  expect(
+    templateSendPayload(single, "1555", ["sku1"], [], [], undefined, {
+      catalogId: "301",
+    }).template.components,
+  ).toEqual([
+    {
+      type: "header",
+      parameters: [
+        {
+          type: "product",
+          product: { product_retailer_id: "sku1", catalog_id: "301" },
+        },
+      ],
+    },
+  ]);
+  const multi = marketing([
+    body,
+    { type: "BUTTONS", buttons: [{ type: "MPM", text: "View items" }] },
+  ]);
+  expect(
+    templateSendPayload(multi, "1555", [], [], ["sku1, sku2"]).template
+      .components,
+  ).toEqual([
+    {
+      type: "button",
+      sub_type: "mpm",
+      index: 0,
+      parameters: [
+        {
+          type: "action",
+          action: {
+            thumbnail_product_retailer_id: "sku1",
+            sections: [
+              {
+                product_items: [
+                  { product_retailer_id: "sku1" },
+                  { product_retailer_id: "sku2" },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    },
+  ]);
+  const catalog = marketing([
+    body,
+    { type: "BUTTONS", buttons: [{ type: "CATALOG", text: "View catalog" }] },
+  ]);
+  expect(
+    templateSendPayload(catalog, "1555", [], [], [""]).template.components,
+  ).toBeUndefined();
+
+  const card: { components: TemplateComponent[] } = {
+    components: [
+      { type: "HEADER", format: "IMAGE", example: { header_handle: ["4::a"] } },
+      { type: "BODY", text: "Meet {{1}}" },
+      {
+        type: "BUTTONS",
+        buttons: [
+          { type: "QUICK_REPLY", text: "More" },
+          { type: "URL", text: "Shop", url: "https://a.test/{{1}}" },
+        ],
+      },
+    ],
+  };
+  const media = marketing([body, { type: "CAROUSEL", cards: [card, card] }]);
+  const values = [
+    "media-1",
+    "Aloe",
+    "",
+    "aloe",
+    "https://a.test/b.png",
+    "Echeveria",
+    "more",
+    "echeveria",
+  ];
+  expect(
+    templateSendPayload(media, "1555", [], [], [], undefined, {
+      cards: values,
+    }).template.components,
+  ).toEqual([
+    {
+      type: "carousel",
+      cards: [
+        {
+          card_index: 0,
+          components: [
+            {
+              type: "header",
+              parameters: [{ type: "image", image: { id: "media-1" } }],
+            },
+            { type: "body", parameters: [{ type: "text", text: "Aloe" }] },
+            {
+              type: "button",
+              sub_type: "url",
+              index: 1,
+              parameters: [{ type: "text", text: "aloe" }],
+            },
+          ],
+        },
+        {
+          card_index: 1,
+          components: [
+            {
+              type: "header",
+              parameters: [
+                { type: "image", image: { link: "https://a.test/b.png" } },
+              ],
+            },
+            { type: "body", parameters: [{ type: "text", text: "Echeveria" }] },
+            {
+              type: "button",
+              sub_type: "quick_reply",
+              index: 0,
+              parameters: [{ type: "payload", payload: "more" }],
+            },
+            {
+              type: "button",
+              sub_type: "url",
+              index: 1,
+              parameters: [{ type: "text", text: "echeveria" }],
+            },
+          ],
+        },
+      ],
+    },
+  ]);
+  const product: { components: TemplateComponent[] } = {
+    components: [
+      { type: "HEADER", format: "PRODUCT" },
+      { type: "BUTTONS", buttons: [{ type: "SPM", text: "View" }] },
+    ],
+  };
+  const products = marketing([
+    body,
+    { type: "CAROUSEL", cards: [product, product] },
+  ]);
+  const sent = templateSendPayload(products, "1555", [], [], [], undefined, {
+    catalogId: "301",
+    cards: ["sku1, sku2, sku3"],
+  }).template.components?.[0] as { cards: { card_index: number }[] };
+  expect(sent.cards.map((card) => card.card_index)).toEqual([0, 1, 2]);
+  // Editing a carousel template keeps its cards, which the editor does not show.
+  expect(
+    templateComponents(
+      { ...fields(media), body: "Shop again" },
+      media.components,
+    ).find((component) => component.type === "CAROUSEL"),
+  ).toEqual({ type: "CAROUSEL", cards: [card, card] });
+});

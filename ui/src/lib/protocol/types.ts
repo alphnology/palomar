@@ -24,7 +24,8 @@ export interface PhoneNumber {
 export type TemplateStatus =
   "PENDING" | "APPROVED" | "REJECTED" | "PAUSED" | "DISABLED" | "ARCHIVED";
 export type ParameterFormat = "POSITIONAL" | "NAMED";
-export type HeaderFormat = "TEXT" | "IMAGE" | "VIDEO" | "DOCUMENT" | "LOCATION";
+export type HeaderFormat =
+  "TEXT" | "IMAGE" | "VIDEO" | "DOCUMENT" | "LOCATION" | "PRODUCT";
 export interface NamedExample {
   param_name: string;
   example: string;
@@ -56,7 +57,9 @@ export type TemplateComponent =
   | {
       type: "limited_time_offer";
       limited_time_offer: { text: string; has_expiration?: boolean };
-    };
+    }
+  // Media or product cards; each card holds a header, a body and buttons.
+  | { type: "CAROUSEL"; cards: { components: TemplateComponent[] }[] };
 export type TemplateButton =
   | { type: "QUICK_REPLY"; text: string }
   | { type: "URL"; text: string; url: string; example?: string[] }
@@ -71,7 +74,9 @@ export type TemplateButton =
       navigate_screen?: string;
     }
   | { type: "VOICE_CALL"; text?: string; ttl_minutes?: number }
-  | { type: "REQUEST_CONTACT_INFO" };
+  | { type: "REQUEST_CONTACT_INFO" }
+  // Catalog buttons: the catalog, the products a send lists, or one product.
+  | { type: "CATALOG" | "MPM" | "SPM"; text: string };
 export interface Template {
   waba_id: string;
   id: string;
@@ -208,6 +213,18 @@ export interface RenderedTemplate {
   call_permission_request?: boolean;
   /** The Flow a FLOW button opens. */
   flow?: import("./flows").SentFlow;
+  /** Media or product cards, in card_index order. */
+  carousel?: RenderedCard[];
+}
+export interface RenderedCard {
+  card_index: number;
+  header: HeaderAttachment;
+  body?: string;
+  buttons?: RenderedButton[];
+}
+export interface ProductSection {
+  title?: string;
+  product_items: { product_retailer_id: string }[];
 }
 export interface RenderedOffer {
   text: string;
@@ -223,7 +240,11 @@ export interface TapTarget {
 export type HeaderAttachment =
   | { type: "media"; media: SentMedia }
   | { type: "link"; kind: MediaKind; link: string; filename?: string }
-  | { type: "location"; location: Location };
+  | { type: "location"; location: Location }
+  | {
+      type: "product";
+      product: { product_retailer_id: string; catalog_id: string };
+    };
 export type RenderedButton =
   | { type: "quick_reply"; text: string; payload: string }
   | { type: "url"; text: string; url: string }
@@ -232,7 +253,15 @@ export type RenderedButton =
   | { type: "otp"; text: string; code: string }
   | { type: "flow"; text: string }
   | { type: "voice_call"; text: string; ttl_minutes: number; payload?: string }
-  | { type: "request_contact_info" };
+  | { type: "request_contact_info" }
+  | { type: "catalog"; text: string; thumbnail_product_retailer_id?: string }
+  | {
+      type: "mpm";
+      text: string;
+      thumbnail_product_retailer_id: string;
+      sections: ProductSection[];
+    }
+  | { type: "spm"; text: string };
 export interface ButtonReply {
   payload: string;
   text: string;

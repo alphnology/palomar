@@ -1,6 +1,6 @@
 import { isDelivered } from "../../lib/protocol/messages";
 import { CopyButton } from "../../components/ui/Primitives";
-import type { Message } from "../../protocol";
+import type { HeaderAttachment, Message, RenderedButton } from "../../protocol";
 import { CallButton, PermissionPrompt } from "./InteractiveMessage";
 
 // Business-supplied URLs open only as plain web links, never as script URLs.
@@ -45,91 +45,172 @@ export function TemplateButtons({
     offer !== undefined && offer.expiration_time_ms < Date.now();
   return (
     <div className="template-buttons">
-      {buttons.map((button, index) => {
-        if (button.type === "voice_call")
-          return (
-            <CallButton
+      {buttons.map((button, index) => (
+        <TemplateButton
+          key={index}
+          message={message}
+          button={button}
+          disabled={disabled}
+          reply={reply}
+          call={call}
+          offerExpired={offerExpired}
+        />
+      ))}
+    </div>
+  );
+}
+
+function TemplateButton({
+  message,
+  button,
+  disabled,
+  reply,
+  call,
+  offerExpired = false,
+}: {
+  message: Message;
+  button: RenderedButton;
+  disabled: boolean;
+  reply: (body: object) => Promise<unknown>;
+  call?: (messageId: string) => Promise<unknown>;
+  offerExpired?: boolean;
+}) {
+  const received = isDelivered(message.status);
+  switch (button.type) {
+    case "voice_call":
+      return (
+        <CallButton
+          message={message}
+          label={button.text}
+          ttlMinutes={button.ttl_minutes}
+          disabled={disabled}
+          call={call}
+        />
+      );
+    case "request_contact_info":
+      return (
+        <button
+          type="button"
+          disabled={disabled || !received}
+          onClick={() =>
+            void reply({
+              type: "share_contact_info",
+              context: { message_id: message.id },
+            })
+          }
+        >
+          Share phone number
+        </button>
+      );
+    case "quick_reply":
+      return (
+        <button
+          type="button"
+          disabled={disabled || !received}
+          onClick={() =>
+            void reply({
+              type: "button",
+              context: { message_id: message.id },
+              button: { payload: button.payload, text: button.text },
+            })
+          }
+        >
+          {button.text}
+        </button>
+      );
+    case "url": {
+      const href = webLink(button.url);
+      return href ? (
+        <a href={href} target="_blank" rel="noreferrer noopener">
+          {button.text}
+        </a>
+      ) : (
+        <span>{button.text}</span>
+      );
+    }
+    case "phone_number":
+      return (
+        <span title={button.phone_number}>
+          {button.text} · {button.phone_number}
+        </span>
+      );
+    case "otp":
+      return (
+        <CopyButton
+          value={button.code}
+          label={button.text}
+          aria-label={`${button.text} ${button.code}`}
+        />
+      );
+    case "copy_code":
+      return offerExpired ? null : (
+        <CopyButton
+          value={button.code}
+          label={`Copy offer code ${button.code}`}
+        />
+      );
+    // Palomar keeps no inventory, so products are named by their retailer ID and
+    // catalog taps open nothing; Meta's order webhooks are not simulated.
+    case "catalog":
+      return (
+        <span className="interactive-call">
+          {button.text}
+          {button.thumbnail_product_retailer_id &&
+            ` · thumbnail ${button.thumbnail_product_retailer_id}`}
+        </span>
+      );
+    case "spm":
+      return <span className="interactive-call">{button.text}</span>;
+    case "mpm":
+      return (
+        <details>
+          <summary>{button.text}</summary>
+          {button.sections.map((section, index) => (
+            <div key={index}>
+              {section.title && <strong>{section.title}</strong>}
+              {section.product_items.map((item) => (
+                <p key={item.product_retailer_id}>
+                  Product {item.product_retailer_id}
+                </p>
+              ))}
+            </div>
+          ))}
+        </details>
+      );
+    default:
+      return null;
+  }
+}
+
+// Media and product cards side by side; a card's quick reply reports a button reply.
+export function TemplateCarousel({
+  message,
+  disabled,
+  reply,
+}: {
+  message: Message;
+  disabled: boolean;
+  reply: (body: object) => Promise<unknown>;
+}) {
+  const cards = message.template?.carousel ?? [];
+  if (!cards.length) return null;
+  return (
+    <div className="interactive-carousel template-carousel">
+      {cards.map((card) => (
+        <div key={card.card_index} className="interactive-card">
+          <AttachmentView header={card.header} />
+          {card.body && <p>{card.body}</p>}
+          {(card.buttons ?? []).map((button, index) => (
+            <TemplateButton
               key={index}
               message={message}
-              label={button.text}
-              ttlMinutes={button.ttl_minutes}
+              button={button}
               disabled={disabled}
-              call={call}
+              reply={reply}
             />
-          );
-        if (button.type === "request_contact_info")
-          return (
-            <button
-              key={index}
-              type="button"
-              disabled={disabled || !received}
-              onClick={() =>
-                void reply({
-                  type: "share_contact_info",
-                  context: { message_id: message.id },
-                })
-              }
-            >
-              Share phone number
-            </button>
-          );
-        if (button.type === "quick_reply")
-          return (
-            <button
-              key={index}
-              type="button"
-              disabled={disabled || !received}
-              onClick={() =>
-                void reply({
-                  type: "button",
-                  context: { message_id: message.id },
-                  button: { payload: button.payload, text: button.text },
-                })
-              }
-            >
-              {button.text}
-            </button>
-          );
-        if (button.type === "url") {
-          const href = webLink(button.url);
-          return href ? (
-            <a
-              key={index}
-              href={href}
-              target="_blank"
-              rel="noreferrer noopener"
-            >
-              {button.text}
-            </a>
-          ) : (
-            <span key={index}>{button.text}</span>
-          );
-        }
-        if (button.type === "phone_number")
-          return (
-            <span key={index} title={button.phone_number}>
-              {button.text} · {button.phone_number}
-            </span>
-          );
-        if (button.type === "otp")
-          return (
-            <CopyButton
-              key={index}
-              value={button.code}
-              label={button.text}
-              aria-label={`${button.text} ${button.code}`}
-            />
-          );
-        if (button.type === "copy_code")
-          return offerExpired ? null : (
-            <CopyButton
-              key={index}
-              value={button.code}
-              label={`Copy offer code ${button.code}`}
-            />
-          );
-        return null;
-      })}
+          ))}
+        </div>
+      ))}
     </div>
   );
 }
@@ -138,7 +219,13 @@ export function TemplateButtons({
 // Location headers show their place, like a location message.
 export function HeaderLink({ message }: { message: Message }) {
   const header = message.template?.header_attachment;
-  if (header?.type === "location") {
+  // Uploaded media headers are drawn as media attachments.
+  if (!header || header.type === "media") return null;
+  return <AttachmentView header={header} />;
+}
+
+function AttachmentView({ header }: { header: HeaderAttachment }) {
+  if (header.type === "location") {
     const { latitude, longitude, name, address } = header.location;
     return (
       <div className="template-header-attachment">
@@ -150,7 +237,21 @@ export function HeaderLink({ message }: { message: Message }) {
       </div>
     );
   }
-  if (header?.type !== "link") return null;
+  if (header.type === "product")
+    return (
+      <div className="template-header-attachment">
+        <strong>Product {header.product.product_retailer_id}</strong>
+        <small>Catalog {header.product.catalog_id}</small>
+      </div>
+    );
+  if (header.type === "media")
+    return (
+      <div className="template-header-attachment">
+        <strong>
+          {header.media.kind} header · {header.media.filename}
+        </strong>
+      </div>
+    );
   const href = webLink(header.link);
   return (
     <div className="template-header-attachment">

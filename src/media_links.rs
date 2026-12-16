@@ -201,7 +201,7 @@ pub(crate) fn upload_error(details: String) -> DeliveryError {
 }
 
 /// Every link a message's media must be downloaded from before it is sent: a media
-/// message, a template media header, or an interactive media header.
+/// message, a template media header or card header, or an interactive media header.
 pub(crate) fn pending(content: &crate::model::MessageContent) -> Vec<(MediaKind, String)> {
     use crate::model::MessageContent;
     match content {
@@ -212,12 +212,7 @@ pub(crate) fn pending(content: &crate::model::MessageContent) -> Vec<(MediaKind,
             .map(|link| (media.kind, link))
             .into_iter()
             .collect(),
-        MessageContent::Template { template, .. } => match &template.header_attachment {
-            Some(crate::template_send::HeaderAttachment::Link { kind, link, .. }) => {
-                vec![(*kind, link.clone())]
-            }
-            _ => Vec::new(),
-        },
+        MessageContent::Template { template, .. } => template.header_links(),
         MessageContent::Rich {
             rich: crate::rich_messages::RichContent::Interactive(interactive),
             ..

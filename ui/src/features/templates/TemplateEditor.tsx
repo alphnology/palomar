@@ -165,6 +165,9 @@ export function TemplateEditor({
             <option value="VIDEO">Video</option>
             <option value="DOCUMENT">Document</option>
             <option value="LOCATION">Location</option>
+            <option value="PRODUCT">
+              Catalog product (chosen when sending)
+            </option>
           </select>
         </label>
         {value.headerFormat === "TEXT" && (

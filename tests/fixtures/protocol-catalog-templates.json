@@ -1,0 +1,535 @@
+[
+  {
+    "id": 1,
+    "type": "template_changed",
+    "data": {
+      "waba_id": "1000000000000101",
+      "id": "2000000000000040",
+      "name": "intro_catalog_offer",
+      "language": "en_US",
+      "category": "MARKETING",
+      "parameter_format": "POSITIONAL",
+      "status": "APPROVED",
+      "components": [
+        {
+          "type": "BODY",
+          "text": "Now shop for your favorite products right here on WhatsApp!"
+        },
+        {
+          "type": "FOOTER",
+          "text": "Best grocery deals on WhatsApp!"
+        },
+        {
+          "type": "BUTTONS",
+          "buttons": [
+            {
+              "type": "CATALOG",
+              "text": "View catalog"
+            }
+          ]
+        }
+      ],
+      "rejected_reason": null
+    }
+  },
+  {
+    "id": 2,
+    "type": "template_changed",
+    "data": {
+      "waba_id": "1000000000000101",
+      "id": "2000000000000041",
+      "name": "spm_template",
+      "language": "en_US",
+      "category": "MARKETING",
+      "parameter_format": "POSITIONAL",
+      "status": "APPROVED",
+      "components": [
+        {
+          "type": "HEADER",
+          "format": "PRODUCT"
+        },
+        {
+          "type": "BODY",
+          "text": "Use code 15OFF to get 15% off our newest succulent!"
+        },
+        {
+          "type": "BUTTONS",
+          "buttons": [
+            {
+              "type": "SPM",
+              "text": "View"
+            }
+          ]
+        }
+      ],
+      "rejected_reason": null
+    }
+  },
+  {
+    "id": 3,
+    "type": "template_changed",
+    "data": {
+      "waba_id": "1000000000000101",
+      "id": "2000000000000042",
+      "name": "abandoned_cart",
+      "language": "en_US",
+      "category": "MARKETING",
+      "parameter_format": "POSITIONAL",
+      "status": "APPROVED",
+      "components": [
+        {
+          "type": "HEADER",
+          "format": "TEXT",
+          "text": "Forget something?"
+        },
+        {
+          "type": "BODY",
+          "text": "Looks like you left these items in your cart."
+        },
+        {
+          "type": "BUTTONS",
+          "buttons": [
+            {
+              "type": "MPM",
+              "text": "View items"
+            }
+          ]
+        }
+      ],
+      "rejected_reason": null
+    }
+  },
+  {
+    "id": 4,
+    "type": "template_changed",
+    "data": {
+      "waba_id": "1000000000000101",
+      "id": "2000000000000043",
+      "name": "media_cards",
+      "language": "en_US",
+      "category": "MARKETING",
+      "parameter_format": "POSITIONAL",
+      "status": "APPROVED",
+      "components": [
+        {
+          "type": "BODY",
+          "text": "Rare succulents for sale!"
+        },
+        {
+          "type": "CAROUSEL",
+          "cards": [
+            {
+              "components": [
+                {
+                  "type": "HEADER",
+                  "format": "IMAGE",
+                  "example": {
+                    "header_handle": [
+                      "4::aW1hZ2U="
+                    ]
+                  }
+                },
+                {
+                  "type": "BODY",
+                  "text": "Meet {{1}}",
+                  "example": {
+                    "body_text": [
+                      [
+                        "Aloe"
+                      ]
+                    ]
+                  }
+                },
+                {
+                  "type": "BUTTONS",
+                  "buttons": [
+                    {
+                      "type": "QUICK_REPLY",
+                      "text": "Send me more like this!"
+                    },
+                    {
+                      "type": "URL",
+                      "text": "Shop",
+                      "url": "https://www.luckyshrub.com/rare-succulents/{{1}}",
+                      "example": [
+                        "BUDDHA"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "components": [
+                {
+                  "type": "HEADER",
+                  "format": "IMAGE",
+                  "example": {
+                    "header_handle": [
+                      "4::aW1hZ2U="
+                    ]
+                  }
+                },
+                {
+                  "type": "BODY",
+                  "text": "Meet {{1}}",
+                  "example": {
+                    "body_text": [
+                      [
+                        "Aloe"
+                      ]
+                    ]
+                  }
+                },
+                {
+                  "type": "BUTTONS",
+                  "buttons": [
+                    {
+                      "type": "QUICK_REPLY",
+                      "text": "Send me more like this!"
+                    },
+                    {
+                      "type": "URL",
+                      "text": "Shop",
+                      "url": "https://www.luckyshrub.com/rare-succulents/{{1}}",
+                      "example": [
+                        "BUDDHA"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "rejected_reason": null
+    }
+  },
+  {
+    "id": 5,
+    "type": "template_changed",
+    "data": {
+      "waba_id": "1000000000000101",
+      "id": "2000000000000044",
+      "name": "product_cards",
+      "language": "en_US",
+      "category": "MARKETING",
+      "parameter_format": "POSITIONAL",
+      "status": "APPROVED",
+      "components": [
+        {
+          "type": "BODY",
+          "text": "Rare succulents for sale!"
+        },
+        {
+          "type": "CAROUSEL",
+          "cards": [
+            {
+              "components": [
+                {
+                  "type": "HEADER",
+                  "format": "PRODUCT"
+                },
+                {
+                  "type": "BUTTONS",
+                  "buttons": [
+                    {
+                      "type": "SPM",
+                      "text": "View"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "components": [
+                {
+                  "type": "HEADER",
+                  "format": "PRODUCT"
+                },
+                {
+                  "type": "BUTTONS",
+                  "buttons": [
+                    {
+                      "type": "SPM",
+                      "text": "View"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "rejected_reason": null
+    }
+  },
+  {
+    "id": 6,
+    "type": "message_changed",
+    "data": {
+      "waba_id": "1000000000000101",
+      "id": "wamid.catalog-templates-0",
+      "phone_number_id": "1000000000000201",
+      "wa_id": "15551230001",
+      "direction": "outbound",
+      "body": "Now shop for your favorite products right here on WhatsApp!",
+      "template": {
+        "id": "2000000000000040",
+        "name": "intro_catalog_offer",
+        "language": "en_US",
+        "category": "MARKETING",
+        "header": null,
+        "footer": "Best grocery deals on WhatsApp!",
+        "buttons": [
+          {
+            "type": "catalog",
+            "text": "View catalog",
+            "thumbnail_product_retailer_id": "2lc20305pt"
+          }
+        ]
+      },
+      "status": "delivered",
+      "timestamp": "1700000000",
+      "error": null,
+      "callback_data": null,
+      "reply_to": null
+    }
+  },
+  {
+    "id": 7,
+    "type": "message_changed",
+    "data": {
+      "waba_id": "1000000000000101",
+      "id": "wamid.catalog-templates-1",
+      "phone_number_id": "1000000000000201",
+      "wa_id": "15551230001",
+      "direction": "outbound",
+      "body": "Use code 15OFF to get 15% off our newest succulent!",
+      "template": {
+        "id": "2000000000000041",
+        "name": "spm_template",
+        "language": "en_US",
+        "category": "MARKETING",
+        "header": null,
+        "header_attachment": {
+          "type": "product",
+          "product": {
+            "product_retailer_id": "nqryix03ez",
+            "catalog_id": "1000000000000301"
+          }
+        },
+        "footer": null,
+        "buttons": [
+          {
+            "type": "spm",
+            "text": "View"
+          }
+        ]
+      },
+      "status": "delivered",
+      "timestamp": "1700000000",
+      "error": null,
+      "callback_data": null,
+      "reply_to": null
+    }
+  },
+  {
+    "id": 8,
+    "type": "message_changed",
+    "data": {
+      "waba_id": "1000000000000101",
+      "id": "wamid.catalog-templates-2",
+      "phone_number_id": "1000000000000201",
+      "wa_id": "15551230001",
+      "direction": "outbound",
+      "body": "Looks like you left these items in your cart.",
+      "template": {
+        "id": "2000000000000042",
+        "name": "abandoned_cart",
+        "language": "en_US",
+        "category": "MARKETING",
+        "header": "Forget something?",
+        "footer": null,
+        "buttons": [
+          {
+            "type": "mpm",
+            "text": "View items",
+            "thumbnail_product_retailer_id": "2lc20305pt",
+            "sections": [
+              {
+                "title": "Popular Bundles",
+                "product_items": [
+                  {
+                    "product_retailer_id": "2lc20305pt"
+                  },
+                  {
+                    "product_retailer_id": "nqryix03ez"
+                  }
+                ]
+              },
+              {
+                "title": "Premium Succulents",
+                "product_items": [
+                  {
+                    "product_retailer_id": "vrpj01fvwp"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "status": "delivered",
+      "timestamp": "1700000000",
+      "error": null,
+      "callback_data": null,
+      "reply_to": null
+    }
+  },
+  {
+    "id": 9,
+    "type": "message_changed",
+    "data": {
+      "waba_id": "1000000000000101",
+      "id": "wamid.catalog-templates-3",
+      "phone_number_id": "1000000000000201",
+      "wa_id": "15551230001",
+      "direction": "outbound",
+      "body": "Rare succulents for sale!",
+      "template": {
+        "id": "2000000000000043",
+        "name": "media_cards",
+        "language": "en_US",
+        "category": "MARKETING",
+        "header": null,
+        "footer": null,
+        "carousel": [
+          {
+            "card_index": 0,
+            "header": {
+              "type": "link",
+              "kind": "image",
+              "link": "https://www.luckyshrub.com/aloe.png"
+            },
+            "body": "Meet aloe",
+            "buttons": [
+              {
+                "type": "quick_reply",
+                "text": "Send me more like this!",
+                "payload": "more-aloe"
+              },
+              {
+                "type": "url",
+                "text": "Shop",
+                "url": "https://www.luckyshrub.com/rare-succulents/aloe"
+              }
+            ]
+          },
+          {
+            "card_index": 1,
+            "header": {
+              "type": "link",
+              "kind": "image",
+              "link": "https://www.luckyshrub.com/echeveria.png"
+            },
+            "body": "Meet echeveria",
+            "buttons": [
+              {
+                "type": "quick_reply",
+                "text": "Send me more like this!",
+                "payload": "more-echeveria"
+              },
+              {
+                "type": "url",
+                "text": "Shop",
+                "url": "https://www.luckyshrub.com/rare-succulents/echeveria"
+              }
+            ]
+          }
+        ]
+      },
+      "status": "delivered",
+      "timestamp": "1700000000",
+      "error": null,
+      "callback_data": null,
+      "reply_to": null
+    }
+  },
+  {
+    "id": 10,
+    "type": "message_changed",
+    "data": {
+      "waba_id": "1000000000000101",
+      "id": "wamid.catalog-templates-4",
+      "phone_number_id": "1000000000000201",
+      "wa_id": "15551230001",
+      "direction": "outbound",
+      "body": "Rare succulents for sale!",
+      "template": {
+        "id": "2000000000000044",
+        "name": "product_cards",
+        "language": "en_US",
+        "category": "MARKETING",
+        "header": null,
+        "footer": null,
+        "carousel": [
+          {
+            "card_index": 0,
+            "header": {
+              "type": "product",
+              "product": {
+                "product_retailer_id": "sku0",
+                "catalog_id": "1000000000000301"
+              }
+            },
+            "buttons": [
+              {
+                "type": "spm",
+                "text": "View"
+              }
+            ]
+          },
+          {
+            "card_index": 1,
+            "header": {
+              "type": "product",
+              "product": {
+                "product_retailer_id": "sku1",
+                "catalog_id": "1000000000000301"
+              }
+            },
+            "buttons": [
+              {
+                "type": "spm",
+                "text": "View"
+              }
+            ]
+          },
+          {
+            "card_index": 2,
+            "header": {
+              "type": "product",
+              "product": {
+                "product_retailer_id": "sku2",
+                "catalog_id": "1000000000000301"
+              }
+            },
+            "buttons": [
+              {
+                "type": "spm",
+                "text": "View"
+              }
+            ]
+          }
+        ]
+      },
+      "status": "delivered",
+      "timestamp": "1700000000",
+      "error": null,
+      "callback_data": null,
+      "reply_to": null
+    }
+  }
+]
