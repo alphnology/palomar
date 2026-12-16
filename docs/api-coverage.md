@@ -133,8 +133,8 @@ Local administration and SSE use `/_palomar/*`.
   only the newest request can be answered, for 7 days. With `callback_permission_status`
   enabled, a user's call grants a temporary permission, sent as an automatic reply whose
   context is the call. Permissions are checkpointed.
-- `GET/POST/DELETE /{version}/{phone}/block_users`: manage a per-number block list.
-- `GET/POST/DELETE /{version}/{phone}/message_qrdls`: manage local QR preview records.
+- `GET/POST/DELETE /{version}/{phone}/block_users`: manage a per-number block list with forward/backward cursor paging.
+- `GET/POST/DELETE /{version}/{phone}/message_qrdls`: manage local QR preview records with forward/backward cursor paging.
 - `GET/DELETE /{version}/{phone}/message_qrdls/{code}`: read/delete a specific record.
 - `GET/POST/DELETE /{version}/{waba}/message_templates`: list/create/delete templates,
   including Flow, call and contact information buttons, call permission request and

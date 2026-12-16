@@ -63,11 +63,11 @@ async fn blocks_normalize_deduplicate_and_unblock_idempotently() {
         json!({"messaging_product":"whatsapp","block_users":{"added_users":[{"input":"+15551230001","wa_id":"15551230001"},{"input":"15551230002","wa_id":"15551230002"}]}})
     );
     assert_eq!(
-        blocked(&app).await,
-        json!({"data":[
+        blocked(&app).await["data"],
+        json!([
             {"messaging_product":"whatsapp","wa_id":"15551230001","user_id":"US.01002758161833993199"},
             {"messaging_product":"whatsapp","wa_id":"15551230002","user_id":"US.01002759261345621410"}
-        ]})
+        ])
     );
     assert_eq!(
         block(&app, Method::POST, &["15551230001"]).await.0,
@@ -106,7 +106,7 @@ async fn invalid_block_batches_fail_atomically() {
         call(
             &app,
             Method::GET,
-            &format!("{PHONE}/block_users?limit=2"),
+            &format!("{PHONE}/block_users?limit=0"),
             None
         )
         .await
@@ -193,7 +193,20 @@ async fn block_storage_budget_recovers_after_removal_and_reset() {
         block(&app, Method::POST, &["19999999999"]).await.0,
         StatusCode::TOO_MANY_REQUESTS
     );
-    assert_eq!(blocked(&app).await["data"].as_array().unwrap().len(), 1024);
+    assert_eq!(
+        call(
+            &app,
+            Method::GET,
+            &format!("{PHONE}/block_users?limit=1024"),
+            None
+        )
+        .await
+        .1["data"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1024
+    );
     block(&app, Method::DELETE, &["15550000000"]).await;
     assert_eq!(
         block(&app, Method::POST, &["19999999999"]).await.0,
@@ -296,7 +309,7 @@ async fn qr_limits_fail_explicitly_without_creating_partial_records() {
         call(
             &app,
             Method::GET,
-            &format!("{PHONE}/message_qrdls?limit=2"),
+            &format!("{PHONE}/message_qrdls?limit=26"),
             None
         )
         .await
@@ -328,7 +341,21 @@ async fn qr_limits_fail_explicitly_without_creating_partial_records() {
     let list = call(&app, Method::GET, &format!("{PHONE}/message_qrdls"), None)
         .await
         .1;
-    assert_eq!(list["data"].as_array().unwrap().len(), 64);
+    assert_eq!(list["data"].as_array().unwrap().len(), 25);
+    let mut all_codes = std::collections::BTreeSet::new();
+    let mut page = list.clone();
+    loop {
+        for qr in page["data"].as_array().unwrap() {
+            assert!(all_codes.insert(qr["code"].as_str().unwrap().to_owned()));
+        }
+        if page["paging"].get("next").is_none() {
+            break;
+        }
+        page = call(&app, Method::GET, &page_uri(&page, "next"), None)
+            .await
+            .1;
+    }
+    assert_eq!(all_codes.len(), 64);
     assert_eq!(list["data"][0]["prefilled_message"], "63");
     let code = list["data"][0]["code"].as_str().unwrap();
     call(
@@ -495,4 +522,273 @@ async fn contact_and_qr_events_follow_commits_and_precede_request_logs() {
     let deleted = event(&mut stream).await;
     assert_eq!(deleted["type"], "qr_deleted");
     assert_eq!(deleted["data"], qr["code"]);
+}
+
+fn page_uri(value: &Value, relation: &str) -> String {
+    let url = reqwest::Url::parse(value["paging"][relation].as_str().unwrap()).unwrap();
+    assert_eq!(url.host_str(), Some("127.0.0.1"));
+    assert_eq!(url.port(), Some(4590));
+    assert!(!url.as_str().contains("private-token"));
+    assert!(!url.query_pairs().any(|(key, _)| key == "access_token"));
+    format!("{}?{}", url.path(), url.query().unwrap())
+}
+
+#[tokio::test]
+async fn block_pages_traverse_both_directions_and_keep_deleted_anchors_usable() {
+    let app = app(&[]);
+    block(
+        &app,
+        Method::POST,
+        &["15551230001", "15551230002", "15551230003", "15551230004"],
+    )
+    .await;
+    let (_, first) = call(
+        &app,
+        Method::GET,
+        &format!("{PHONE}/block_users?limit=2&access_token=private-token"),
+        None,
+    )
+    .await;
+    assert_eq!(first["data"].as_array().unwrap().len(), 2);
+    assert_eq!(first["data"][0]["wa_id"], "15551230001");
+    assert!(first["paging"].get("previous").is_none());
+    let (_, second) = call(&app, Method::GET, &page_uri(&first, "next"), None).await;
+    assert_eq!(second["data"][0]["wa_id"], "15551230003");
+    assert_eq!(second["data"][1]["wa_id"], "15551230004");
+    assert!(second["paging"].get("next").is_none());
+    assert_eq!(
+        call(&app, Method::GET, &page_uri(&second, "previous"), None)
+            .await
+            .1,
+        first
+    );
+    block(&app, Method::DELETE, &["15551230002"]).await;
+    assert_eq!(
+        call(&app, Method::GET, &page_uri(&first, "next"), None)
+            .await
+            .1["data"],
+        second["data"]
+    );
+    let after = second["paging"]["cursors"]["after"].as_str().unwrap();
+    assert_eq!(
+        call(
+            &app,
+            Method::GET,
+            &format!("{PHONE}/block_users?after={after}"),
+            None
+        )
+        .await
+        .1,
+        json!({"data":[]})
+    );
+    // No undocumented 100-row limit; large values are bounded by retained data.
+    assert_eq!(
+        call(
+            &app,
+            Method::GET,
+            &format!("{PHONE}/block_users?limit=18446744073709551615"),
+            None
+        )
+        .await
+        .1["data"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    for query in [
+        "limit=-1",
+        "limit=1.5",
+        "limit=abc",
+        "limit=18446744073709551616",
+        "before=bad",
+        "after=bad",
+    ] {
+        assert_eq!(
+            call(
+                &app,
+                Method::GET,
+                &format!("{PHONE}/block_users?{query}"),
+                None
+            )
+            .await
+            .0,
+            StatusCode::BAD_REQUEST
+        );
+    }
+    assert_eq!(
+        call(
+            &app,
+            Method::GET,
+            &format!("{PHONE}/block_users?after={after}&before={after}"),
+            None
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+}
+
+#[tokio::test]
+async fn qr_pages_preserve_newest_first_order_fields_filters_and_deleted_anchors() {
+    let app = app(&[]);
+    let mut codes = Vec::new();
+    for n in 0..5 {
+        codes.push(
+            post(
+                &app,
+                "message_qrdls",
+                json!({"prefilled_message":format!("message {n}")}),
+            )
+            .await
+            .1["code"]
+                .as_str()
+                .unwrap()
+                .to_owned(),
+        );
+    }
+    let (_, first) = call(
+        &app,
+        Method::GET,
+        &format!("{PHONE}/message_qrdls?limit=2&fields=code&access_token=private-token"),
+        None,
+    )
+    .await;
+    assert_eq!(first["data"][0]["code"], codes[4]);
+    assert_eq!(first["data"][1]["code"], codes[3]);
+    assert!(first["data"][0].get("prefilled_message").is_none());
+    let (_, second) = call(&app, Method::GET, &page_uri(&first, "next"), None).await;
+    assert_eq!(second["data"][0]["code"], codes[2]);
+    assert_eq!(second["data"][1]["code"], codes[1]);
+    assert_eq!(
+        call(&app, Method::GET, &page_uri(&second, "previous"), None)
+            .await
+            .1,
+        first
+    );
+    let (_, third) = call(&app, Method::GET, &page_uri(&second, "next"), None).await;
+    assert_eq!(third["data"].as_array().unwrap().len(), 1);
+    assert_eq!(third["data"][0]["code"], codes[0]);
+    assert!(third["paging"].get("next").is_none());
+    call(
+        &app,
+        Method::DELETE,
+        &format!("{PHONE}/message_qrdls/{}", codes[3]),
+        None,
+    )
+    .await;
+    assert_eq!(
+        call(&app, Method::GET, &page_uri(&first, "next"), None)
+            .await
+            .1["data"],
+        second["data"]
+    );
+    let before = first["paging"]["cursors"]["before"].as_str().unwrap();
+    assert_eq!(
+        call(
+            &app,
+            Method::GET,
+            &format!("{PHONE}/message_qrdls?before={before}"),
+            None
+        )
+        .await
+        .1,
+        json!({"data":[]})
+    );
+    let (_, filtered) = call(
+        &app,
+        Method::GET,
+        &format!(
+            "{PHONE}/message_qrdls?code={}&fields=code&limit=1",
+            codes[2]
+        ),
+        None,
+    )
+    .await;
+    assert_eq!(filtered["data"][0]["code"], codes[2]);
+    assert!(filtered["paging"].get("next").is_none());
+}
+
+#[tokio::test]
+async fn qr_paging_rejects_invalid_limits_cursors_and_cross_collection_cursors() {
+    let app = app(&[]);
+    post(&app, "message_qrdls", json!({"prefilled_message":"cursor"})).await;
+    let page = call(&app, Method::GET, &format!("{PHONE}/message_qrdls"), None)
+        .await
+        .1;
+    let before = page["paging"]["cursors"]["before"].as_str().unwrap();
+    for query in [
+        "limit=0",
+        "limit=26",
+        "limit=abc",
+        "before=bad",
+        "after=bad",
+    ] {
+        assert_eq!(
+            call(
+                &app,
+                Method::GET,
+                &format!("{PHONE}/message_qrdls?{query}"),
+                None
+            )
+            .await
+            .0,
+            StatusCode::BAD_REQUEST
+        );
+    }
+    assert_eq!(
+        call(
+            &app,
+            Method::GET,
+            &format!("{PHONE}/block_users?after={before}"),
+            None
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+}
+
+#[tokio::test]
+async fn collection_pages_filter_owners_and_reject_foreign_phone_cursors() {
+    let app = app(&[]);
+    let (status, phone) = call(
+        &app,
+        Method::POST,
+        "/_palomar/phone_numbers",
+        Some(json!({"display_phone_number":"15550100002","verified_name":"Other number"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{phone}");
+    let other = format!("/v26.0/{}", phone["data"]["id"].as_str().unwrap());
+    block(&app, Method::POST, &["15551230001", "15551230002"]).await;
+    post(
+        &app,
+        "message_qrdls",
+        json!({"prefilled_message":"first phone"}),
+    )
+    .await;
+    for edge in ["block_users", "message_qrdls"] {
+        assert_eq!(
+            call(&app, Method::GET, &format!("{other}/{edge}"), None)
+                .await
+                .1,
+            json!({"data":[]})
+        );
+        let page = call(&app, Method::GET, &format!("{PHONE}/{edge}?limit=1"), None)
+            .await
+            .1;
+        let cursor = page["paging"]["cursors"]["after"].as_str().unwrap();
+        assert_eq!(
+            call(
+                &app,
+                Method::GET,
+                &format!("{other}/{edge}?after={cursor}"),
+                None
+            )
+            .await
+            .0,
+            StatusCode::BAD_REQUEST
+        );
+    }
 }

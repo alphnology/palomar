@@ -60,10 +60,15 @@ one `PHONE_NUMBER` (`text` ≤ 25, `phone_number` ≤ 20) and one `COPY_CODE`
 URL variables use the template's parameter format.
 
 GET `/{waba}/message_templates` filters by `name` (substring), `language`, `category`,
-and `status`. Forward cursor paging accepts `limit=1..100` (default 25) and `after`;
-`paging.next` preserves filters and API version, uses the configured public origin,
-and excludes access tokens. Supply authorization again when following it. Ordering
-uses increasing IDs; paging is a live view, not a snapshot. `before` is not implemented.
+and `status`. Cursor paging accepts a positive unsigned 64-bit `limit` (default 25) and either
+`after` or `before`; page size is bounded by the retained collection, without an
+undocumented 100-row ceiling. `paging.next` and `paging.previous` preserve filters
+and API version, use the configured public origin,
+and exclude access tokens. Supply authorization again when following links. Ordering
+uses increasing IDs; paging is a live view, not a snapshot. Cursors are scoped to
+the WABA and collection and remain usable after their anchor is deleted. Backward
+pages select the nearest preceding records in the same increasing order. Empty
+pages omit paging; requests with both `before` and `after` are rejected.
 Node and collection reads accept `fields`, always retaining `id`. Meta template fields
 Palomar does not model (`quality_score`, `sub_category`, and the others pinned Pywa
 requests) are omitted rather than rejected; unknown names still fail. A template without

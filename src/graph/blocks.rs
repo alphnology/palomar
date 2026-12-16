@@ -7,19 +7,12 @@ use std::collections::BTreeSet;
 
 pub(super) fn dispatch(
     state: &AppState,
+    version: &str,
     phone: &str,
     method: &Method,
     params: &Params,
 ) -> Result<Value, EngineError> {
     if *method == Method::GET {
-        if ["after", "before", "limit"]
-            .iter()
-            .any(|key| params.value(key).is_some())
-        {
-            return Err(EngineError::Invalid(
-                "Block-list pagination is not implemented; the bounded list returns all users.",
-            ));
-        }
         let db = state.inner.db.read();
         let waba = db.phone_waba(phone)?;
         let users = db
@@ -32,10 +25,17 @@ pub(super) fn dispatch(
                 if let Some(user_id) = db.user_id(waba, id) {
                     user["user_id"] = json!(user_id);
                 }
-                user
+                (id.clone(), user)
             })
             .collect::<Vec<_>>();
-        return Ok(json!({"data":users}));
+        return super::pagination::Collection {
+            version,
+            owner: phone,
+            edge: "block_users",
+            maximum: None,
+            filters: &[],
+        }
+        .page(state, params, users);
     }
     let action = match *method {
         Method::POST => BlockAction::Add,

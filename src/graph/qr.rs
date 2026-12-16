@@ -27,13 +27,14 @@ pub(crate) async fn individual(
     let method = request.method().clone();
     let params = Params::parse(request, &trace).await?;
     state.authorize_graph(params.token(), &phone, &method, &trace)?;
-    dispatch(&state, &phone, Some(&code), &method, &params)
+    dispatch(&state, &version, &phone, Some(&code), &method, &params)
         .map(Json)
         .map_err(|error| GraphError::engine(&trace, error))
 }
 
 pub(super) fn dispatch(
     state: &AppState,
+    version: &str,
     phone: &str,
     path_code: Option<&str>,
     method: &Method,
@@ -41,14 +42,6 @@ pub(super) fn dispatch(
 ) -> Result<Value, EngineError> {
     if !state.inner.db.read().phone_numbers.contains_key(phone) {
         return Err(EngineError::Invalid("Unknown business phone number."));
-    }
-    if ["after", "before", "limit"]
-        .iter()
-        .any(|key| params.value(key).is_some())
-    {
-        return Err(EngineError::Invalid(
-            "QR pagination is not implemented; the bounded list returns all records.",
-        ));
     }
     if params.value("generate_qr_image").is_some()
         || params
@@ -76,13 +69,20 @@ pub(super) fn dispatch(
                     "Unknown QR code for this phone number.",
                 ));
             }
-            let mut codes = db
+            let codes = db
                 .qr_codes
                 .values()
                 .filter(|qr| qr.phone_number_id == phone && code.is_none_or(|code| code == qr.code))
                 .collect::<Vec<_>>();
-            codes.sort_by_key(|qr| std::cmp::Reverse(qr.sequence()));
-            let mut data = codes.into_iter().map(view).collect::<Vec<_>>();
+            let mut data = codes
+                .into_iter()
+                .map(|qr| {
+                    (
+                        format!("{:020}.{}", u64::MAX - qr.sequence(), qr.code),
+                        view(qr),
+                    )
+                })
+                .collect::<Vec<_>>();
             if let Some(fields) = params.fields()
                 && fields.split(',').any(|field| {
                     !matches!(field.trim(), "code" | "prefilled_message" | "deep_link_url")
@@ -92,7 +92,7 @@ pub(super) fn dispatch(
             }
             if let Some(fields) = params.fields() {
                 let selected: Vec<_> = fields.split(',').map(str::trim).collect();
-                for value in &mut data {
+                for (_, value) in &mut data {
                     if let Some(object) = value.as_object_mut() {
                         object.retain(|key, _| {
                             key == "deep_link_url" || selected.contains(&key.as_str())
@@ -100,7 +100,27 @@ pub(super) fn dispatch(
                     }
                 }
             }
-            Ok(json!({"data":data}))
+            if path_code.is_some() {
+                if ["limit", "before", "after"]
+                    .iter()
+                    .any(|key| params.contains(key))
+                {
+                    return Err(EngineError::Invalid(
+                        "Pagination requires a QR collection read.",
+                    ));
+                }
+                return Ok(
+                    json!({"data":data.into_iter().map(|(_, value)| value).collect::<Vec<_>>()}),
+                );
+            }
+            super::pagination::Collection {
+                version,
+                owner: phone,
+                edge: "message_qrdls",
+                maximum: Some(25),
+                filters: &["fields", "code"],
+            }
+            .page(state, params, data)
         }
         Method::POST => state
             .save_qr(phone, code, params.required("prefilled_message")?)
