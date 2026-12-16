@@ -257,7 +257,12 @@ pub(crate) fn inbound_value(db: &Db, message: &Message, media_url: Option<&str>)
         inbound["from_user_id"] = json!(user_id);
     }
     if let MessageContent::Rich { rich, .. } = &message.content {
-        let (kind, value) = rich.webhook();
+        let (kind, value) = match rich {
+            crate::rich_messages::RichContent::Contacts(contacts) => {
+                ("contacts", crate::rich_messages::shared_contacts(contacts))
+            }
+            rich => rich.webhook(),
+        };
         if let Some(object) = inbound.as_object_mut() {
             object.remove("text");
         }

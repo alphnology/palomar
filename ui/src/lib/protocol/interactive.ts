@@ -13,13 +13,47 @@ export type InteractiveHeader =
   | { type: "image"; image: HeaderMedia }
   | { type: "video"; video: HeaderMedia }
   | { type: "document"; document: HeaderMedia };
+/** Meta's address form fields (India only). */
+export type AddressValues = Record<string, string>;
+export interface AddressParameters {
+  country: string;
+  values?: AddressValues;
+  saved_addresses?: { id: string; value: AddressValues }[];
+  validation_errors?: AddressValues;
+}
+export interface VoiceCallParameters {
+  display_text?: string;
+  ttl_minutes?: number;
+  payload?: string;
+}
+export type CarouselCard =
+  | {
+      card_index: number;
+      type: "cta_url";
+      header:
+        | { type: "image"; image: HeaderMedia }
+        | { type: "video"; video: HeaderMedia };
+      body?: { text: string };
+      action:
+        | { name: "cta_url"; parameters: { display_text: string; url: string } }
+        | { buttons: { type: "quick_reply"; quick_reply: Choice }[] };
+    }
+  | {
+      card_index: number;
+      type: "product";
+      action: { product_retailer_id: string; catalog_id: string };
+    };
 export interface Interactive {
   type:
     | "button"
     | "list"
     | "cta_url"
     | "location_request_message"
-    | "call_permission_request";
+    | "call_permission_request"
+    | "voice_call"
+    | "address_message"
+    | "request_contact_info"
+    | "carousel";
   /** Optional only for `call_permission_request`. */
   body?: { text: string };
   header?: InteractiveHeader;
@@ -29,7 +63,11 @@ export interface Interactive {
     | { button: string; sections: { title?: string | null; rows: Choice[] }[] }
     | { name: "cta_url"; parameters: { display_text: string; url: string } }
     | { name: "send_location" }
-    | { name: "call_permission_request" };
+    | { name: "call_permission_request" }
+    | { name: "voice_call"; parameters?: VoiceCallParameters }
+    | { name: "address_message"; parameters: AddressParameters }
+    | { name: "request_contact_info" }
+    | { cards: CarouselCard[] };
 }
 /** `call_permission_reply`; Palomar adds the expiry and source. */
 export interface PermissionReply {
@@ -66,6 +104,63 @@ function header(value: unknown, type: unknown): boolean {
     (media.link === undefined || typeof media.link === "string")
   );
 }
+const stringMap = (value: unknown) =>
+  record(value) &&
+  Object.values(value).every((field) => typeof field === "string");
+function optional(value: unknown, type: "string" | "number") {
+  return value === undefined || typeof value === type;
+}
+function addressParameters(value: unknown): boolean {
+  return (
+    record(value) &&
+    typeof value.country === "string" &&
+    (value.values === undefined || stringMap(value.values)) &&
+    (value.validation_errors === undefined ||
+      stringMap(value.validation_errors)) &&
+    (value.saved_addresses === undefined ||
+      (Array.isArray(value.saved_addresses) &&
+        value.saved_addresses.every(
+          (saved) =>
+            record(saved) &&
+            typeof saved.id === "string" &&
+            stringMap(saved.value),
+        )))
+  );
+}
+function card(value: unknown): boolean {
+  if (
+    !record(value) ||
+    typeof value.card_index !== "number" ||
+    !record(value.action)
+  )
+    return false;
+  const action = value.action;
+  if (value.type === "product")
+    return (
+      typeof action.product_retailer_id === "string" &&
+      typeof action.catalog_id === "string"
+    );
+  if (value.type !== "cta_url" || !record(value.header)) return false;
+  const kind = value.header.type;
+  const media = kind === "image" || kind === "video" ? value.header[kind] : 0;
+  return (
+    record(media) &&
+    optional(media.link, "string") &&
+    (value.body === undefined ||
+      (record(value.body) && typeof value.body.text === "string")) &&
+    ((action.name === "cta_url" &&
+      record(action.parameters) &&
+      typeof action.parameters.display_text === "string" &&
+      typeof action.parameters.url === "string") ||
+      (Array.isArray(action.buttons) &&
+        action.buttons.every(
+          (button) =>
+            record(button) &&
+            button.type === "quick_reply" &&
+            choice(button.quick_reply),
+        )))
+  );
+}
 export function isInteractive(value: unknown): value is Interactive {
   if (
     !record(value) ||
@@ -93,6 +188,28 @@ export function isInteractive(value: unknown): value is Interactive {
     );
   if (value.type === "location_request_message")
     return value.action.name === "send_location" && value.header === undefined;
+  if (value.type === "voice_call")
+    return (
+      value.action.name === "voice_call" &&
+      (value.action.parameters === undefined ||
+        (record(value.action.parameters) &&
+          optional(value.action.parameters.display_text, "string") &&
+          optional(value.action.parameters.ttl_minutes, "number") &&
+          optional(value.action.parameters.payload, "string")))
+    );
+  if (value.type === "address_message")
+    return (
+      value.action.name === "address_message" &&
+      addressParameters(value.action.parameters)
+    );
+  if (value.type === "request_contact_info")
+    return value.action.name === "request_contact_info";
+  if (value.type === "carousel")
+    return (
+      Array.isArray(value.action.cards) &&
+      value.action.cards.length >= 2 &&
+      value.action.cards.every(card)
+    );
   if (value.type === "button")
     return (
       Array.isArray(value.action.buttons) &&

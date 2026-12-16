@@ -30,11 +30,13 @@ Local administration and SSE use `/_palomar/*`.
 - `POST /_palomar/media?phone_number_id=…`: store a file a simulated user will send
   (multipart `file`, optional `type`), owned by that business number; no Graph token.
 - `GET /{version}/{waba}/phone_numbers`: list business numbers.
-- `POST /{version}/{phone}/messages`: send text, media, location, contacts, reply buttons/lists, CTA URL buttons, location requests, reactions, or approved templates; mark inbound messages read. A Direct Send `category` other than `service` is refused (see [Messaging](messaging.md#direct-send-category)).
+- `POST /{version}/{phone}/messages`: send text, media, location, contacts, reply buttons/lists, CTA URL buttons, location requests, voice call buttons, address messages, contact requests, media and product carousels, reactions, or approved templates (see [Messaging](messaging.md#voice-call-buttons-address-messages-contact-requests-and-carousels)); mark inbound messages read. A Direct Send `category` other than `service` is refused (see [Messaging](messaging.md#direct-send-category)).
 - `POST /{version}/{phone}/marketing_messages`: send an approved MARKETING template through the Marketing Messages API. Other types and requests containing `status` fail with #100; other template categories fail with #134100. Mark messages read through `/messages`. `product_policy` (`CLOUD_API_FALLBACK` or `STRICT`) and boolean `message_activity_sharing` are validated; every number counts as onboarded, so the policy never reroutes.
 - `GET/POST /_palomar/sessions`: list/create simulated users.
 - `PATCH/DELETE /_palomar/sessions/{wa_id}`: rename, change online status, or delete safely.
-- `POST /_palomar/sessions/{wa_id}/messages`: send supported inbound messages/replies.
+- `POST /_palomar/sessions/{wa_id}/messages`: send supported inbound messages/replies,
+  including `{"type":"share_contact_info","context":{"message_id":…}}` to answer a
+  contact request.
 - `POST /_palomar/phone_numbers`: provision a local business number.
 - `GET/PUT /_palomar/settings`: inspect/update nonsecret runtime preferences.
 - `POST /_palomar/sessions/{wa_id}/read`: mark delivered business messages read.

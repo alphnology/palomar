@@ -1731,6 +1731,92 @@ test("answers a location request with a location quoting the request", async ({
   await expect.poll(() => shared).toBe(true);
 });
 
+test("shares the user's number from a contact request and shows a carousel", async ({
+  page,
+}) => {
+  const base: Message = {
+    id: "wamid.contact",
+    phone_number_id: "1000000000000201",
+    wa_id: "15551230001",
+    direction: "outbound",
+    body: "Share your contact",
+    status: "delivered",
+    timestamp: "1700000000",
+    error: null,
+    callback_data: null,
+    reply_to: null,
+  };
+  const request: Message = {
+    ...base,
+    rich: {
+      type: "interactive",
+      data: {
+        type: "request_contact_info",
+        body: { text: "Share your contact" },
+        action: { name: "request_contact_info" },
+      },
+    },
+  };
+  const carousel: Message = {
+    ...base,
+    id: "wamid.carousel",
+    body: "New arrivals",
+    timestamp: "1700000001",
+    rich: {
+      type: "interactive",
+      data: {
+        type: "carousel",
+        body: { text: "New arrivals" },
+        action: {
+          cards: [0, 1].map((index) => ({
+            card_index: index,
+            type: "cta_url" as const,
+            header: {
+              type: "image" as const,
+              image: { link: `https://shop.test/${index}.jpeg` },
+            },
+            body: { text: `Plant ${index + 1}` },
+            action: {
+              name: "cta_url" as const,
+              parameters: {
+                display_text: "Buy now",
+                url: `https://shop.test/${index}`,
+              },
+            },
+          })),
+        },
+      },
+    },
+  };
+  await useSnapshot(page, {
+    ...snapshot,
+    data: { ...snapshot.data, messages: [request, carousel] },
+  });
+  let shared = false;
+  await page.route(
+    "**/_palomar/sessions/15551230001/messages",
+    async (route) => {
+      expect(route.request().postDataJSON()).toEqual({
+        type: "share_contact_info",
+        context: { message_id: "wamid.contact" },
+        phone_number_id: "1000000000000201",
+      });
+      shared = true;
+      await route.fulfill({ status: 200, json: { data: {} } });
+    },
+  );
+  await page.goto("/simulator");
+  const phone = page.getByRole("article", { name: "Ana's simulated phone" });
+  await expect(phone.locator(".interactive-card")).toHaveCount(2);
+  await expect(phone.locator(".interactive-card").first()).toContainText(
+    "Plant 1",
+  );
+  await phone
+    .getByRole("button", { name: "Share phone number", exact: true })
+    .click();
+  await expect.poll(() => shared).toBe(true);
+});
+
 test("taps a template quick reply and reports Meta's button payload", async ({
   page,
 }) => {

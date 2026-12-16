@@ -67,6 +67,25 @@ pub(crate) enum RichContent {
     Contacts(Vec<Contact>),
     Button(crate::template_send::ButtonReply),
     NfmReply(crate::flows::messaging::Reply),
+    /// The user's own number, shared by tapping a `request_contact_info` button.
+    ContactShare(ContactShare),
+}
+
+/// What a `request_contact_info` tap shares: the user's own number, no vCard.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ContactShare {
+    pub wa_id: String,
+}
+impl ContactShare {
+    /// Meta's sample shows `phone`, `wa_id` and `type`; the phone is the number with a
+    /// leading `+`, and `CELL` is the documented sample type.
+    fn webhook(&self) -> serde_json::Value {
+        serde_json::json!([{
+            "origin": "contact_request",
+            "phones": [{"phone": format!("+{}", self.wa_id), "wa_id": self.wa_id, "type": "CELL"}],
+        }])
+    }
 }
 
 fn coordinate<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
@@ -89,7 +108,110 @@ fn fields(map: &std::collections::BTreeMap<String, String>, allowed: &[&str]) ->
             .iter()
             .all(|(key, value)| allowed.contains(&key.as_str()) && text(value, 256))
 }
+/// A contact a user shares directly in the chat: Meta adds `origin: "other"` and the
+/// contact's vCard to the inbound webhook.
+pub(crate) fn shared_contacts(contacts: &[Contact]) -> serde_json::Value {
+    serde_json::Value::Array(
+        contacts
+            .iter()
+            .map(|contact| {
+                let mut value = serde_json::json!(contact);
+                value["vcard"] = serde_json::json!(contact.vcard());
+                value["origin"] = serde_json::json!("other");
+                value
+            })
+            .collect(),
+    )
+}
+/// RFC 6350 text escaping for one property value.
+fn vcard_text(value: &str) -> String {
+    value
+        .replace('\\', "\\\\")
+        .replace(',', "\\,")
+        .replace(';', "\\;")
+        .replace('\n', "\\n")
+}
+fn vcard_type(entry: &std::collections::BTreeMap<String, String>) -> String {
+    entry
+        .get("type")
+        .map_or_else(String::new, |kind| format!(";TYPE={}", vcard_text(kind)))
+}
 impl Contact {
+    /// The contact as an RFC 6350 vCard. Meta names the format but not its layout; this
+    /// is Palomar's rendering of the card's fields.
+    pub(crate) fn vcard(&self) -> String {
+        let part = |key: &str| {
+            self.name
+                .parts
+                .get(key)
+                .map_or_else(String::new, |value| vcard_text(value))
+        };
+        let mut lines = vec![
+            "BEGIN:VCARD".to_owned(),
+            "VERSION:4.0".to_owned(),
+            format!("FN:{}", vcard_text(&self.name.formatted_name)),
+            format!(
+                "N:{};{};{};{};{}",
+                part("last_name"),
+                part("first_name"),
+                part("middle_name"),
+                part("prefix"),
+                part("suffix")
+            ),
+        ];
+        if let Some(org) = &self.org {
+            let field = |key: &str| {
+                org.get(key)
+                    .map_or_else(String::new, |value| vcard_text(value))
+            };
+            if org.contains_key("company") || org.contains_key("department") {
+                lines.push(format!("ORG:{};{}", field("company"), field("department")));
+            }
+            if let Some(title) = org.get("title") {
+                lines.push(format!("TITLE:{}", vcard_text(title)));
+            }
+        }
+        for phone in &self.phones {
+            if let Some(number) = phone.get("phone").or_else(|| phone.get("wa_id")) {
+                lines.push(format!("TEL{}:{}", vcard_type(phone), vcard_text(number)));
+            }
+        }
+        for email in &self.emails {
+            if let Some(address) = email.get("email") {
+                lines.push(format!(
+                    "EMAIL{}:{}",
+                    vcard_type(email),
+                    vcard_text(address)
+                ));
+            }
+        }
+        for address in &self.addresses {
+            let field = |key: &str| {
+                address
+                    .get(key)
+                    .map_or_else(String::new, |value| vcard_text(value))
+            };
+            lines.push(format!(
+                "ADR{}:;;{};{};{};{};{}",
+                vcard_type(address),
+                field("street"),
+                field("city"),
+                field("state"),
+                field("zip"),
+                field("country")
+            ));
+        }
+        for url in &self.urls {
+            if let Some(link) = url.get("url") {
+                lines.push(format!("URL{}:{}", vcard_type(url), link));
+            }
+        }
+        if let Some(birthday) = &self.birthday {
+            lines.push(format!("BDAY:{birthday}"));
+        }
+        lines.push("END:VCARD".to_owned());
+        lines.join("\r\n") + "\r\n"
+    }
     fn validate(&self) -> bool {
         text(&self.name.formatted_name, 256)
             && !self.name.parts.is_empty()
@@ -221,7 +343,7 @@ impl RichContent {
             Self::Interactive(_) | Self::Reply(_) | Self::NfmReply(_) => MessageType::Interactive,
             Self::Reaction(_) => MessageType::Reaction,
             Self::Location(_) => MessageType::Location,
-            Self::Contacts(_) => MessageType::Contacts,
+            Self::Contacts(_) | Self::ContactShare(_) => MessageType::Contacts,
             Self::Button(_) => MessageType::Button,
         }
     }
@@ -235,6 +357,7 @@ impl RichContent {
             Self::Reply(reply) => reply.summary(),
             Self::Button(reply) => reply.text.clone(),
             Self::NfmReply(reply) => reply.body.clone(),
+            Self::ContactShare(share) => format!("+{}", share.wa_id),
             Self::Location(location) => format!(
                 "{}{}, {}{}",
                 location
@@ -263,6 +386,7 @@ impl RichContent {
             Self::Reply(value) => ("interactive", serde_json::json!(value)),
             Self::Location(value) => ("location", serde_json::json!(value)),
             Self::Contacts(value) => ("contacts", serde_json::json!(value)),
+            Self::ContactShare(share) => ("contacts", share.webhook()),
             Self::Button(value) => ("button", serde_json::json!(value)),
             Self::NfmReply(value) => (
                 "interactive",

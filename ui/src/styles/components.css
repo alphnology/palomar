@@ -653,3 +653,23 @@
 :root[data-theme="dark"] .on-dark {
   display: block;
 }
+
+.interactive-carousel {
+  display: flex;
+  gap: 0.5rem;
+  overflow-x: auto;
+}
+.interactive-card {
+  display: grid;
+  flex: 0 0 12rem;
+  gap: 0.25rem;
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+.interactive-call {
+  display: block;
+  padding: 0.25rem 0;
+  font-weight: 600;
+  text-align: center;
+}

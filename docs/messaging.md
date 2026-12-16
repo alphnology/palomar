@@ -97,6 +97,59 @@ same answer as `{"type":"location","location":{…},"context":{"message_id":…}
 Both use the normal window, faults (`message_type:"interactive"`), offline queue, and
 status lifecycle.
 
+## Voice call buttons, address messages, contact requests, and carousels
+
+These follow Meta's pages field for field. Where a page shows no header or footer,
+Palomar refuses them. Every violation below is `131009` unless the text names another code.
+
+- `type:"voice_call"`, from Meta's [call button messages](https://developers.facebook.com/documentation/business-messaging/whatsapp/calling/call-button-messages-deep-links):
+  a body of 1–1024 characters and `"action":{"name":"voice_call"}` with optional
+  `parameters`. `display_text` takes 1–20 characters and `payload` at most 512.
+  A `ttl_minutes` outside 1–43200 is HTTP 400 code 100. The parameters are stored as
+  sent; WhatsApp's defaults are `Call Now` and 10080 minutes. With calling off the send
+  fails with `138000` (HTTP 401). Meta documents that rule on its Direct Send page;
+  Palomar applies it to the standard send too. The simulator shows the button; calls
+  start from the Calls panel, and `cta_payload` in call webhooks isn't emulated yet.
+- `type:"address_message"`, from Meta's [address messages](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/address-messages):
+  a body, an optional text header and footer, and
+  `"action":{"name":"address_message","parameters":{"country":…}}`. `country` is
+  required. Keys in `values`, `saved_addresses[].value` and `validation_errors` must be
+  Meta's eleven field names, and `in_pin_code` takes at most 6 characters. Values may be
+  empty; validation messages may not. Meta restricts the message to Indian businesses
+  and their customers in India but documents no error for other senders, so Palomar
+  doesn't enforce the restriction. The simulator shows the form's prefilled values; a
+  filled-in `address_message` reply isn't emulated yet.
+- `type:"request_contact_info"`, from Meta's [business-scoped user IDs guide](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids):
+  a body and `"action":{"name":"request_contact_info"}` only. The old name
+  `contact_request` is refused. The simulator's **Share phone number** button, or
+  `{"type":"share_contact_info","context":{"message_id":…}}` on the control API,
+  answers a delivered request. The webhook is a `contacts` message whose
+  `contacts[0]` has `origin:"contact_request"` and
+  `phones:[{"phone":"+<number>","wa_id":…,"type":"CELL"}]`, with no `vcard` and, as in
+  Meta's sample, no `context`. `CELL` is the type value Meta's contacts webhook
+  reference uses as its sample.
+- A contact a simulated user shares directly carries `origin:"other"` and the
+  contact's `vcard`, as the same guide describes. Meta names RFC 6350 but not a layout;
+  Palomar writes a vCard 4.0 card from the contact's fields (`FN`, `N`, `ORG`, `TITLE`,
+  `TEL`, `EMAIL`, `ADR`, `URL`, `BDAY`).
+- `type:"carousel"`, from Meta's [media carousel](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/interactive-media-carousel-messages)
+  and [product carousel](https://developers.facebook.com/documentation/business-messaging/whatsapp/catalogs/interactive-product-carousel-messages)
+  pages:
+  - Every carousel has a body of 1–1024 characters, no header or footer, and 2–10
+    cards with unique `card_index` values 0–9. All cards are the same type; each page
+    shows only its own.
+  - Media cards (`type:"cta_url"`) need an `image` or `video` header with a public
+    `link`, which is downloaded before sending like other media links. A card body is
+    optional, up to 160 characters and 2 line breaks. Each card has one URL button or
+    one or more `quick_reply` buttons (id 1–256, title 1–20), and every card must have
+    the same kind and number of buttons.
+  - Product cards (`type:"product"`) need a `product_retailer_id`, and a `catalog_id`
+    that is the catalog connected to the sender's WhatsApp Business Account and the
+    same on every card. Palomar keeps no product inventory, so retailer IDs aren't
+    checked.
+  - The simulator shows the cards in order. Meta documents no webhook for a card's
+    quick-reply tap, so none is sent.
+
 ## Quoted replies and reactions
 
 Open **Message actions → Reply** on a simulator bubble to select a text reply.

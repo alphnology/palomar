@@ -103,6 +103,8 @@ export function StructuredDetails({
         Location · {message.rich.data.latitude}, {message.rich.data.longitude}
       </small>
     );
+  if (message.rich?.type === "contact_share")
+    return <small>Shared phone number · +{message.rich.data.wa_id}</small>;
   if (message.rich?.type !== "contacts") return null;
   return (
     <div>

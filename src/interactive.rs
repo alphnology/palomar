@@ -1,5 +1,6 @@
 //! Button/list choices are immutable snapshots; simulator replies must match a delivered choice.
-//! CTA URL and location request messages follow Meta's documented subsets.
+//! CTA URL, location request, voice call, address, contact request and carousel messages
+//! follow Meta's documented subsets: a part a message's page does not show is refused.
 
 use crate::{
     engine::EngineError,
@@ -62,6 +63,113 @@ pub(crate) enum LocationName {
 pub(crate) enum CallPermissionName {
     CallPermissionRequest,
 }
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum VoiceCallName {
+    VoiceCall,
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum AddressName {
+    AddressMessage,
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ContactInfoName {
+    RequestContactInfo,
+}
+/// The optional `voice_call` parameters; the app shows `Call Now` and keeps the button
+/// for 7 days when they are omitted, so Palomar stores only what was sent.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct VoiceCallParameters {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ttl_minutes: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload: Option<String>,
+}
+/// The address form's fields, all India-only on Meta's page.
+pub(crate) const ADDRESS_FIELDS: [&str; 11] = [
+    "name",
+    "phone_number",
+    "in_pin_code",
+    "house_number",
+    "floor_number",
+    "tower_number",
+    "building_name",
+    "address",
+    "landmark_area",
+    "city",
+    "state",
+];
+pub(crate) type AddressValues = std::collections::BTreeMap<String, String>;
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SavedAddress {
+    pub id: String,
+    pub value: AddressValues,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AddressParameters {
+    /// Mandatory; Meta answers a missing country with a validation error.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub country: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub values: Option<AddressValues>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saved_addresses: Option<Vec<SavedAddress>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub validation_errors: Option<AddressValues>,
+}
+/// A carousel card: a media card with a URL or quick-reply buttons, or a catalog product.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub(crate) enum Card {
+    CtaUrl {
+        card_index: u32,
+        header: Box<Header>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        body: Option<Text>,
+        action: CardAction,
+    },
+    Product {
+        card_index: u32,
+        action: ProductRef,
+    },
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub(crate) enum CardAction {
+    Url {
+        name: CtaName,
+        parameters: CtaParameters,
+    },
+    QuickReplies {
+        buttons: Vec<QuickReplyButton>,
+    },
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct QuickReplyButton {
+    pub r#type: String,
+    pub quick_reply: Choice,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ProductRef {
+    pub product_retailer_id: String,
+    pub catalog_id: String,
+}
+impl Card {
+    const fn index(&self) -> u32 {
+        match self {
+            Self::CtaUrl { card_index, .. } | Self::Product { card_index, .. } => *card_index,
+        }
+    }
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CtaParameters {
@@ -99,6 +207,21 @@ pub(crate) enum Action {
     },
     CallPermission {
         name: CallPermissionName,
+    },
+    VoiceCall {
+        name: VoiceCallName,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parameters: Option<VoiceCallParameters>,
+    },
+    Address {
+        name: AddressName,
+        parameters: AddressParameters,
+    },
+    RequestContactInfo {
+        name: ContactInfoName,
+    },
+    Carousel {
+        cards: Vec<Card>,
     },
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -193,7 +316,7 @@ impl Interactive {
             .object("interactive")?
             .ok_or(EngineError::Missing("interactive is required."))?;
         decode_string_action(&mut value)?;
-        let value: Self = serde_json::from_value(serde_json::Value::Object(value)).map_err(|_| EngineError::Invalid("Use a button, list, cta_url, location_request_message, or call_permission_request interactive message with a matching action."))?;
+        let value: Self = serde_json::from_value(serde_json::Value::Object(value)).map_err(|_| EngineError::Invalid("Use a button, list, cta_url, location_request_message, call_permission_request, voice_call, address_message, request_contact_info, or carousel interactive message with a matching action."))?;
         value.validate()?;
         Ok(value)
     }
@@ -249,9 +372,13 @@ impl Interactive {
                         button.r#type == "reply" && button.reply.description.is_none()
                     })
             }
-            Action::CtaUrl { .. } | Action::SendLocation { .. } | Action::CallPermission { .. } => {
-                false
-            }
+            Action::CtaUrl { .. }
+            | Action::SendLocation { .. }
+            | Action::CallPermission { .. }
+            | Action::VoiceCall { .. }
+            | Action::Address { .. }
+            | Action::RequestContactInfo { .. }
+            | Action::Carousel { .. } => false,
             Action::List { button, sections } => {
                 self.r#type == "list"
                     && label(button, 20)
@@ -308,13 +435,149 @@ impl Interactive {
                     ))
                 })
             }
-            ("cta_url" | "location_request_message" | "call_permission_request", _) => {
-                Some(Err(EngineError::Invalid(
-                    "cta_url needs the cta_url action, location_request_message needs send_location, and call_permission_request needs call_permission_request.",
-                )))
+            ("voice_call", Action::VoiceCall { parameters, .. }) => {
+                Some(self.validate_voice_call(parameters.as_ref()))
             }
+            ("address_message", Action::Address { parameters, .. }) => {
+                Some(validate_address(parameters))
+            }
+            // Meta's sample has only a body and the fixed action; the button is not
+            // customizable.
+            ("request_contact_info", Action::RequestContactInfo { .. }) => {
+                Some(if self.header.is_none() && self.footer.is_none() {
+                    Ok(())
+                } else {
+                    Err(EngineError::Invalid(
+                        "A request_contact_info message has only a body and the request_contact_info action.",
+                    ))
+                })
+            }
+            ("carousel", Action::Carousel { cards }) => Some(self.validate_carousel(cards)),
+            (
+                "cta_url"
+                | "location_request_message"
+                | "call_permission_request"
+                | "voice_call"
+                | "address_message"
+                | "request_contact_info"
+                | "carousel",
+                _,
+            ) => Some(Err(EngineError::Invalid(
+                "cta_url, location_request_message, call_permission_request, voice_call, address_message, and request_contact_info need the action of the same name (send_location for location requests); carousel needs cards.",
+            ))),
             _ => None,
         }
+    }
+    /// Meta's Calling page shows a body and the `voice_call` action only. An out-of-range
+    /// `ttl_minutes` is HTTP 400 code 100, as the Direct Send page documents for the same
+    /// button.
+    fn validate_voice_call(
+        &self,
+        parameters: Option<&VoiceCallParameters>,
+    ) -> Result<(), EngineError> {
+        if self.header.is_some() || self.footer.is_some() {
+            return Err(EngineError::Invalid(
+                "A voice_call message has only a body and the voice_call action.",
+            ));
+        }
+        let parameters = parameters.cloned().unwrap_or_default();
+        if parameters
+            .ttl_minutes
+            .is_some_and(|ttl| !(1..=43_200).contains(&ttl))
+        {
+            return Err(EngineError::Parameter(
+                "ttl_minutes must be between 1 and 43200.",
+            ));
+        }
+        if parameters
+            .display_text
+            .as_deref()
+            .is_some_and(|text| !label(text, 20))
+            || parameters
+                .payload
+                .as_deref()
+                .is_some_and(|payload| payload.chars().count() > 512)
+        {
+            return Err(EngineError::Invalid(
+                "voice_call display_text takes 1–20 characters and payload at most 512.",
+            ));
+        }
+        Ok(())
+    }
+    /// Message body required, no message header or footer, 2–10 cards with unique
+    /// indexes 0–9, and one card kind per message (each Meta page shows only its own).
+    fn validate_carousel(&self, cards: &[Card]) -> Result<(), EngineError> {
+        let mut indexes = BTreeSet::new();
+        let shape = (2..=10).contains(&cards.len())
+            && cards
+                .iter()
+                .all(|card| card.index() <= 9 && indexes.insert(card.index()));
+        if self.header.is_some() || self.footer.is_some() || !shape {
+            return Err(EngineError::Invalid(
+                "A carousel has a body and 2–10 cards with unique card_index values 0–9, and no header or footer.",
+            ));
+        }
+        match &cards[0] {
+            Card::Product { action, .. } => {
+                let same = cards.iter().all(|card| {
+                    matches!(card, Card::Product { action: product, .. }
+                        if !product.product_retailer_id.trim().is_empty()
+                            && product.catalog_id == action.catalog_id)
+                });
+                if !same || action.catalog_id.trim().is_empty() {
+                    return Err(EngineError::Invalid(
+                        "Product cards need a product_retailer_id and the same catalog_id on every card.",
+                    ));
+                }
+            }
+            Card::CtaUrl { action: first, .. } => {
+                let kind = |action: &CardAction| match action {
+                    CardAction::Url { .. } => None,
+                    CardAction::QuickReplies { buttons } => Some(buttons.len()),
+                };
+                let valid = cards.iter().all(|card| match card {
+                    Card::CtaUrl {
+                        header,
+                        body,
+                        action,
+                        ..
+                    } => {
+                        kind(action) == kind(first)
+                            && card_header(header)
+                            && body.as_ref().is_none_or(|body| card_body(&body.text))
+                            && card_action(action)
+                    }
+                    Card::Product { .. } => false,
+                });
+                if !valid {
+                    return Err(EngineError::Invalid(
+                        "Media cards need an image or video header link, an optional body of up to 160 characters and 2 line breaks, and one URL button or the same number of quick-reply buttons on every card.",
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+    /// A product carousel must use the catalog connected to the sender's business
+    /// account; product retailer IDs are not checked, as Palomar keeps no inventory.
+    pub fn check_catalog(&self, db: &Db, phone: &str) -> Result<(), EngineError> {
+        let Action::Carousel { cards } = &self.action else {
+            return Ok(());
+        };
+        let linked = db
+            .phone_waba(phone)
+            .ok()
+            .and_then(|waba| db.wabas.get(waba))
+            .and_then(|waba| waba.catalog_id.as_deref());
+        let unlinked = cards.iter().any(|card| {
+            matches!(card, Card::Product { action, .. } if Some(action.catalog_id.as_str()) != linked)
+        });
+        if unlinked {
+            return Err(EngineError::Invalid(
+                "catalog_id must be the catalog connected to this WhatsApp Business Account.",
+            ));
+        }
+        Ok(())
     }
     /// Button and list headers are text; CTA URL headers may also carry one media asset.
     fn valid_header(&self, header: &Header) -> bool {
@@ -361,24 +624,37 @@ impl Interactive {
         }
         Ok(())
     }
-    /// Header media sent by link, which must download before the message is sent.
+    /// Header media sent by link, including carousel card headers, which must download
+    /// before the message is sent.
     pub fn header_links(&self) -> Vec<(crate::media_send::MediaKind, String)> {
-        let Some(header) = &self.header else {
-            return Vec::new();
+        let cards = match &self.action {
+            Action::Carousel { cards } => cards
+                .iter()
+                .filter_map(|card| match card {
+                    Card::CtaUrl { header, .. } => Some(header.as_ref()),
+                    Card::Product { .. } => None,
+                })
+                .collect(),
+            _ => Vec::new(),
         };
-        [
-            (crate::media_send::MediaKind::Image, &header.image),
-            (crate::media_send::MediaKind::Video, &header.video),
-            (crate::media_send::MediaKind::Document, &header.document),
-        ]
-        .into_iter()
-        .filter_map(|(kind, asset)| {
-            asset
-                .as_ref()
-                .and_then(|asset| asset.link.clone())
-                .map(|link| (kind, link))
-        })
-        .collect()
+        self.header
+            .as_deref()
+            .into_iter()
+            .chain(cards)
+            .flat_map(|header| {
+                [
+                    (crate::media_send::MediaKind::Image, &header.image),
+                    (crate::media_send::MediaKind::Video, &header.video),
+                    (crate::media_send::MediaKind::Document, &header.document),
+                ]
+            })
+            .filter_map(|(kind, asset)| {
+                asset
+                    .as_ref()
+                    .and_then(|asset| asset.link.clone())
+                    .map(|link| (kind, link))
+            })
+            .collect()
     }
     pub fn choices(&self) -> Vec<&Choice> {
         match &self.action {
@@ -386,10 +662,133 @@ impl Interactive {
             Action::List { sections, .. } => {
                 sections.iter().flat_map(|section| &section.rows).collect()
             }
-            Action::CtaUrl { .. } | Action::SendLocation { .. } | Action::CallPermission { .. } => {
-                Vec::new()
-            }
+            Action::CtaUrl { .. }
+            | Action::SendLocation { .. }
+            | Action::CallPermission { .. }
+            | Action::VoiceCall { .. }
+            | Action::Address { .. }
+            | Action::RequestContactInfo { .. }
+            | Action::Carousel { .. } => Vec::new(),
         }
+    }
+}
+/// A contact share must answer a delivered `request_contact_info` message in this
+/// conversation.
+pub(crate) fn check_contact_request(
+    db: &Db,
+    phone: &str,
+    recipient: &str,
+    target: Option<&str>,
+) -> Result<(), EngineError> {
+    let requested = target.is_some_and(|target| {
+        db.messages.iter().any(|message| {
+            message.id == target
+                && message.phone_number_id == phone
+                && message.wa_id == recipient
+                && message.direction == Direction::Outbound
+                && message.status.is_delivered()
+                && matches!(
+                    &message.content,
+                    MessageContent::Rich {
+                        rich: RichContent::Interactive(Interactive {
+                            action: Action::RequestContactInfo { .. },
+                            ..
+                        }),
+                        ..
+                    }
+                )
+        })
+    });
+    if requested {
+        Ok(())
+    } else {
+        Err(EngineError::Invalid(
+            "share_contact_info must answer a retained, delivered request_contact_info message in this conversation.",
+        ))
+    }
+}
+fn web_link(link: &str) -> bool {
+    link.len() <= crate::media_links::MAX_LINK_CHARS
+        && reqwest::Url::parse(link).is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
+}
+/// Meta shows card headers as an `image` or `video` with a public `link` only.
+fn card_header(header: &Header) -> bool {
+    let asset = match header.r#type.as_str() {
+        "image" if header.video.is_none() => &header.image,
+        "video" if header.image.is_none() => &header.video,
+        _ => return false,
+    };
+    header.text.is_none()
+        && header.document.is_none()
+        && asset
+            .as_ref()
+            .is_some_and(|asset| asset.id.is_none() && asset.link.as_deref().is_some_and(web_link))
+}
+fn card_body(text: &str) -> bool {
+    !text.trim().is_empty()
+        && text.chars().count() <= 160
+        && text.matches('\n').count() <= 2
+        && !text.chars().any(|ch| ch.is_control() && ch != '\n')
+}
+fn card_action(action: &CardAction) -> bool {
+    match action {
+        CardAction::Url { parameters, .. } => {
+            label(&parameters.display_text, 20) && web_link(&parameters.url)
+        }
+        CardAction::QuickReplies { buttons } => {
+            let mut ids = BTreeSet::new();
+            !buttons.is_empty()
+                && buttons.iter().all(|button| {
+                    button.r#type == "quick_reply"
+                        && button.quick_reply.description.is_none()
+                        && label(&button.quick_reply.id, 256)
+                        && label(&button.quick_reply.title, 20)
+                        && ids.insert(&button.quick_reply.id)
+                })
+        }
+    }
+}
+/// Meta requires `country` and names eleven India-only form fields; `in_pin_code` takes
+/// at most 6 characters. Values may be empty, as Meta's saved-address sample shows.
+fn validate_address(parameters: &AddressParameters) -> Result<(), EngineError> {
+    if parameters
+        .country
+        .as_deref()
+        .is_none_or(|country| country.trim().is_empty())
+    {
+        return Err(EngineError::Invalid(
+            "address_message parameters require country.",
+        ));
+    }
+    let fields = |values: &AddressValues, messages: bool| {
+        values.iter().all(|(key, value)| {
+            ADDRESS_FIELDS.contains(&key.as_str())
+                && (messages || key != "in_pin_code" || value.chars().count() <= 6)
+                && (!messages || !value.trim().is_empty())
+        })
+    };
+    let valid = parameters
+        .values
+        .as_ref()
+        .is_none_or(|values| fields(values, false))
+        && parameters
+            .validation_errors
+            .as_ref()
+            .is_none_or(|errors| fields(errors, true))
+        && parameters.saved_addresses.as_ref().is_none_or(|saved| {
+            let mut ids = BTreeSet::new();
+            saved.iter().all(|address| {
+                !address.id.trim().is_empty()
+                    && ids.insert(&address.id)
+                    && fields(&address.value, false)
+            })
+        });
+    if valid {
+        Ok(())
+    } else {
+        Err(EngineError::Invalid(
+            "Address values, saved_addresses and validation_errors use Meta's address field names; in_pin_code takes at most 6 characters.",
+        ))
     }
 }
 impl Reply {

@@ -1,0 +1,253 @@
+[
+  {
+    "id": 1,
+    "type": "message_changed",
+    "data": {
+      "waba_id": "1000000000000101",
+      "id": "wamid.interactive-fixture-0",
+      "phone_number_id": "1000000000000201",
+      "wa_id": "15551230001",
+      "direction": "outbound",
+      "body": "Call us",
+      "rich": {
+        "type": "interactive",
+        "data": {
+          "type": "voice_call",
+          "body": {
+            "text": "Call us"
+          },
+          "action": {
+            "name": "voice_call",
+            "parameters": {
+              "display_text": "Call on WhatsApp",
+              "ttl_minutes": 100,
+              "payload": "payload data"
+            }
+          }
+        }
+      },
+      "status": "delivered",
+      "timestamp": "1700000000",
+      "error": null,
+      "callback_data": null,
+      "reply_to": null
+    }
+  },
+  {
+    "id": 2,
+    "type": "message_changed",
+    "data": {
+      "waba_id": "1000000000000101",
+      "id": "wamid.interactive-fixture-1",
+      "phone_number_id": "1000000000000201",
+      "wa_id": "15551230001",
+      "direction": "outbound",
+      "body": "Your address",
+      "rich": {
+        "type": "interactive",
+        "data": {
+          "type": "address_message",
+          "body": {
+            "text": "Your address"
+          },
+          "action": {
+            "name": "address_message",
+            "parameters": {
+              "country": "IN",
+              "values": {
+                "in_pin_code": "400063",
+                "name": "Ana"
+              },
+              "saved_addresses": [
+                {
+                  "id": "address1",
+                  "value": {
+                    "building_name": "",
+                    "city": "Mumbai"
+                  }
+                }
+              ],
+              "validation_errors": {
+                "in_pin_code": "We could not locate this pin code."
+              }
+            }
+          }
+        }
+      },
+      "status": "delivered",
+      "timestamp": "1700000000",
+      "error": null,
+      "callback_data": null,
+      "reply_to": null
+    }
+  },
+  {
+    "id": 3,
+    "type": "message_changed",
+    "data": {
+      "waba_id": "1000000000000101",
+      "id": "wamid.interactive-fixture-2",
+      "phone_number_id": "1000000000000201",
+      "wa_id": "15551230001",
+      "direction": "outbound",
+      "body": "Share your contact",
+      "rich": {
+        "type": "interactive",
+        "data": {
+          "type": "request_contact_info",
+          "body": {
+            "text": "Share your contact"
+          },
+          "action": {
+            "name": "request_contact_info"
+          }
+        }
+      },
+      "status": "delivered",
+      "timestamp": "1700000000",
+      "error": null,
+      "callback_data": null,
+      "reply_to": null
+    }
+  },
+  {
+    "id": 4,
+    "type": "message_changed",
+    "data": {
+      "waba_id": "1000000000000101",
+      "id": "wamid.interactive-fixture-3",
+      "phone_number_id": "1000000000000201",
+      "wa_id": "15551230001",
+      "direction": "outbound",
+      "body": "Products",
+      "rich": {
+        "type": "interactive",
+        "data": {
+          "type": "carousel",
+          "body": {
+            "text": "Products"
+          },
+          "action": {
+            "cards": [
+              {
+                "type": "product",
+                "card_index": 0,
+                "action": {
+                  "product_retailer_id": "sku1",
+                  "catalog_id": "1000000000000301"
+                }
+              },
+              {
+                "type": "product",
+                "card_index": 1,
+                "action": {
+                  "product_retailer_id": "sku2",
+                  "catalog_id": "1000000000000301"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "status": "delivered",
+      "timestamp": "1700000000",
+      "error": null,
+      "callback_data": null,
+      "reply_to": null
+    }
+  },
+  {
+    "id": 5,
+    "type": "message_changed",
+    "data": {
+      "waba_id": "1000000000000101",
+      "id": "wamid.interactive-fixture-4",
+      "phone_number_id": "1000000000000201",
+      "wa_id": "15551230001",
+      "direction": "outbound",
+      "body": "New arrivals",
+      "rich": {
+        "type": "interactive",
+        "data": {
+          "type": "carousel",
+          "body": {
+            "text": "New arrivals"
+          },
+          "action": {
+            "cards": [
+              {
+                "type": "cta_url",
+                "card_index": 0,
+                "header": {
+                  "type": "image",
+                  "image": {
+                    "link": "https://example.test/a.jpeg"
+                  }
+                },
+                "body": {
+                  "text": "First"
+                },
+                "action": {
+                  "name": "cta_url",
+                  "parameters": {
+                    "display_text": "Buy now",
+                    "url": "https://example.test/a"
+                  }
+                }
+              },
+              {
+                "type": "cta_url",
+                "card_index": 1,
+                "header": {
+                  "type": "video",
+                  "video": {
+                    "link": "https://example.test/b.mp4"
+                  }
+                },
+                "action": {
+                  "buttons": [
+                    {
+                      "type": "quick_reply",
+                      "quick_reply": {
+                        "id": "b",
+                        "title": "More"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      },
+      "status": "delivered",
+      "timestamp": "1700000000",
+      "error": null,
+      "callback_data": null,
+      "reply_to": null
+    }
+  },
+  {
+    "id": 6,
+    "type": "message_changed",
+    "data": {
+      "waba_id": "1000000000000101",
+      "id": "wamid.interactive-fixture-5",
+      "phone_number_id": "1000000000000201",
+      "wa_id": "15551230001",
+      "direction": "inbound",
+      "body": "+15551230001",
+      "rich": {
+        "type": "contact_share",
+        "data": {
+          "wa_id": "15551230001"
+        }
+      },
+      "status": "delivered",
+      "timestamp": "1700000000",
+      "error": null,
+      "callback_data": null,
+      "reply_to": null
+    }
+  }
+]

@@ -1,7 +1,11 @@
 import { Button } from "../../components/ui/Primitives";
 import { useState } from "react";
 import type { Message } from "../../protocol";
-import type { Choice, InteractiveHeader } from "../../lib/protocol/interactive";
+import type {
+  CarouselCard,
+  Choice,
+  InteractiveHeader,
+} from "../../lib/protocol/interactive";
 import { Form } from "../../components/ui/Form";
 
 export function InteractiveMessage({
@@ -58,6 +62,35 @@ export function InteractiveMessage({
             </div>
           ))}
         </details>
+      ) : "cards" in action ? (
+        <Carousel cards={action.cards} />
+      ) : action.name === "voice_call" ? (
+        // The call itself starts from the Calls panel; WhatsApp's default label is
+        // "Call Now" and the button lasts 7 days.
+        <div>
+          <span className="interactive-call">
+            {action.parameters?.display_text ?? "Call Now"}
+          </span>
+          <small>
+            WhatsApp call button · expires after{" "}
+            {action.parameters?.ttl_minutes ?? 10080} minutes
+          </small>
+        </div>
+      ) : action.name === "address_message" ? (
+        <AddressRequest parameters={action.parameters} />
+      ) : action.name === "request_contact_info" ? (
+        // Meta's fixed button: the tap shares the user's own number.
+        <button
+          disabled={disabled}
+          onClick={() =>
+            void reply({
+              type: "share_contact_info",
+              context: { message_id: message.id },
+            })
+          }
+        >
+          Share phone number
+        </button>
       ) : action.name === "call_permission_request" ? (
         // WhatsApp's permission prompt: allow for 7 days, always, or decline.
         <div>
@@ -119,6 +152,84 @@ const PERMISSION_CHOICES = [
   { label: "Always allow", reply: { response: "accept", is_permanent: true } },
   { label: "Don't allow", reply: { response: "reject" } },
 ] as const;
+
+// Card media is named, not loaded; quick-reply taps on a card have no documented webhook.
+function Carousel({ cards }: { cards: CarouselCard[] }) {
+  return (
+    <div className="interactive-carousel">
+      {[...cards]
+        .sort((left, right) => left.card_index - right.card_index)
+        .map((card) => (
+          <div key={card.card_index} className="interactive-card">
+            {card.type === "product" ? (
+              <>
+                <strong>Product {card.action.product_retailer_id}</strong>
+                <small>Catalog {card.action.catalog_id}</small>
+              </>
+            ) : (
+              <>
+                <InteractiveHeaderView header={card.header} />
+                {card.body && <p>{card.body.text}</p>}
+                {"buttons" in card.action ? (
+                  card.action.buttons.map((button) => (
+                    <span
+                      key={button.quick_reply.id}
+                      className="interactive-call"
+                    >
+                      {button.quick_reply.title}
+                    </span>
+                  ))
+                ) : webLink(card.action.parameters.url) ? (
+                  <a
+                    className="interactive-link"
+                    href={webLink(card.action.parameters.url) ?? undefined}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                  >
+                    {card.action.parameters.display_text}
+                  </a>
+                ) : (
+                  <span>{card.action.parameters.display_text}</span>
+                )}
+              </>
+            )}
+          </div>
+        ))}
+    </div>
+  );
+}
+
+// The address form is shown read-only: what the business prefilled or flagged.
+function AddressRequest({
+  parameters,
+}: {
+  parameters: {
+    country: string;
+    values?: Record<string, string>;
+    saved_addresses?: { id: string; value: Record<string, string> }[];
+    validation_errors?: Record<string, string>;
+  };
+}) {
+  return (
+    <details>
+      <summary>Address form ({parameters.country})</summary>
+      {Object.entries(parameters.values ?? {}).map(([field, value]) => (
+        <p key={field}>
+          {field}: {value}
+          {parameters.validation_errors?.[field] && (
+            <small> · {parameters.validation_errors[field]}</small>
+          )}
+        </p>
+      ))}
+      {parameters.saved_addresses?.map((saved) => (
+        <p key={saved.id}>
+          Saved {saved.id}:{" "}
+          {Object.values(saved.value).filter(Boolean).join(", ")}
+        </p>
+      ))}
+    </details>
+  );
+}
 
 // Business-supplied URLs open only as plain web links, never as script URLs.
 function webLink(url: string): string | null {

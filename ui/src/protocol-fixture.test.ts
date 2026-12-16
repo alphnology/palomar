@@ -87,6 +87,22 @@ it("accepts Rust-serialized Flow invitations and nfm_reply completions", () => {
   expect(samples.map((s) => parseEvent(JSON.stringify(s)))).toHaveLength(4);
 });
 
+it("accepts Rust-serialized voice call, address, contact request and carousel messages", () => {
+  const samples = JSON.parse(
+    readFileSync(
+      new URL(
+        "../../tests/fixtures/protocol-interactive-messages.json",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  ) as unknown[];
+  const events = samples.map((s) => parseEvent(JSON.stringify(s)));
+  expect(events).toHaveLength(6);
+  for (const event of events)
+    expect(event.type === "message_changed" && event.data.rich).toBeTruthy();
+});
+
 it("rejects a request log entry with a malformed fault rule", () => {
   const samples = JSON.parse(
     readFileSync(
