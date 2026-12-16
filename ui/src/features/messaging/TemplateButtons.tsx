@@ -66,6 +66,15 @@ export function TemplateButtons({
               {button.text} · {button.phone_number}
             </span>
           );
+        if (button.type === "otp")
+          return (
+            <CopyButton
+              key={index}
+              value={button.code}
+              label={button.text}
+              aria-label={`${button.text} ${button.code}`}
+            />
+          );
         return (
           <CopyButton
             key={index}

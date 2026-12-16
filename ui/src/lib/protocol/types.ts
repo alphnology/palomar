@@ -61,13 +61,20 @@ export interface Template {
   id: string;
   name: string;
   language: string;
-  category: "MARKETING" | "UTILITY";
+  category: "MARKETING" | "UTILITY" | "AUTHENTICATION";
   parameter_format: ParameterFormat;
   status: TemplateStatus;
   components: TemplateComponent[];
   rejected_reason: string | null;
+  /** Set only for AUTHENTICATION templates, whose components are then empty. */
+  authentication?: Authentication;
   /** A custom time-to-live in seconds; absent means the category default. */
   message_send_ttl_seconds?: number;
+}
+export interface Authentication {
+  add_security_recommendation: boolean;
+  code_expiration_minutes?: number;
+  button_text?: string;
 }
 export interface QrCode {
   code: string;
@@ -172,7 +179,7 @@ export interface RenderedTemplate {
   id: string;
   name: string;
   language: string;
-  category: "MARKETING" | "UTILITY";
+  category: "MARKETING" | "UTILITY" | "AUTHENTICATION";
   header: string | null;
   header_attachment?: HeaderAttachment;
   footer: string | null;
@@ -187,7 +194,8 @@ export type RenderedButton =
   | { type: "quick_reply"; text: string; payload: string }
   | { type: "url"; text: string; url: string }
   | { type: "phone_number"; text: string; phone_number: string }
-  | { type: "copy_code"; code: string };
+  | { type: "copy_code"; code: string }
+  | { type: "otp"; text: string; code: string };
 export interface ButtonReply {
   payload: string;
   text: string;

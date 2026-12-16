@@ -232,6 +232,7 @@ fn pricing(message: &Message) -> Value {
         Category::Marketing if message.marketing_lite => "marketing_lite",
         Category::Marketing => "marketing",
         Category::Utility => "utility",
+        Category::Authentication => "authentication",
     };
     json!({"billable": true, "pricing_model": "PMP", "type": "regular", "category": category})
 }

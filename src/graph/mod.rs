@@ -1,5 +1,6 @@
 //! Version validation and node-kind dispatch are shared by every Graph resource.
 
+mod authentication;
 mod automation;
 mod blocks;
 mod calling;
@@ -198,6 +199,18 @@ async fn dispatch(
         }
         .map(Json)
         .map_err(|error| GraphError::engine(trace, error));
+    }
+    if kind == NodeKind::Waba && edge == Some("upsert_message_templates") && method == Method::POST
+    {
+        return authentication::upsert(state, id, &params)
+            .map(Json)
+            .map_err(|error| GraphError::engine(trace, error));
+    }
+    if kind == NodeKind::Waba && edge == Some("message_template_previews") && method == Method::GET
+    {
+        return authentication::previews(&params)
+            .map(Json)
+            .map_err(|error| GraphError::engine(trace, error));
     }
     if matches!((kind, edge), (NodeKind::Waba, Some("template_groups"))) {
         return template_groups::create(state, id, &method, &params)

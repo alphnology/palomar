@@ -10,6 +10,10 @@ import type {
   TemplateComponent,
 } from "../../protocol";
 import { Form } from "../../components/ui/Form";
+import {
+  authenticationSendPayload,
+  authenticationText,
+} from "./authentication";
 
 export function variableCount(
   text: string,
@@ -227,7 +231,15 @@ export function TemplateSender({
           detail: `${template.language} · ${template.category.toLowerCase()}`,
         }))}
       />
-      {template && state ? (
+      {template?.authentication && state ? (
+        <AuthenticationSendForm
+          key={template.id}
+          template={template}
+          state={state}
+          disabled={disabled}
+          run={run}
+        />
+      ) : template && state ? (
         <SendForm
           key={template.id}
           template={template}
@@ -237,6 +249,86 @@ export function TemplateSender({
         />
       ) : null}
     </details>
+  );
+}
+
+// An authentication template takes one code, which Meta's request carries twice.
+function AuthenticationSendForm({
+  template,
+  state,
+  disabled,
+  run,
+}: {
+  template: Template;
+  state: Snapshot;
+  disabled: boolean;
+  run: Run;
+}) {
+  const [recipient, setRecipient] = useState("15551230001");
+  const [phoneId, setPhoneId] = useState<string | null>(null);
+  const [code, setCode] = useState("");
+  const phone = resolvePhone(state.data.phone_numbers, phoneId);
+  const registered =
+    phone && state.data.phone_settings[phone.id]?.registration === "registered";
+  const unavailable = disabled || !registered;
+  const preview = authenticationText(template, code || "{{1}}");
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!phone) return;
+    await run(
+      `/v26.0/${phone.id}/messages`,
+      "POST",
+      authenticationSendPayload(template, recipient, code),
+    );
+  }
+  return (
+    <Form onSubmit={(event) => void submit(event)}>
+      <div className="send-fields">
+        <label>
+          Template recipient
+          <input
+            inputMode="tel"
+            required
+            maxLength={16}
+            value={recipient}
+            onChange={(event) => setRecipient(event.target.value)}
+            disabled={unavailable}
+          />
+        </label>
+        <PhonePicker
+          label="Sending business number"
+          phones={Object.values(state.data.phone_numbers)}
+          value={phoneId ?? phone?.id}
+          onChange={setPhoneId}
+          disabled={disabled}
+        />
+        <label>
+          One-time password
+          <input
+            required
+            maxLength={15}
+            value={code}
+            onChange={(event) => setCode(event.target.value)}
+            disabled={unavailable}
+          />
+        </label>
+      </div>
+      {preview && (
+        <div className="template-preview" aria-label="Template send preview">
+          <p>{preview.body}</p>
+          {preview.footer && <small>{preview.footer}</small>}
+          <ul className="template-preview-buttons">
+            <li>{preview.button}</li>
+          </ul>
+        </div>
+      )}
+      {!registered && (
+        <p className="muted">Register a business number before sending.</p>
+      )}
+      <Button variant="primary" disabled={unavailable || !code.trim()}>
+        Send template message
+      </Button>
+    </Form>
   );
 }
 

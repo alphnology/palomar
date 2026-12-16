@@ -124,3 +124,29 @@ it("rejects a request log entry with a malformed fault rule", () => {
       ),
     ).toThrow();
 });
+
+it("accepts Rust-serialized authentication templates and their OTP messages", () => {
+  const samples = JSON.parse(
+    readFileSync(
+      new URL(
+        "../../tests/fixtures/protocol-authentication.json",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  ) as unknown[];
+  const [template, message] = samples.map((sample) =>
+    parseEvent(JSON.stringify(sample)),
+  );
+  expect(template?.type).toBe("template_changed");
+  expect(message?.type).toBe("message_changed");
+  if (message?.type !== "message_changed") return;
+  expect(message.data.template?.buttons).toEqual([
+    { type: "otp", text: "Copy code", code: "J$FpnYnP" },
+    {
+      type: "quick_reply",
+      text: "I didn't request a code",
+      payload: "DID_NOT_REQUEST_CODE",
+    },
+  ]);
+});

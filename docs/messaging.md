@@ -268,5 +268,5 @@ Known limits, since Meta documents the format but not these cases:
 - A checkpoint saved before this change may hold a simulated user whose number has
   no country. Their webhooks carry no BSUID fields, although Meta includes a BSUID
   in every messages webhook. Delete such users; they cannot be recreated.
-- Usernames, parent BSUIDs (`US.ENT.…`, rejected with `131009`), the contact book,
-  and the `131062` authentication-template restriction are not emulated.
+- Usernames, parent BSUIDs (`US.ENT.…`, rejected with `131009`) and the contact book
+  are not emulated. Authentication templates sent with `recipient` fail with `131062`.

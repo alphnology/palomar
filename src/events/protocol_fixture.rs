@@ -62,6 +62,7 @@ fn samples() -> Vec<EventKind> {
             example: None,
         }],
         rejected_reason: None,
+        authentication: None,
         previous_status: None,
         message_send_ttl_seconds: None,
         revision: 1,
@@ -404,6 +405,64 @@ fn interactive_messages_match_the_shared_fixture() {
     let encoded = serde_json::to_string_pretty(&events).unwrap() + "\n";
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/protocol-interactive-messages.json");
+    if std::env::var("PALOMAR_UPDATE_PROTOCOL_FIXTURES").as_deref() == Ok("1") {
+        std::fs::write(&path, &encoded).unwrap();
+    }
+    assert_eq!(
+        std::fs::read_to_string(path).expect("Regenerate protocol fixtures"),
+        encoded
+    );
+}
+
+#[test]
+fn authentication_templates_match_the_shared_fixture() {
+    use palomar_domain::templates::authentication::Authentication;
+    use serde_json::json;
+    let template = crate::templates::Template {
+        id: "2000000000000020".into(),
+        waba_id: WABA_ID.into(),
+        name: "verification_code".into(),
+        language: "en_US".into(),
+        category: crate::templates::Category::Authentication,
+        parameter_format: crate::template_components::ParameterFormat::Positional,
+        status: crate::templates::Status::Approved,
+        components: Vec::new(),
+        rejected_reason: None,
+        authentication: Some(Authentication {
+            add_security_recommendation: true,
+            code_expiration_minutes: Some(5),
+            button_text: None,
+        }),
+        previous_status: None,
+        message_send_ttl_seconds: Some(60),
+        revision: 1,
+    };
+    let mut db = crate::model::Db::seeded();
+    db.templates.insert(template.id.clone(), template.clone());
+    // Rendered by the real send path, from Meta's example request.
+    let send: crate::template_send::TemplateSend = serde_json::from_value(json!({
+        "name":"verification_code","language":{"code":"en_US"},
+        "components":[
+            {"type":"body","parameters":[{"type":"text","text":"J$FpnYnP"}]},
+            {"type":"button","sub_type":"url","index":"0","parameters":[{"type":"text","text":"J$FpnYnP"}]}
+        ]
+    }))
+    .unwrap();
+    let mut message: Message = serde_json::from_value(json!({"id":"wamid.otp-fixture","waba_id":WABA_ID,"phone_number_id":PHONE_ID,"wa_id":"15551230001","direction":"outbound","body":"","status":"delivered","timestamp":"1700000000","error":null,"callback_data":null,"reply_to":null})).unwrap();
+    message.content = send.render(&db, PHONE_ID).unwrap();
+    let events = [
+        Event {
+            id: 1,
+            kind: EventKind::TemplateChanged(template),
+        },
+        Event {
+            id: 2,
+            kind: EventKind::MessageChanged(message),
+        },
+    ];
+    let encoded = serde_json::to_string_pretty(&events).unwrap() + "\n";
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/protocol-authentication.json");
     if std::env::var("PALOMAR_UPDATE_PROTOCOL_FIXTURES").as_deref() == Ok("1") {
         std::fs::write(&path, &encoded).unwrap();
     }

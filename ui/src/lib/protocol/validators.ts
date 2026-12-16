@@ -164,7 +164,13 @@ function template(value: unknown): value is Template {
     typeof value.waba_id === "string" &&
     typeof value.name === "string" &&
     typeof value.language === "string" &&
-    ["MARKETING", "UTILITY"].includes(String(value.category)) &&
+    ["MARKETING", "UTILITY", "AUTHENTICATION"].includes(
+      String(value.category),
+    ) &&
+    // Only authentication templates carry their options, as the server stores them.
+    (value.category === "AUTHENTICATION"
+      ? authentication(value.authentication)
+      : value.authentication === undefined) &&
     ["POSITIONAL", "NAMED"].includes(String(value.parameter_format)) &&
     [
       "PENDING",
@@ -295,7 +301,9 @@ function renderedTemplate(value: unknown): value is RenderedTemplate {
     typeof value.id === "string" &&
     typeof value.name === "string" &&
     typeof value.language === "string" &&
-    ["MARKETING", "UTILITY"].includes(String(value.category)) &&
+    ["MARKETING", "UTILITY", "AUTHENTICATION"].includes(
+      String(value.category),
+    ) &&
     (value.header === null || typeof value.header === "string") &&
     (value.footer === null || typeof value.footer === "string") &&
     (value.header_attachment === undefined ||
@@ -318,9 +326,20 @@ function headerAttachment(value: unknown): boolean {
     (value.filename === undefined || typeof value.filename === "string")
   );
 }
+function authentication(value: unknown): boolean {
+  return (
+    record(value) &&
+    typeof value.add_security_recommendation === "boolean" &&
+    (value.code_expiration_minutes === undefined ||
+      typeof value.code_expiration_minutes === "number") &&
+    (value.button_text === undefined || typeof value.button_text === "string")
+  );
+}
 function renderedButton(value: unknown): boolean {
   if (!record(value)) return false;
   if (value.type === "copy_code") return typeof value.code === "string";
+  if (value.type === "otp")
+    return typeof value.text === "string" && typeof value.code === "string";
   if (typeof value.text !== "string") return false;
   if (value.type === "quick_reply") return typeof value.payload === "string";
   if (value.type === "url") return typeof value.url === "string";

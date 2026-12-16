@@ -26,9 +26,9 @@ nonempty examples of at most 256 characters. Unsupported component fields are re
 
 As Meta documents, an invalid name, locale, or category fails with `#100`, and a
 repeated name/language pair with `#100`, `error_subcode` 2388024, and the message
-"Content in This Language Already Exists". `AUTHENTICATION` is a valid Meta category
-that the emulator does not implement yet, so it fails with `#131009`. Component
-errors still use `#131009`, since Meta documents only some of their codes.
+"Content in This Language Already Exists". `AUTHENTICATION` templates are described
+[below](#authentication-templates). Component errors still use `#131009`, since Meta
+documents only some of their codes.
 
 Set `parameter_format` to `NAMED` (or `named`) for Meta's named variables; omitted
 or `POSITIONAL` keeps numbered ones, and one template uses one format. Named
@@ -79,16 +79,18 @@ which changes no content and keeps the template's status.
 Creation and edits accept `message_send_ttl_seconds` (an integer, or its decimal text in
 a URL-encoded body) within the ranges of Meta's
 [time-to-live guide](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/time-to-live):
-utility 30 to 43200 seconds, or `-1` for 30 days; marketing 43200 to 2592000. A value
+utility 30 to 43200 seconds, or `-1` for 30 days; marketing 43200 to 2592000;
+authentication 30 to 900, or `-1` for 30 days. A value
 outside its category's range fails with code 100 and leaves no template behind; Meta
 documents no error text, so the details are Palomar's. Reads return the stored value.
 When an edit moves a template to a category whose range its TTL doesn't fit, the TTL is
 cleared, as Meta does on an automatic category update.
 
 A template message keeps trying to reach an offline user until its TTL passes after
-acceptance: the custom TTL for utility templates, and for marketing templates only when
-sent through `/marketing_messages`, as the guide's compatibility table says; otherwise
-Meta's 30-day default. After that the message is dropped: it stays `sent` and no
+acceptance: the custom TTL for utility and authentication templates, and for marketing
+templates only when sent through `/marketing_messages`, as the guide's compatibility
+table says; otherwise Meta's default, 10 minutes for authentication templates and 30
+days for the others. After that the message is dropped: it stays `sent` and no
 `delivered` webhook follows, which is how Meta reports a drop. Each accepted message
 keeps the TTL its template had at acceptance.
 DELETE `/{waba}/message_templates?name=hello_world` removes every language; add
@@ -115,6 +117,59 @@ ID, name, language, category, event, and reason. Subscribe to that field separat
 from `messages` in the webhook panel or Graph subscription API. Existing delivery
 bounds, retries, redelivery, and signing apply. Creation, edits, and deletion publish
 live state events; only review decisions create template-status webhooks.
+
+### Authentication templates
+
+Palomar builds Meta's
+[copy code authentication templates](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/authentication-templates/copy-code-button-authentication-templates).
+Create one through `POST /{waba}/message_templates` with `category` `AUTHENTICATION`
+and these components, in either case:
+- `BODY` with optional `add_security_recommendation`. The text is Meta's preset, so a
+  `text` field is refused.
+- An optional `FOOTER` with `code_expiration_minutes`, 1 to 90.
+- `BUTTONS` with one `OTP` button: `otp_type` `COPY_CODE` and an optional `text` label
+  of up to 25 characters.
+
+`ONE_TAP` and `ZERO_TAP` buttons are documented by Meta but not emulated; they fail with
+`131009`. Other invalid components fail with code 100. Like other templates, a new
+authentication template is `PENDING` until reviewed. Meta says the OTP button's type
+becomes `URL` after creation, so reads return
+`{"type":"URL","text":"<label>"}`; Meta shows no other read-back detail, so none is
+added. Edits through `POST /{template-id}` take the same components and
+`message_send_ttl_seconds`. Moving a template into or out of `AUTHENTICATION` is not
+implemented.
+
+Send one as Meta shows: the code (1 to 15 characters) as the one body parameter and again
+as the parameter of a `url` button at index 0. A missing parameter fails with `132000`;
+a different second code, a longer code or extra parameters fail with `132012`. Sending
+to a business-scoped user ID with `recipient` fails with `131062`, as Meta documents.
+The simulator shows Meta's preset text, the expiration footer, the copy code button and
+the beta "I didn't request a code" button. Tapping that button sends Meta's documented
+button webhook with payload `DID_NOT_REQUEST_CODE`.
+
+Meta documents the preset text for `en_US` and `es_ES` only, in its preview example.
+Spanish templates (`es` and its locales) use the Spanish text; every other language uses
+the English text, which is Palomar's choice. The default button label follows the
+preview example, "Copy code", although the creation guide writes "Copy Code".
+
+`POST /{waba}/upsert_message_templates` follows Meta's
+[bulk management guide](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/authentication-templates/bulk-management):
+`name`, `languages` (one template per language), `category` `AUTHENTICATION`, the
+same components without button `text`, and optional `message_send_ttl_seconds`. A
+matching name and language is updated; others are created. Meta's only example answers
+`APPROVED`, so every upserted template is approved at once, with an `APPROVED` status
+webhook, and the answer is `{"data":[{"id","status":"APPROVED","language"}]}` in request
+order. `language`, a non-authentication category, an empty or invalid `languages` list,
+or a name and language held by a template of another category fail with code 100, and
+nothing is changed.
+
+`GET /{waba}/message_template_previews?category=AUTHENTICATION` follows Meta's
+[template preview guide](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/authentication-templates/template-preview).
+It returns `en_US` and `es_ES` only, the languages Meta's example shows. Meta names the
+filter both `language` and `languages`, and both are read. `add_security_recommendation`
+adds the security sentence and `code_expiration_minutes` (1 to 90) the footer.
+`button_types` must be `OTP`; Meta marks it both optional and required, so the button
+labels are listed only when it is given.
 
 ### Unpausing, archiving, and unarchiving
 
@@ -203,7 +258,8 @@ jobs, and template IDs are not reused. Reset clears templates and review capture
 The portal edits text components and previews the first example row as escaped text;
 unchanged body examples retain additional rows. Unsaved drafts survive status updates.
 Management and sending support text components and buttons with positional or named
-variables, and media or location headers. **Authentication templates, category reassignment,
+variables, media or location headers, and copy code authentication templates.
+**One-tap and zero-tap authentication templates, category reassignment,
 quality/category update webhooks, and Meta policy/rate-limit simulation remain pending.**
 The local workflow does not imply Meta approval; see the [template lifecycle reference](https://docs.aws.amazon.com/social-messaging/latest/userguide/managing-templates-console-detailed.html).
 

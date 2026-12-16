@@ -24,6 +24,8 @@ pub(crate) enum SendError {
     ParameterFormat(&'static str),
     #[error("Rendered template text exceeds its supported limit.")]
     TooLong,
+    #[error("Business-scoped User ID (BSUID) recipients are not supported for this message.")]
+    UserIdRecipient,
 }
 impl SendError {
     pub fn contract(self) -> (u32, &'static str, &'static str) {
@@ -49,6 +51,12 @@ impl SendError {
             Self::ParameterFormat(details) => {
                 (132_012, "Template parameter format mismatch", details)
             }
+            // Meta gives the code and details; the title is Palomar's.
+            Self::UserIdRecipient => (
+                131_062,
+                "BSUID recipient not supported",
+                "Business-scoped User ID (BSUID) recipients are not supported for this message.",
+            ),
             Self::TooLong => (
                 132_005,
                 "Template text too long",
@@ -282,10 +290,26 @@ pub(crate) enum HeaderAttachment {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub(crate) enum RenderedButton {
-    QuickReply { text: String, payload: String },
-    Url { text: String, url: String },
-    PhoneNumber { text: String, phone_number: String },
-    CopyCode { code: String },
+    QuickReply {
+        text: String,
+        payload: String,
+    },
+    Url {
+        text: String,
+        url: String,
+    },
+    PhoneNumber {
+        text: String,
+        phone_number: String,
+    },
+    CopyCode {
+        code: String,
+    },
+    /// An authentication template's copy code button, labelled by the template.
+    Otp {
+        text: String,
+        code: String,
+    },
 }
 /// A simulated user's tap on a template quick-reply button, as Meta reports it.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -327,6 +351,9 @@ impl TemplateSend {
             Status::Pending | Status::Rejected | Status::Archived => {
                 return Err(SendError::Unavailable.into());
             }
+        }
+        if let Some(spec) = &template.authentication {
+            return authentication(template, spec, self.components);
         }
         let (header_params, body_params, sent_buttons) = split(self.components)?;
         let (mut header, mut body, mut footer, mut buttons) = (None, None, None, Vec::new());
@@ -387,6 +414,76 @@ impl TemplateSend {
             },
         })
     }
+}
+
+/// An authentication send carries the code twice, as Meta requires: as the one body
+/// parameter and as the url button's parameter.
+fn authentication(
+    template: &crate::templates::Template,
+    spec: &palomar_domain::templates::authentication::Authentication,
+    components: Vec<SendComponent>,
+) -> Result<MessageContent, EngineError> {
+    use palomar_domain::templates::authentication as auth;
+    const SHAPE: &str = "An authentication template takes the code as one body text parameter and again as the url button's text parameter at index 0.";
+    let (header, body, buttons) = split(components)?;
+    if header.is_some() {
+        return Err(SendError::ParameterFormat("This template has no header component.").into());
+    }
+    let code = match body.as_deref() {
+        Some(
+            [
+                TextParameter::Text {
+                    text,
+                    parameter_name: None,
+                },
+            ],
+        ) => text,
+        None | Some([]) => return Err(SendError::ParameterCount(SHAPE).into()),
+        Some(_) => return Err(SendError::ParameterFormat(SHAPE).into()),
+    };
+    if !parameter_text(code) || code.chars().count() > auth::CODE_LIMIT {
+        return Err(SendError::ParameterFormat(
+            "The one-time password must contain 1 to 15 characters.",
+        )
+        .into());
+    }
+    match buttons.as_slice() {
+        [] => return Err(SendError::ParameterCount(SHAPE).into()),
+        [
+            SentButton {
+                sub_type: ButtonSubType::Url,
+                index: 0,
+                parameters,
+            },
+        ] if matches!(parameters.as_slice(), [ButtonParameter::Text { text, parameter_name: None }] if text == code) =>
+            {}
+        _ => return Err(SendError::ParameterFormat(SHAPE).into()),
+    }
+    let (body, footer, label) = spec.render(&template.language, code);
+    Ok(MessageContent::Template {
+        body,
+        template: RenderedTemplate {
+            id: template.id.clone(),
+            name: template.name.clone(),
+            language: template.language.clone(),
+            category: template.category,
+            header: None,
+            header_attachment: None,
+            footer,
+            buttons: vec![
+                RenderedButton::Otp {
+                    text: label,
+                    code: code.clone(),
+                },
+                // Meta's "I didn't request a code" button, reported as a button reply.
+                RenderedButton::QuickReply {
+                    text: auth::DID_NOT_REQUEST_TEXT.into(),
+                    payload: auth::DID_NOT_REQUEST_PAYLOAD.into(),
+                },
+            ],
+            message_send_ttl_seconds: template.message_send_ttl_seconds,
+        },
+    })
 }
 
 /// Separate header and body parameters from button components, rejecting repeats.

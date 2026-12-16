@@ -72,6 +72,7 @@ it("rejects unsupported template wire shapes", () => {
   for (const bad of [
     { status: "UNKNOWN" },
     { category: "AUTHENTICATION" },
+    { authentication: { add_security_recommendation: true } },
     { components: [{ type: "BODY", text: 1 }] },
     { components: [{ type: "HEADER", format: "IMAGE", text: "x" }] },
     { components: [{ type: "BODY", text: "x", example: { body_text: [1] } }] },
