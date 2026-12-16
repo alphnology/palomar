@@ -150,3 +150,54 @@ it("accepts Rust-serialized authentication templates and their OTP messages", ()
     },
   ]);
 });
+
+it("accepts Rust-serialized template buttons, offers and tap targets", () => {
+  const samples = JSON.parse(
+    readFileSync(
+      new URL(
+        "../../tests/fixtures/protocol-template-buttons.json",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  ) as unknown[];
+  const events = samples.map((sample) => parseEvent(JSON.stringify(sample)));
+  expect(events.map((event) => event.type)).toEqual([
+    "template_changed",
+    "template_changed",
+    "template_changed",
+    "message_changed",
+    "message_changed",
+    "message_changed",
+    "call_changed",
+  ]);
+  const [buttons, permission, offer] = events
+    .slice(3, 6)
+    .map((event) =>
+      event.type === "message_changed" ? event.data.template : undefined,
+    );
+  expect(buttons?.buttons).toEqual([
+    { type: "flow", text: "Open flow!" },
+    {
+      type: "voice_call",
+      text: "Call Now",
+      ttl_minutes: 100,
+      payload: "payload data",
+    },
+    { type: "request_contact_info" },
+  ]);
+  expect(buttons?.flow?.screen).toBe("WELCOME");
+  expect(permission?.call_permission_request).toBe(true);
+  expect(offer?.limited_time_offer).toEqual({
+    text: "Expiring offer!",
+    has_expiration: true,
+    expiration_time_ms: 1698562800000,
+  });
+  expect(offer?.tap_target_configuration).toEqual([
+    { url: "https://www.luckyshrubs.com/", title: "Offer Details" },
+  ]);
+  const call = events[6];
+  expect(call?.type === "call_changed" && call.data.cta_payload).toBe(
+    "payload data",
+  );
+});

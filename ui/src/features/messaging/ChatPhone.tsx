@@ -18,7 +18,12 @@ import {
 } from "./ConversationActions";
 import { InteractiveMessage } from "./InteractiveMessage";
 import { CommandMenu, IceBreakers } from "./Automation";
-import { HeaderLink, TemplateButtons } from "./TemplateButtons";
+import {
+  HeaderLink,
+  OfferDetails,
+  TapTargets,
+  TemplateButtons,
+} from "./TemplateButtons";
 import { StructuredComposer, StructuredDetails } from "./StructuredMessages";
 import { InboundMedia } from "../simulator/InboundMedia";
 import { CallControl } from "../simulator/CallControl";
@@ -318,6 +323,12 @@ export function ChatPhone({
       setPending(false);
     }
   }
+  // Tapping a call button calls the business; the call carries the button's payload.
+  const callFrom = (messageId: string) =>
+    action(`/_palomar/sessions/${session.wa_id}/calls`, "POST", {
+      phone_number_id: phone?.id,
+      message_id: messageId,
+    });
   // A file picked with the paperclip is stored for the business number, then sent
   // as this user's media message, as WhatsApp does when a user shares a file.
   async function attach(file: File) {
@@ -508,6 +519,7 @@ export function ChatPhone({
                     />
                   )}
                   <HeaderLink message={message} />
+                  <OfferDetails message={message} />
                 </>
               )}
               {message.media && (
@@ -576,7 +588,9 @@ export function ChatPhone({
                     { ...payload, phone_number_id: phone?.id },
                   )
                 }
+                call={callFrom}
               />
+              <TapTargets message={message} />
               {message.template?.footer != null && (
                 <small className="template-message-footer">
                   {message.template.footer}
@@ -584,6 +598,7 @@ export function ChatPhone({
               )}
               <TemplateButtons
                 message={message}
+                call={callFrom}
                 disabled={!enabled || !session.online}
                 reply={(payload) =>
                   action(

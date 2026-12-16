@@ -28,6 +28,28 @@ pub enum Component {
     Footer { text: String },
     #[serde(alias = "buttons")]
     Buttons { buttons: Vec<Button> },
+    /// Asks the user for permission to call; Meta spells the type in lowercase.
+    #[serde(rename = "call_permission_request", alias = "CALL_PERMISSION_REQUEST")]
+    CallPermissionRequest {},
+    /// The offer heading of a limited-time offer template.
+    #[serde(rename = "limited_time_offer", alias = "LIMITED_TIME_OFFER")]
+    LimitedTimeOffer {
+        limited_time_offer: LimitedTimeOffer,
+    },
+}
+/// Meta: `text` of at most 16 characters; `has_expiration` shows the expiration timer.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct LimitedTimeOffer {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub has_expiration: Option<bool>,
+}
+impl LimitedTimeOffer {
+    #[must_use]
+    pub fn expires(&self) -> bool {
+        self.has_expiration == Some(true)
+    }
 }
 /// Template buttons Meta documents for utility and marketing templates.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -48,7 +70,50 @@ pub enum Button {
     /// The code to copy is supplied when sending; `example` is its sample.
     #[serde(alias = "copy_code")]
     CopyCode { example: String },
+    /// Opens a Flow. Creation takes exactly one of `flow_id`, `flow_name` or
+    /// `flow_json`; the stored template keeps only the resolved `flow_id`.
+    #[serde(alias = "flow")]
+    Flow {
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        flow_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        flow_name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        flow_json: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        flow_action: Option<FlowAction>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        navigate_screen: Option<String>,
+    },
+    /// Calls the business; Meta's label defaults to "Call Now".
+    #[serde(alias = "voice_call")]
+    VoiceCall {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ttl_minutes: Option<u32>,
+    },
+    /// Shares the user's phone number; Meta documents no label or other field.
+    #[serde(alias = "request_contact_info")]
+    RequestContactInfo {},
 }
+/// Meta's Flow button actions; `navigate` is the default.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum FlowAction {
+    #[default]
+    Navigate,
+    DataExchange,
+}
+/// Meta's default label for a call button.
+pub const VOICE_CALL_LABEL: &str = "Call Now";
+/// Meta: a call button's creation `ttl_minutes` is 1440 (1 day) to 43200 (30 days).
+pub const VOICE_CALL_TTL_MINUTES: std::ops::RangeInclusive<u32> = 1440..=43_200;
+/// Meta: limited-time offer bodies hold at most 600 characters.
+pub const OFFER_BODY_LIMIT: usize = 600;
+/// Meta: an offer's code holds at most 15 characters.
+pub const OFFER_CODE_LIMIT: usize = 15;
 impl Button {
     #[must_use]
     pub const fn is_quick_reply(&self) -> bool {
@@ -112,11 +177,14 @@ pub struct NamedExample {
 /// # Errors
 /// Rejects unsupported, duplicate, missing, oversized, or malformed components/examples.
 pub fn validate(format: ParameterFormat, components: &[Component]) -> Result<(), ValidationError> {
-    if !(1..=4).contains(&components.len()) {
+    if !(1..=5).contains(&components.len()) {
         return Err(invalid(
-            "Supply one BODY, optionally a TEXT HEADER, FOOTER, and BUTTONS.",
+            "Supply one BODY, optionally a HEADER, FOOTER, and BUTTONS.",
         ));
     }
+    let offer = components
+        .iter()
+        .any(|c| matches!(c, Component::LimitedTimeOffer { .. }));
     let mut seen = BTreeSet::new();
     for component in components {
         let (kind, text, limit, max_params) = match component {
@@ -124,7 +192,24 @@ pub fn validate(format: ParameterFormat, components: &[Component]) -> Result<(),
                 if !seen.insert("BUTTONS") {
                     return Err(invalid("Each template component type may occur only once."));
                 }
-                validate_buttons(format, buttons)?;
+                validate_buttons(format, buttons, offer)?;
+                continue;
+            }
+            Component::CallPermissionRequest {} => {
+                if !seen.insert("CALL_PERMISSION_REQUEST") {
+                    return Err(invalid("Each template component type may occur only once."));
+                }
+                continue;
+            }
+            Component::LimitedTimeOffer { limited_time_offer } => {
+                if !seen.insert("LIMITED_TIME_OFFER") {
+                    return Err(invalid("Each template component type may occur only once."));
+                }
+                if !bounded(&limited_time_offer.text, 16) {
+                    return Err(invalid(
+                        "limited_time_offer.text contains 1 to 16 characters.",
+                    ));
+                }
                 continue;
             }
             Component::Header {
@@ -145,7 +230,12 @@ pub fn validate(format: ParameterFormat, components: &[Component]) -> Result<(),
                 60,
                 1,
             ),
-            Component::Body { text, .. } => ("BODY", text, 1024, 10),
+            Component::Body { text, .. } => (
+                "BODY",
+                text,
+                if offer { OFFER_BODY_LIMIT } else { 1024 },
+                10,
+            ),
             Component::Footer { text } => ("FOOTER", text, 60, 0),
         };
         if !seen.insert(kind) {
@@ -169,18 +259,102 @@ pub fn validate(format: ParameterFormat, components: &[Component]) -> Result<(),
             Component::Body { example, .. } => {
                 body_examples(format, &variables, example.as_ref())?;
             }
-            Component::Footer { .. } | Component::Buttons { .. } => {}
+            Component::Footer { .. }
+            | Component::Buttons { .. }
+            | Component::CallPermissionRequest {}
+            | Component::LimitedTimeOffer { .. } => {}
         }
     }
     if !seen.contains("BODY") {
         return Err(invalid("A BODY component is required."));
     }
+    combinations(components, &seen, offer)
+}
+
+/// Rules for components that limit what else a template may contain.
+fn combinations(
+    components: &[Component],
+    seen: &BTreeSet<&str>,
+    offer: bool,
+) -> Result<(), ValidationError> {
+    // Meta: a call permission request "cannot be combined with other interactive
+    // components"; its examples add only a header and a footer.
+    if seen.contains("CALL_PERMISSION_REQUEST")
+        && (seen.contains("BUTTONS") || seen.contains("LIMITED_TIME_OFFER"))
+    {
+        return Err(invalid(
+            "A call_permission_request cannot be combined with buttons or other interactive components.",
+        ));
+    }
+    if offer {
+        let media_header = components.iter().all(|component| {
+            !matches!(component, Component::Header { format, .. }
+                if !matches!(format, HeaderFormat::Image | HeaderFormat::Video))
+        });
+        if seen.contains("FOOTER") || !media_header {
+            return Err(invalid(
+                "A limited-time offer template takes no footer and only an IMAGE or VIDEO header.",
+            ));
+        }
+    }
     Ok(())
 }
 
+/// Category rules for components Meta limits to some categories: limited-time offers
+/// are MARKETING only; call permission requests and contact-info buttons are
+/// MARKETING or UTILITY, the only categories with free components.
+///
+/// # Errors
+/// Rejects a limited-time offer outside MARKETING.
+pub fn validate_category(
+    category: super::Category,
+    components: &[Component],
+) -> Result<(), ValidationError> {
+    let offer = components
+        .iter()
+        .any(|component| matches!(component, Component::LimitedTimeOffer { .. }));
+    if offer && category != super::Category::Marketing {
+        return Err(invalid("Limited-time offer templates must be MARKETING."));
+    }
+    Ok(())
+}
+
+/// Whether every Flow button names a stored Flow by ID only, as templates keep them.
+#[must_use]
+pub fn flows_resolved(components: &[Component]) -> bool {
+    flow_buttons(components).all(|button| {
+        matches!(
+            button,
+            Button::Flow {
+                flow_id: Some(_),
+                flow_name: None,
+                flow_json: None,
+                ..
+            }
+        )
+    })
+}
+
+/// The template's Flow buttons, in order.
+pub fn flow_buttons(components: &[Component]) -> impl Iterator<Item = &Button> {
+    components
+        .iter()
+        .filter_map(|component| match component {
+            Component::Buttons { buttons } => Some(buttons.iter()),
+            _ => None,
+        })
+        .flatten()
+        .filter(|button| matches!(button, Button::Flow { .. }))
+}
+
 /// Meta's limits: 10 buttons, at most two URL, one phone-number and one copy-code
-/// button, with quick replies grouped before or after all other buttons.
-fn validate_buttons(format: ParameterFormat, buttons: &[Button]) -> Result<(), ValidationError> {
+/// button, with quick replies grouped before or after all other buttons. Meta gives
+/// no per-type limit for Flow, voice call or contact information buttons.
+fn validate_buttons(
+    format: ParameterFormat,
+    buttons: &[Button],
+    offer: bool,
+) -> Result<(), ValidationError> {
     let count = |kind: fn(&Button) -> bool| buttons.iter().filter(|button| kind(button)).count();
     if !(1..=10).contains(&buttons.len())
         || count(|button| matches!(button, Button::Url { .. })) > 2
@@ -190,6 +364,10 @@ fn validate_buttons(format: ParameterFormat, buttons: &[Button]) -> Result<(), V
         return Err(invalid(
             "Supply 1 to 10 buttons with at most two URL, one PHONE_NUMBER, and one COPY_CODE button.",
         ));
+    }
+    // Meta documents no FLOW button limit; a message keeps one frozen Flow in Palomar.
+    if count(|button| matches!(button, Button::Flow { .. })) > 1 {
+        return Err(invalid("Palomar supports one FLOW button per template."));
     }
     if buttons
         .windows(2)
@@ -201,46 +379,97 @@ fn validate_buttons(format: ParameterFormat, buttons: &[Button]) -> Result<(), V
             "Group QUICK_REPLY buttons together, before or after the other buttons.",
         ));
     }
-    for button in buttons {
-        match button {
-            Button::QuickReply { text } => label(text)?,
-            Button::Url { text, url, example } => {
-                label(text)?;
-                if !bounded(url, 2000) || url.chars().any(char::is_whitespace) {
-                    return Err(invalid(
-                        "A button URL contains 1 to 2000 characters without spaces.",
-                    ));
-                }
-                let variables = variables(url, format, 1)?;
-                if !variables.is_empty() && !url.ends_with("}}") {
-                    return Err(invalid(
-                        "A URL button variable must be at the end of the URL.",
-                    ));
-                }
-                match (variables.len(), example) {
-                    (0, None) => {}
-                    (1, Some(values)) if values.len() == 1 && bounded(&values[0], 2000) => {}
-                    _ => {
-                        return Err(invalid(
-                            "A URL ending in a variable requires one example value; a fixed URL takes none.",
-                        ));
-                    }
-                }
+    buttons
+        .iter()
+        .try_for_each(|button| validate_button(format, button, offer))
+}
+
+fn validate_button(
+    format: ParameterFormat,
+    button: &Button,
+    offer: bool,
+) -> Result<(), ValidationError> {
+    match button {
+        Button::QuickReply { text } => label(text)?,
+        Button::Url { text, url, example } => {
+            label(text)?;
+            if !bounded(url, 2000) || url.chars().any(char::is_whitespace) {
+                return Err(invalid(
+                    "A button URL contains 1 to 2000 characters without spaces.",
+                ));
             }
-            Button::PhoneNumber { text, phone_number } => {
-                label(text)?;
-                if !bounded(phone_number, 20) || phone_number.chars().any(char::is_whitespace) {
-                    return Err(invalid(
-                        "A button phone number contains 1 to 20 characters without spaces.",
-                    ));
-                }
+            let variables = variables(url, format, 1)?;
+            if !variables.is_empty() && !url.ends_with("}}") {
+                return Err(invalid(
+                    "A URL button variable must be at the end of the URL.",
+                ));
             }
-            Button::CopyCode { example } => {
-                if !bounded(example, 20) {
-                    return Err(invalid("A COPY_CODE example contains 1 to 20 characters."));
+            match (variables.len(), example) {
+                (0, None) => {}
+                (1, Some(values)) if values.len() == 1 && bounded(&values[0], 2000) => {}
+                _ => {
+                    return Err(invalid(
+                        "A URL ending in a variable requires one example value; a fixed URL takes none.",
+                    ));
                 }
             }
         }
+        Button::PhoneNumber { text, phone_number } => {
+            label(text)?;
+            if !bounded(phone_number, 20) || phone_number.chars().any(char::is_whitespace) {
+                return Err(invalid(
+                    "A button phone number contains 1 to 20 characters without spaces.",
+                ));
+            }
+        }
+        Button::CopyCode { example } => {
+            if !bounded(example, if offer { OFFER_CODE_LIMIT } else { 20 }) {
+                return Err(invalid(
+                    "A COPY_CODE example contains 1 to 20 characters, or 15 in a limited-time offer.",
+                ));
+            }
+        }
+        Button::Flow {
+            text,
+            flow_id,
+            flow_name,
+            flow_json,
+            navigate_screen,
+            ..
+        } => {
+            label(text)?;
+            let sources = [flow_id, flow_name, flow_json]
+                .iter()
+                .filter(|source| source.is_some())
+                .count();
+            if sources != 1
+                || flow_id.as_deref().is_some_and(|id| !bounded(id, 64))
+                || flow_name.as_deref().is_some_and(|name| !bounded(name, 200))
+                || flow_json
+                    .as_deref()
+                    .is_some_and(|json| json.trim().is_empty())
+            {
+                return Err(invalid(
+                    "A FLOW button takes exactly one of flow_id, flow_name or flow_json.",
+                ));
+            }
+            if navigate_screen
+                .as_deref()
+                .is_some_and(|screen| !bounded(screen, 200))
+            {
+                return Err(invalid("navigate_screen must name a Flow screen."));
+            }
+        }
+        Button::VoiceCall { text, ttl_minutes } => {
+            if text.as_deref().is_some_and(|text| !bounded(text, 20))
+                || ttl_minutes.is_some_and(|ttl| !VOICE_CALL_TTL_MINUTES.contains(&ttl))
+            {
+                return Err(invalid(
+                    "A VOICE_CALL button's text holds at most 20 characters and its ttl_minutes is 1440 to 43200.",
+                ));
+            }
+        }
+        Button::RequestContactInfo {} => {}
     }
     Ok(())
 }

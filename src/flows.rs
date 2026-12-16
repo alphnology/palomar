@@ -190,6 +190,129 @@ fn publish(db: &Db, flow: &Flow) -> Result<Status, EngineError> {
     Ok(status)
 }
 
+/// Resolves a template's FLOW button to the ID of a published Flow of the WABA, as
+/// Meta stores it: `flow_id` and `flow_name` name "an already published Flow", and
+/// `flow_json` becomes a new published Flow. Palomar names that Flow after the template
+/// and files it under `OTHER`; Meta documents neither. Every check runs before the
+/// Flow is stored, so a refused template leaves no Flow behind.
+pub(crate) fn template_buttons(
+    state: &AppState,
+    db: &mut Db,
+    events: &mut crate::events::EventBus,
+    (waba, template): (&str, &str),
+    mut components: Vec<crate::template_components::Component>,
+) -> Result<Vec<crate::template_components::Component>, EngineError> {
+    use crate::template_components::{Button, Component};
+    let Some(Button::Flow {
+        flow_id,
+        flow_name,
+        flow_json,
+        navigate_screen,
+        ..
+    }) = components
+        .iter_mut()
+        .filter_map(|component| match component {
+            Component::Buttons { buttons } => Some(buttons.iter_mut()),
+            _ => None,
+        })
+        .flatten()
+        .find(|button| matches!(button, Button::Flow { .. }))
+    else {
+        return Ok(components);
+    };
+    let published = |flow: &&Flow| {
+        flow.metadata.waba_id == waba
+            && flow.metadata.status == Status::Published
+            && flow.validation_errors.is_empty()
+    };
+    let resolved = if let Some(json) = flow_json.take() {
+        if json.len() > ASSET_LIMIT || !json::validate(&json)?.is_empty() {
+            return Err(EngineError::Parameter(
+                "flow_json must be a valid Flow JSON without validation errors.",
+            ));
+        }
+        if db.flows.len() >= CAPACITY {
+            return Err(EngineError::Capacity(
+                "Flow limit reached; delete unused drafts or reset state.",
+            ));
+        }
+        let name = format!("{template}_flow");
+        let categories = vec![Category::Other];
+        flows::validate(&name, &categories)?;
+        let mut flow = Flow {
+            updated_at: state.now().min(MAX_TIMESTAMP),
+            metadata: Metadata {
+                id: String::new(),
+                waba_id: waba.into(),
+                name,
+                categories,
+                status: Status::Draft,
+                endpoint_uri: None,
+            },
+            asset: Some(Arc::from(json)),
+            validation_errors: Vec::new(),
+            asset_revision: 0,
+        };
+        flow.metadata.status = publish(db, &flow).map_err(|_| {
+            EngineError::Parameter("flow_json must describe a Flow that can be published.")
+        })?;
+        entry_screen(&flow, navigate_screen.as_deref())?;
+        flow.metadata.id = state.numeric_id()?;
+        let id = flow.metadata.id.clone();
+        db.flows.insert(id.clone(), flow.clone());
+        events.publish(EventKind::FlowChanged(flow));
+        id
+    } else if let Some(name) = flow_name.take() {
+        let mut matches = db
+            .flows
+            .values()
+            .filter(published)
+            .filter(|flow| flow.metadata.name == name);
+        let flow = matches.next().ok_or(EngineError::Parameter(
+            "flow_name must name a published Flow of this WABA.",
+        ))?;
+        if matches.next().is_some() {
+            return Err(EngineError::Parameter(
+                "flow_name is ambiguous; use flow_id.",
+            ));
+        }
+        entry_screen(flow, navigate_screen.as_deref())?;
+        flow.metadata.id.clone()
+    } else {
+        let id = flow_id.take().unwrap_or_default();
+        let flow = db
+            .flows
+            .get(&id)
+            .filter(published)
+            .ok_or(EngineError::Parameter(
+                "flow_id must name a published Flow of this WABA.",
+            ))?;
+        entry_screen(flow, navigate_screen.as_deref())?;
+        id
+    };
+    *flow_id = Some(resolved);
+    Ok(components)
+}
+
+/// `navigate_screen` must be an entry screen of the Flow, as a Flow message's screen.
+fn entry_screen(flow: &Flow, screen: Option<&str>) -> Result<(), EngineError> {
+    let Some(screen) = screen else {
+        return Ok(());
+    };
+    let entry = flow
+        .asset
+        .as_deref()
+        .and_then(|raw| r#static::Definition::parse(raw).ok())
+        .is_some_and(|definition| definition.is_entry(screen));
+    if entry {
+        Ok(())
+    } else {
+        Err(EngineError::Parameter(
+            "navigate_screen must be an entry screen of the Flow.",
+        ))
+    }
+}
+
 fn existing<'a>(db: &'a Db, id: &str) -> Result<&'a Flow, EngineError> {
     db.flows
         .get(id)

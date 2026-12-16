@@ -399,6 +399,32 @@
   overflow-wrap: anywhere;
 }
 
+/* A limited-time offer heads the bubble with its expiration. */
+.template-offer {
+  display: grid;
+  gap: 2px;
+  margin-bottom: 6px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--surface-sunken);
+}
+
+/* A tap target override links the whole message under a custom title. */
+.template-tap-targets {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.template-tap-targets > a,
+.template-tap-targets > span {
+  padding: 6px 8px;
+  border-top: 1px solid var(--divider);
+  text-align: center;
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+
 .interactive-message .interactive-link {
   display: block;
   padding: 6px 8px;

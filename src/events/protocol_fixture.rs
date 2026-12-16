@@ -471,3 +471,127 @@ fn authentication_templates_match_the_shared_fixture() {
         encoded
     );
 }
+
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one fixture covering every new template component"
+)]
+fn template_buttons_match_the_shared_fixture() {
+    use crate::{
+        flows::{Flow, Status},
+        template_components::{Component, ParameterFormat},
+        templates::{Category, Template},
+    };
+    use serde_json::json;
+    let definition = json!({"version":"7.3","screens":[{"id":"WELCOME","terminal":true,"layout":{"type":"SingleColumnLayout","children":[
+        {"type":"TextHeading","text":"Hello"},
+        {"type":"Footer","label":"Complete","on-click-action":{"name":"complete","payload":{}}}]}}]});
+    let mut db = crate::model::Db::seeded();
+    let asset = definition.to_string();
+    let flow = Flow {
+        metadata: palomar_domain::flows::Metadata {
+            id: "1000000000000901".into(),
+            waba_id: WABA_ID.into(),
+            name: "welcome".into(),
+            categories: vec![crate::flows::Category::Other],
+            status: Status::Published,
+            endpoint_uri: None,
+        },
+        validation_errors: crate::flows::json::validate(&asset).unwrap(),
+        asset: Some(asset.into()),
+        updated_at: 1_700_000_000,
+        asset_revision: 0,
+    };
+    db.flows.insert(flow.metadata.id.clone(), flow);
+    let template = |id: &str, name: &str, category, components: serde_json::Value| Template {
+        id: id.into(),
+        waba_id: WABA_ID.into(),
+        name: name.into(),
+        language: "en_US".into(),
+        category,
+        parameter_format: ParameterFormat::Positional,
+        status: crate::templates::Status::Approved,
+        components: serde_json::from_value::<Vec<Component>>(components).unwrap(),
+        rejected_reason: None,
+        authentication: None,
+        previous_status: None,
+        message_send_ttl_seconds: None,
+        revision: 1,
+    };
+    let templates = [
+        template(
+            "2000000000000030",
+            "buttons",
+            Category::Utility,
+            json!([{"type":"BODY","text":"Choose"},{"type":"BUTTONS","buttons":[
+                {"type":"FLOW","text":"Open flow!","flow_id":"1000000000000901","flow_action":"navigate","navigate_screen":"WELCOME"},
+                {"type":"VOICE_CALL","text":"Call Now","ttl_minutes":1440},
+                {"type":"REQUEST_CONTACT_INFO"}]}]),
+        ),
+        template(
+            "2000000000000031",
+            "permission",
+            Category::Marketing,
+            json!([{"type":"BODY","text":"Can we call you?"},{"type":"call_permission_request"}]),
+        ),
+        template(
+            "2000000000000032",
+            "offer",
+            Category::Marketing,
+            json!([{"type":"limited_time_offer","limited_time_offer":{"text":"Expiring offer!","has_expiration":true}},
+                {"type":"BODY","text":"Use the code"},
+                {"type":"BUTTONS","buttons":[{"type":"COPY_CODE","example":"CARIBE25"}]}]),
+        ),
+    ];
+    for template in &templates {
+        db.templates.insert(template.id.clone(), template.clone());
+    }
+    // Rendered by the real send path, from Meta's example requests.
+    let sends = [
+        json!({"name":"buttons","language":{"code":"en_US"},"components":[
+            {"type":"button","sub_type":"flow","index":"0","parameters":[{"type":"action","action":{"flow_token":"FLOW_TOKEN"}}]},
+            {"type":"button","sub_type":"voice_call","parameters":[{"type":"ttl_minutes","ttl_minutes":100},{"type":"payload","payload":"payload data"}]}]}),
+        json!({"name":"permission","language":{"code":"en_US"}}),
+        json!({"name":"offer","language":{"code":"en_US"},"components":[
+            {"type":"limited_time_offer","parameters":[{"type":"limited_time_offer","limited_time_offer":{"expiration_time_ms":1_698_562_800_000_i64}}]},
+            {"type":"button","sub_type":"copy_code","index":0,"parameters":[{"type":"coupon_code","coupon_code":"CARIBE25"}]},
+            {"type":"tap_target_configuration","parameters":[{"type":"tap_target_configuration","tap_target_configuration":[{"url":"https://www.luckyshrubs.com/","title":"Offer Details"}]}]}]}),
+    ];
+    let mut kinds: Vec<EventKind> = templates
+        .into_iter()
+        .map(EventKind::TemplateChanged)
+        .collect();
+    for (index, send) in sends.into_iter().enumerate() {
+        let send: crate::template_send::TemplateSend = serde_json::from_value(send).unwrap();
+        let mut message: Message = serde_json::from_value(json!({"id":format!("wamid.template-buttons-{index}"),"waba_id":WABA_ID,"phone_number_id":PHONE_ID,"wa_id":"15551230001","direction":"outbound","body":"","status":"delivered","timestamp":"1700000000","error":null,"callback_data":null,"reply_to":null})).unwrap();
+        message.content = send.render(&db, PHONE_ID).unwrap();
+        kinds.push(EventKind::MessageChanged(message));
+    }
+    let mut call = palomar_domain::calls::Call::user_initiated(
+        "wacid.template-buttons".into(),
+        PHONE_ID.into(),
+        "15551230001".into(),
+        1_700_000_000,
+    );
+    call.cta_payload = Some("payload data".into());
+    kinds.push(EventKind::CallChanged(call));
+    let events: Vec<Event> = kinds
+        .into_iter()
+        .enumerate()
+        .map(|(index, kind)| Event {
+            id: index as u64 + 1,
+            kind,
+        })
+        .collect();
+    let encoded = serde_json::to_string_pretty(&events).unwrap() + "\n";
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/protocol-template-buttons.json");
+    if std::env::var("PALOMAR_UPDATE_PROTOCOL_FIXTURES").as_deref() == Ok("1") {
+        std::fs::write(&path, &encoded).unwrap();
+    }
+    assert_eq!(
+        std::fs::read_to_string(path).expect("Regenerate protocol fixtures"),
+        encoded
+    );
+}

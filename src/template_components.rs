@@ -1,13 +1,20 @@
 //! Adapt domain template validation failures to the unchanged Graph-facing error type.
 use crate::engine::EngineError;
 pub(crate) use palomar_domain::templates::components::{
-    Button, Component, HeaderFormat, ParameterFormat,
+    Button, Component, HeaderFormat, OFFER_CODE_LIMIT, ParameterFormat, VOICE_CALL_LABEL,
 };
 pub(crate) fn validate(
     format: ParameterFormat,
     components: &[Component],
 ) -> Result<(), EngineError> {
     palomar_domain::templates::components::validate(format, components).map_err(Into::into)
+}
+pub(crate) fn validate_category(
+    category: crate::templates::Category,
+    components: &[Component],
+) -> Result<(), EngineError> {
+    palomar_domain::templates::components::validate_category(category, components)
+        .map_err(Into::into)
 }
 /// A stored template is either an authentication template, with only its typed options,
 /// or a text template whose components validate.
@@ -19,8 +26,11 @@ pub(crate) fn validate_stored(template: &crate::templates::Template) -> Result<(
         {
             Ok(())
         }
-        (None, Category::Marketing | Category::Utility) => {
-            validate(template.parameter_format, &template.components)
+        (None, Category::Marketing | Category::Utility)
+            if palomar_domain::templates::components::flows_resolved(&template.components) =>
+        {
+            validate(template.parameter_format, &template.components)?;
+            validate_category(template.category, &template.components)
         }
         _ => Err(EngineError::Invalid(
             "Inconsistent authentication template.",

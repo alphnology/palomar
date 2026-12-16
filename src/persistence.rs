@@ -206,12 +206,12 @@ impl Checkpoint {
                     flow_message_endpoints: db
                         .messages
                         .iter()
-                        .filter_map(|m| match &m.content {
-                            crate::model::MessageContent::Flow { flow, .. } => flow
+                        .filter_map(|m| {
+                            m.content
+                                .flow()?
                                 .endpoint_uri
                                 .as_ref()
-                                .map(|uri| (m.id.clone(), uri.clone())),
-                            _ => None,
+                                .map(|uri| (m.id.clone(), uri.clone()))
                         })
                         .collect(),
                     flow_keys: db.flow_keys.clone(),
@@ -260,10 +260,16 @@ impl Checkpoint {
                             || stored.file_size != media.file_size
                     })
                 }
-                MessageContent::Template { template, .. } => db
-                    .templates
-                    .get(&template.id)
-                    .is_some_and(|stored| stored.waba_id != message.waba_id),
+                MessageContent::Template { template, .. } => {
+                    template
+                        .flow
+                        .as_ref()
+                        .is_some_and(|flow| flow.validate().is_err())
+                        || db
+                            .templates
+                            .get(&template.id)
+                            .is_some_and(|stored| stored.waba_id != message.waba_id)
+                }
                 _ => false,
             };
             if invalid_reply || invalid_content {
@@ -755,7 +761,7 @@ impl AppState {
             let Some(message) = checkpoint.data.messages.iter_mut().find(|m| m.id == id) else {
                 return Err(invalid("Orphaned Flow invitation endpoint."));
             };
-            let crate::model::MessageContent::Flow { flow, .. } = &mut message.content else {
+            let Some(flow) = message.content.flow_mut() else {
                 return Err(invalid("Endpoint belongs to a non-Flow message."));
             };
             flow.endpoint_uri = Some(uri);

@@ -61,13 +61,14 @@ pub(crate) struct Caller<'a> {
     pub name: &'a str,
 }
 
-/// `connect` for a call a `WhatsApp` user places to the business, carrying the SDP offer.
+/// `connect` for a call a `WhatsApp` user places to the business, carrying the SDP offer
+/// and, for a call placed from a call button, the button's payload as `cta_payload`.
 pub(crate) fn user_connect(
     db: &Db,
     waba_id: &str,
     phone_id: &str,
     caller: &Caller<'_>,
-    call_id: &str,
+    (call_id, cta_payload): (&str, Option<&str>),
     timestamp: &str,
 ) -> Value {
     let mut value = base(db, waba_id, phone_id, caller);
@@ -80,6 +81,9 @@ pub(crate) fn user_connect(
         timestamp,
         "connect",
     );
+    if let Some(payload) = cta_payload {
+        call["cta_payload"] = json!(payload);
+    }
     call["session"] = json!({"sdp_type": "offer", "sdp": SDP_OFFER});
     value["calls"] = json!([call]);
     value
@@ -168,6 +172,9 @@ pub(crate) fn terminate(
     }
     if let Some(data) = &ending.biz_opaque_callback_data {
         call["biz_opaque_callback_data"] = json!(data);
+    }
+    if let Some(payload) = &ending.cta_payload {
+        call["cta_payload"] = json!(payload);
     }
     value["calls"] = json!([call]);
     value

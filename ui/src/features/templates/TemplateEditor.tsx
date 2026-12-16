@@ -282,6 +282,51 @@ export function TemplateEditor({
         Variable components require examples. Editing replaces all components
         and submits them for review.
       </p>
+      <div className="send-fields">
+        <label>
+          Special component
+          <select
+            value={value.special}
+            disabled={disabled}
+            onChange={(event) =>
+              change("special", event.target.value as Fields["special"])
+            }
+          >
+            <option value="none">None</option>
+            <option value="call_permission_request">
+              Call permission request (no buttons)
+            </option>
+            <option value="limited_time_offer">
+              Limited-time offer (marketing, no footer)
+            </option>
+          </select>
+        </label>
+        {value.special === "limited_time_offer" && (
+          <>
+            <label>
+              Offer text
+              <input
+                required
+                maxLength={16}
+                value={value.offerText}
+                disabled={disabled}
+                onChange={(event) => change("offerText", event.target.value)}
+              />
+            </label>
+            <label className="checkbox-label">
+              <input
+                type="checkbox"
+                checked={value.offerExpires}
+                disabled={disabled}
+                onChange={(event) =>
+                  change("offerExpires", event.target.checked)
+                }
+              />
+              Show the expiration timer
+            </label>
+          </>
+        )}
+      </div>
       <ButtonsEditor
         buttons={value.buttons}
         disabled={disabled}

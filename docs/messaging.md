@@ -108,8 +108,10 @@ Palomar refuses them. Every violation below is `131009` unless the text names an
   A `ttl_minutes` outside 1–43200 is HTTP 400 code 100. The parameters are stored as
   sent; WhatsApp's defaults are `Call Now` and 10080 minutes. With calling off the send
   fails with `138000` (HTTP 401). Meta documents that rule on its Direct Send page;
-  Palomar applies it to the standard send too. The simulator shows the button; calls
-  start from the Calls panel, and `cta_payload` in call webhooks isn't emulated yet.
+  Palomar applies it to the standard send too. Tapping the button in the simulator
+  calls the business: the `connect` and `terminate` webhooks carry the button's
+  `payload` as `cta_payload`, as Meta's [user-initiated calls](https://developers.facebook.com/documentation/business-messaging/whatsapp/calling/user-initiated-calls)
+  page describes. The button expires `ttl_minutes` after the send.
 - `type:"address_message"`, from Meta's [address messages](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/address-messages):
   a body, an optional text header and footer, and
   `"action":{"name":"address_message","parameters":{"country":…}}`. `country` is

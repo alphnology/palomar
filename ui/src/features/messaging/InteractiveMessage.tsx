@@ -7,15 +7,19 @@ import type {
   InteractiveHeader,
 } from "../../lib/protocol/interactive";
 import { Form } from "../../components/ui/Form";
+import { isDelivered } from "../../lib/protocol/messages";
 
 export function InteractiveMessage({
   message,
   disabled,
   reply,
+  call,
 }: {
   message: Message;
   disabled: boolean;
   reply: (body: object) => Promise<unknown>;
+  // The user taps a call button: Palomar starts a call carrying its payload.
+  call?: (messageId: string) => Promise<unknown>;
 }) {
   if (message.rich?.type !== "interactive") return null;
   const content = message.rich.data;
@@ -87,17 +91,14 @@ export function InteractiveMessage({
       ) : action.name === "catalog_message" ? (
         <span className="interactive-call">View catalog</span>
       ) : action.name === "voice_call" ? (
-        // The call itself starts from the Calls panel; WhatsApp's default label is
-        // "Call Now" and the button lasts 7 days.
-        <div>
-          <span className="interactive-call">
-            {action.parameters?.display_text ?? "Call Now"}
-          </span>
-          <small>
-            WhatsApp call button · expires after{" "}
-            {action.parameters?.ttl_minutes ?? 10080} minutes
-          </small>
-        </div>
+        // WhatsApp's default label is "Call Now" and the button lasts 7 days.
+        <CallButton
+          message={message}
+          label={action.parameters?.display_text ?? "Call Now"}
+          ttlMinutes={action.parameters?.ttl_minutes ?? 10080}
+          disabled={disabled}
+          call={call}
+        />
       ) : action.name === "address_message" ? (
         <AddressRequest parameters={action.parameters} />
       ) : action.name === "request_contact_info" ? (
@@ -114,27 +115,7 @@ export function InteractiveMessage({
           Share phone number
         </button>
       ) : action.name === "call_permission_request" ? (
-        // WhatsApp's permission prompt: allow for 7 days, always, or decline.
-        <div>
-          {PERMISSION_CHOICES.map(({ label, reply: answer }) => (
-            <button
-              key={label}
-              disabled={disabled}
-              onClick={() =>
-                void reply({
-                  type: "interactive",
-                  context: { message_id: message.id },
-                  interactive: {
-                    type: "call_permission_reply",
-                    call_permission_reply: answer,
-                  },
-                })
-              }
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <PermissionPrompt message={message} disabled={disabled} reply={reply} />
       ) : action.name === "cta_url" ? (
         // A CTA URL tap opens the browser; Meta documents no webhook for it.
         webLink(action.parameters.url) ? (
@@ -162,6 +143,71 @@ export function InteractiveMessage({
         />
       )}
       {content.footer && <small>{content.footer.text}</small>}
+    </div>
+  );
+}
+
+// WhatsApp's permission prompt: allow for 7 days, always, or decline.
+export function PermissionPrompt({
+  message,
+  disabled,
+  reply,
+}: {
+  message: Message;
+  disabled: boolean;
+  reply: (body: object) => Promise<unknown>;
+}) {
+  return (
+    <div>
+      {PERMISSION_CHOICES.map(({ label, reply: answer }) => (
+        <button
+          key={label}
+          disabled={disabled}
+          onClick={() =>
+            void reply({
+              type: "interactive",
+              context: { message_id: message.id },
+              interactive: {
+                type: "call_permission_reply",
+                call_permission_reply: answer,
+              },
+            })
+          }
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// A call button lasts ttl_minutes from the send; Palomar refuses a tap after that.
+export function CallButton({
+  message,
+  label,
+  ttlMinutes,
+  disabled,
+  call,
+}: {
+  message: Message;
+  label: string;
+  ttlMinutes: number;
+  disabled: boolean;
+  call?: (messageId: string) => Promise<unknown>;
+}) {
+  const expires = new Date(
+    (Number(message.timestamp) + ttlMinutes * 60) * 1000,
+  );
+  return (
+    <div>
+      <button
+        className="interactive-call"
+        disabled={disabled || !call || !isDelivered(message.status)}
+        onClick={() => void call?.(message.id)}
+      >
+        {label}
+      </button>
+      <small>WhatsApp call button · expires {expires.toLocaleString()}</small>
     </div>
   );
 }

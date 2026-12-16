@@ -453,7 +453,8 @@ pub(crate) async fn create_phone(
         .map_err(|error| GraphError::engine(&trace, error))
 }
 
-/// A simulated user calls a business number; returns the ringing call.
+/// A simulated user calls a business number, optionally by tapping the call button of
+/// `message_id`; returns the ringing call.
 pub(crate) async fn start_call(
     State(state): State<AppState>,
     Extension(trace): Extension<RequestId>,
@@ -466,6 +467,7 @@ pub(crate) async fn start_call(
         state.start_user_call(
             params.string("phone_number_id")?.unwrap_or(PHONE_ID),
             wa_id(&caller)?,
+            params.string("message_id")?,
         )
     })();
     result

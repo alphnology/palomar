@@ -67,21 +67,31 @@ impl AppState {
                 ));
             }
             template_components::check_upload(db, &draft.components)?;
+            template_components::validate_category(draft.category, &draft.components)?;
             check_ttl(draft.category, draft.message_send_ttl_seconds)?;
             if db.templates.values().any(|item| {
                 item.waba_id == waba && item.name == draft.name && item.language == draft.language
             }) {
                 return Err(EngineError::TemplateExists);
             }
+            // Last: a flow_json button stores a new Flow.
+            let id = self.numeric_id()?;
+            let components = crate::flows::template_buttons(
+                self,
+                db,
+                events,
+                (waba, &draft.name),
+                draft.components,
+            )?;
             let template = Template {
                 waba_id: waba.into(),
-                id: self.numeric_id()?,
+                id,
                 name: draft.name,
                 language: draft.language,
                 category: draft.category,
                 parameter_format: draft.parameter_format,
                 status: Status::Pending,
-                components: draft.components,
+                components,
                 rejected_reason: None,
                 previous_status: None,
                 authentication: draft.authentication,
@@ -129,6 +139,7 @@ impl AppState {
                 template_components::check_upload(db, components)?;
             }
             let category = patch.category.unwrap_or(current.category);
+            template_components::validate_category(category, components)?;
             check_ttl(category, patch.message_send_ttl_seconds)?;
             // Meta clears the TTL when an automatic category update moves a template to a
             // category whose range it no longer fits; a manual change is treated the same.
@@ -137,6 +148,14 @@ impl AppState {
                     .message_send_ttl_seconds
                     .filter(|seconds| palomar_domain::templates::ttl_allowed(category, *seconds))
             });
+            let (waba, name) = (current.waba_id.clone(), current.name.clone());
+            // Last: a flow_json button stores a new Flow.
+            let components = patch
+                .components
+                .map(|components| {
+                    crate::flows::template_buttons(self, db, events, (&waba, &name), components)
+                })
+                .transpose()?;
             let template = db
                 .templates
                 .get_mut(id)
@@ -144,7 +163,7 @@ impl AppState {
             template.category = category;
             template.message_send_ttl_seconds = ttl;
             template.parameter_format = format;
-            if let Some(components) = patch.components {
+            if let Some(components) = components {
                 template.components = components;
             }
             if let Some(authentication) = patch.authentication {

@@ -174,7 +174,7 @@ impl TestCommand {
                 &self.waba_id,
                 phone,
                 &caller,
-                &call_id,
+                (&call_id, None),
                 timestamp,
             )),
             "terminate" => {
@@ -182,6 +182,7 @@ impl TestCommand {
                     timestamp: seconds(timestamp)?,
                     answered: None,
                     biz_opaque_callback_data: None,
+                    cta_payload: None,
                 };
                 Ok(terminate(
                     db,

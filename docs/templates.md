@@ -250,6 +250,48 @@ must belong to one business, and the token must cover both; otherwise the reques
 with code 100, also Palomar's choice. If the copies wouldn't fit in the 128-template
 bound, nothing is copied and the request fails with HTTP 429.
 
+### Flow, call and contact buttons
+
+`BUTTONS` may also hold these buttons. Meta gives no per-type limit for them; they
+count toward the 10 buttons.
+
+- `FLOW`, from Meta's [Flow templates](https://developers.facebook.com/documentation/business-messaging/whatsapp/flows/guides/flows-templates)
+  and [Send a Flow message](https://developers.facebook.com/documentation/business-messaging/whatsapp/flows/guides/sendingaflow)
+  pages: `text` (≤ 25) and exactly one of `flow_id`, `flow_name` or `flow_json`, with
+  optional `flow_action` (`navigate`, the default, or `data_exchange`) and
+  `navigate_screen`. `flow_id` and `flow_name` must name a published Flow of the WABA
+  without validation errors. `flow_json` must be valid, publishable Flow JSON and
+  becomes a new published Flow of the WABA. Meta doesn't say how that Flow is named, so
+  Palomar names it `<template name>_flow` under the `OTHER` category. The template
+  stores only the Flow's ID, as Meta describes, so later reads show `flow_id`.
+  `navigate_screen` must be an entry screen of the Flow. One page calls it optional,
+  defaulting to the first entry screen, and the other calls it required with
+  `navigate`, so Palomar treats it as optional. Palomar supports one `FLOW` button per
+  template, since a message keeps one frozen Flow; Meta documents no limit.
+  Invalid Flow references fail with code 100.
+- `VOICE_CALL`, from Meta's [call button messages](https://developers.facebook.com/documentation/business-messaging/whatsapp/calling/call-button-messages-deep-links):
+  optional `text` (≤ 20, default `Call Now`) and `ttl_minutes` of 1440 to 43200.
+- `REQUEST_CONTACT_INFO`, from Meta's [business-scoped user IDs](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids)
+  page: no other field. Meta documents no label, so any field is refused.
+
+### Call permission requests and limited-time offers
+
+A `MARKETING` or `UTILITY` template may end with `{"type":"call_permission_request"}`
+after a body and an optional header and footer, as Meta's [call permission request
+templates](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/utility-templates/utility-call-permission-request-templates)
+show. Meta says it "cannot be combined with other interactive components", so
+buttons and offers are refused.
+
+A [limited-time offer](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/marketing-templates/limited-time-offer-templates)
+template is `MARKETING` and has a
+`{"type":"limited_time_offer","limited_time_offer":{"text":…,"has_expiration":…}}`
+component with `text` ≤ 16. Its body holds at most 600 characters, its copy code
+example at most 15, and it has no footer and only an `IMAGE` or `VIDEO` header.
+Meta's creation table marks the copy code and URL buttons as required, but its send
+table treats the copy code as optional, so Palomar requires neither.
+
+Meta's lowercase spellings of these component types are kept on reads.
+
 Review jobs share the 256-slot pending-work budget with message lifecycles. Rapid
 edits/deletions may leave stale jobs until their deadlines; stale revisions and
 removed records cannot change state or emit decisions. Reset/shutdown cancels review
@@ -258,7 +300,9 @@ jobs, and template IDs are not reused. Reset clears templates and review capture
 The portal edits text components and previews the first example row as escaped text;
 unchanged body examples retain additional rows. Unsaved drafts survive status updates.
 Management and sending support text components and buttons with positional or named
-variables, media or location headers, and copy code authentication templates.
+variables, media or location headers, Flow, call and contact information buttons, call
+permission requests, limited-time offers, tap target overrides, and copy code
+authentication templates.
 **One-tap and zero-tap authentication templates, category reassignment,
 quality/category update webhooks, and Meta policy/rate-limit simulation remain pending.**
 The local workflow does not imply Meta approval; see the [template lifecycle reference](https://docs.aws.amazon.com/social-messaging/latest/userguide/managing-templates-console-detailed.html).
@@ -331,6 +375,42 @@ requires `{"type":"coupon_code","coupon_code":…}` of at most 20 characters. A
 (1–1024 characters, an emulator bound); without one, the tap reports the label, as
 in Meta's webhook example. Phone-number and fixed URL buttons take no component.
 The quick-reply shape follows pinned Pywa, since Meta's pages show no example.
+
+A `flow` button component takes an optional
+`{"type":"action","action":{"flow_token":…,"flow_action_data":{…}}}`; `flow_token`
+defaults to `unused`. The Flow opens as a Flow message would: Palomar freezes it into
+the message as `template.flow`, and the simulator user completes it the same way,
+with the same `nfm_reply` webhook. The Flow must still be published when the template
+is sent. A migrated template keeps opening the source WABA's Flow.
+
+A `voice_call` button component may omit `index`, as Meta's example does, and takes an
+optional `{"type":"ttl_minutes","ttl_minutes":…}` (1 to 43200) and
+`{"type":"payload","payload":…}` (at most 512 characters). Without a send value the
+template's `ttl_minutes` applies, else Meta's 10080. With calling off, the send fails
+with `138000`. Tapping the button in the simulator calls the business until the
+button expires, and the call's `connect` and `terminate` webhooks carry the payload
+as `cta_payload`. A `REQUEST_CONTACT_INFO` button takes no component; a tap shares
+the user's number with the same `contacts` webhook as the interactive request.
+
+A call permission request template follows the same rules as the interactive
+request: calling must be enabled, and both kinds count toward the same request
+limits. The user's answer is a `call_permission_reply` whose context is the template
+message.
+
+A limited-time offer send needs
+`{"type":"limited_time_offer","parameters":[{"type":"limited_time_offer","limited_time_offer":{"expiration_time_ms":…}}]}`
+with a positive UNIX time in milliseconds (`132000` when missing, `132012` when
+invalid), and the offer's coupon code holds at most 15 characters. The message keeps
+`template.limited_time_offer`; the simulator shows the expiration and hides the copy
+code once the offer has expired, as Meta describes.
+
+A [tap target override](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/tap-target-url-title-override)
+is a send component
+`{"type":"tap_target_configuration","parameters":[{"type":"tap_target_configuration","tap_target_configuration":[{"url":…,"title":…}]}]}`.
+Each entry needs an `http` or `https` `url` (≤ 2048, an emulator bound) and a
+`title`. Meta lists text, image and header-less templates, so other headers fail with
+`132012`. Meta requires a fully verified, high-quality account; every emulated account
+qualifies, so ineligibility isn't emulated. The simulator shows each title as a link.
 
 The simulator shows uploaded header media like a media message, a linked header as
 its URL without loading it, and a location header as its place.

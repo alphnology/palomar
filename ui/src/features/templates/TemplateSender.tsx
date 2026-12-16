@@ -95,7 +95,10 @@ function componentText(template: Template, kind: "HEADER" | "BODY") {
   return component && "text" in component ? (component.text ?? "") : "";
 }
 export function buttonLabel(button: TemplateButton): string {
-  return button.type === "COPY_CODE" ? "Copy offer code" : button.text;
+  if (button.type === "COPY_CODE") return "Copy offer code";
+  if (button.type === "REQUEST_CONTACT_INFO") return "Share phone number";
+  if (button.type === "VOICE_CALL") return button.text ?? "Call Now";
+  return button.text;
 }
 export function templateButtons(template: Template): TemplateButton[] {
   const component = template.components.find(
@@ -150,14 +153,35 @@ function buttonComponent(
     };
   return null;
 }
+// Meta requires a limited-time offer's expiration, in UNIX milliseconds, on every send.
+export function templateOffer(template: Template) {
+  const offer = template.components.find(
+    (component) => component.type === "limited_time_offer",
+  );
+  return offer?.type === "limited_time_offer" ? offer.limited_time_offer : null;
+}
 export function templateSendPayload(
   template: Template,
   to: string,
   header: string[],
   body: string[],
   buttons: string[] = [],
+  offerExpiration?: number,
 ) {
   const components = [
+    ...(templateOffer(template) && offerExpiration !== undefined
+      ? [
+          {
+            type: "limited_time_offer",
+            parameters: [
+              {
+                type: "limited_time_offer",
+                limited_time_offer: { expiration_time_ms: offerExpiration },
+              },
+            ],
+          },
+        ]
+      : []),
     ...(header.length
       ? [{ type: "header", parameters: headerParameters(template, header) }]
       : []),
@@ -348,6 +372,9 @@ function SendForm({
   const [headerValues, setHeaderValues] = useState<string[]>([]);
   const [bodyValues, setBodyValues] = useState<string[]>([]);
   const [buttonValues, setButtonValues] = useState<string[]>([]);
+  const [offerEnds, setOfferEnds] = useState("");
+  const offer = templateOffer(template);
+  const offerExpiration = offerEnds ? new Date(offerEnds).getTime() : undefined;
   const buttons = templateButtons(template);
   const header = template.components.find(
     (component) => component.type === "HEADER",
@@ -386,6 +413,7 @@ function SendForm({
         headerParams,
         bodyParams,
         buttonValues,
+        offerExpiration,
       ),
     );
   }
@@ -447,6 +475,18 @@ function SendForm({
             />
           </label>
         ))}
+        {offer && (
+          <label>
+            Offer code expires
+            <input
+              type="datetime-local"
+              required
+              value={offerEnds}
+              onChange={(event) => setOfferEnds(event.target.value)}
+              disabled={unavailable}
+            />
+          </label>
+        )}
         {buttons.map((button, index) => {
           const input = buttonInput(button, format);
           if (!input) return null;
@@ -454,14 +494,14 @@ function SendForm({
             button.type === "COPY_CODE"
               ? "Coupon code to copy"
               : input === "url"
-                ? `URL variable for “${button.text}”`
-                : `Optional payload for “${"text" in button ? button.text : ""}”`;
+                ? `URL variable for “${buttonLabel(button)}”`
+                : `Optional payload for “${buttonLabel(button)}”`;
           return (
             <label key={`button${index}`}>
               {label}
               <input
                 required={input !== "payload"}
-                maxLength={input === "coupon" ? 20 : 1024}
+                maxLength={input === "coupon" ? (offer ? 15 : 20) : 1024}
                 placeholder={
                   input === "payload"
                     ? "Defaults to the button label"
@@ -490,6 +530,7 @@ function SendForm({
           ) : (
             <strong>{header.format.toLowerCase()} header</strong>
           ))}
+        {offer && <strong>{offer.text}</strong>}
         <p>{templatePreview(body?.text ?? "", bodyParams, format)}</p>
         {footer && <small>{footer.text}</small>}
         {buttons.length > 0 && (
@@ -512,6 +553,7 @@ function SendForm({
               !value.trim() && !headerLabels[index]?.endsWith("(optional)"),
           ) ||
           bodyParams.some((value) => !value.trim()) ||
+          (offer !== null && offerExpiration === undefined) ||
           buttons.some(
             (button, index) =>
               ["url", "coupon"].includes(buttonInput(button, format) ?? "") &&

@@ -1,4 +1,4 @@
-import { isDelivered } from "../../lib/protocol/messages";
+import { isDelivered, messageFlow } from "../../lib/protocol/messages";
 import { useState, useEffect } from "react";
 import { Button, Dialog } from "../../components/ui/Primitives";
 import type { Message } from "../../protocol";
@@ -14,7 +14,7 @@ export function FlowMessage({
   reply: (body: object) => Promise<boolean>;
 }) {
   const [open, setOpen] = useState(false);
-  const flow = message.flow;
+  const flow = messageFlow(message);
   useEffect(() => {
     if (flow?.completed) setOpen(false);
   }, [flow?.completed]);

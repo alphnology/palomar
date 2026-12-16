@@ -7,12 +7,19 @@ const blank: Record<Kind, TemplateButton> = {
   URL: { type: "URL", text: "", url: "" },
   PHONE_NUMBER: { type: "PHONE_NUMBER", text: "", phone_number: "" },
   COPY_CODE: { type: "COPY_CODE", example: "" },
+  FLOW: { type: "FLOW", text: "", flow_id: "" },
+  // Meta's default label.
+  VOICE_CALL: { type: "VOICE_CALL", text: "Call Now" },
+  REQUEST_CONTACT_INFO: { type: "REQUEST_CONTACT_INFO" },
 };
 const names: Record<Kind, string> = {
   QUICK_REPLY: "Quick reply",
   URL: "Website link",
   PHONE_NUMBER: "Phone number",
   COPY_CODE: "Copy code",
+  FLOW: "Flow",
+  VOICE_CALL: "WhatsApp call",
+  REQUEST_CONTACT_INFO: "Share phone number",
 };
 
 // Meta's limits are checked by the server; the inputs bound their own lengths.
@@ -53,8 +60,8 @@ export function ButtonsEditor({
               Button {index + 1} label
               <input
                 required
-                maxLength={25}
-                value={button.text}
+                maxLength={button.type === "VOICE_CALL" ? 20 : 25}
+                value={button.text ?? ""}
                 disabled={disabled}
                 onChange={(event) =>
                   update(index, { ...button, text: event.target.value })
@@ -109,6 +116,42 @@ export function ButtonsEditor({
                 onChange={(event) =>
                   update(index, { ...button, phone_number: event.target.value })
                 }
+              />
+            </label>
+          )}
+          {button.type === "FLOW" && (
+            <label>
+              Button {index + 1} published Flow ID
+              <input
+                required
+                inputMode="numeric"
+                maxLength={64}
+                value={button.flow_id}
+                disabled={disabled}
+                onChange={(event) =>
+                  update(index, { ...button, flow_id: event.target.value })
+                }
+              />
+            </label>
+          )}
+          {button.type === "VOICE_CALL" && (
+            <label>
+              Button {index + 1} lifetime in minutes (optional, 1440 to 43200)
+              <input
+                type="number"
+                min={1440}
+                max={43200}
+                value={button.ttl_minutes ?? ""}
+                disabled={disabled}
+                onChange={(event) => {
+                  const { ttl_minutes: _, ...rest } = button;
+                  update(
+                    index,
+                    event.target.value
+                      ? { ...rest, ttl_minutes: Number(event.target.value) }
+                      : rest,
+                  );
+                }}
               />
             </label>
           )}

@@ -110,6 +110,21 @@ function namedExamples(value: unknown): boolean {
 function templateButton(value: unknown): boolean {
   if (!record(value)) return false;
   if (value.type === "COPY_CODE") return typeof value.example === "string";
+  if (value.type === "REQUEST_CONTACT_INFO") return true;
+  if (value.type === "VOICE_CALL")
+    return (
+      (value.text === undefined || typeof value.text === "string") &&
+      (value.ttl_minutes === undefined || integer(value.ttl_minutes))
+    );
+  if (value.type === "FLOW")
+    return (
+      typeof value.text === "string" &&
+      typeof value.flow_id === "string" &&
+      (value.flow_action === undefined ||
+        ["navigate", "data_exchange"].includes(String(value.flow_action))) &&
+      (value.navigate_screen === undefined ||
+        typeof value.navigate_screen === "string")
+    );
   if (typeof value.text !== "string") return false;
   if (value.type === "QUICK_REPLY") return true;
   if (value.type === "PHONE_NUMBER")
@@ -143,6 +158,14 @@ function templateComponent(value: unknown): value is TemplateComponent {
             strings(value.example.header_handle)) &&
           (value.example.header_text_named_params === undefined ||
             namedExamples(value.example.header_text_named_params))))
+    );
+  if (record(value) && value.type === "call_permission_request") return true;
+  if (record(value) && value.type === "limited_time_offer")
+    return (
+      record(value.limited_time_offer) &&
+      typeof value.limited_time_offer.text === "string" &&
+      (value.limited_time_offer.has_expiration === undefined ||
+        typeof value.limited_time_offer.has_expiration === "boolean")
     );
   if (!record(value) || typeof value.text !== "string") return false;
   if (value.type === "FOOTER") return true;
@@ -284,7 +307,8 @@ function call(value: unknown): value is Call {
       CALL_END_REASONS.includes(String(value.end_reason))) &&
     (value.answer_sdp === undefined || typeof value.answer_sdp === "string") &&
     (value.biz_opaque_callback_data === undefined ||
-      typeof value.biz_opaque_callback_data === "string")
+      typeof value.biz_opaque_callback_data === "string") &&
+    (value.cta_payload === undefined || typeof value.cta_payload === "string")
   );
 }
 function session(value: unknown): value is Session {
@@ -311,7 +335,24 @@ function renderedTemplate(value: unknown): value is RenderedTemplate {
     (value.buttons === undefined ||
       (Array.isArray(value.buttons) &&
         value.buttons.length <= 10 &&
-        value.buttons.every(renderedButton)))
+        value.buttons.every(renderedButton))) &&
+    (value.limited_time_offer === undefined ||
+      (record(value.limited_time_offer) &&
+        typeof value.limited_time_offer.text === "string" &&
+        (value.limited_time_offer.has_expiration === undefined ||
+          typeof value.limited_time_offer.has_expiration === "boolean") &&
+        integer(value.limited_time_offer.expiration_time_ms))) &&
+    (value.tap_target_configuration === undefined ||
+      (Array.isArray(value.tap_target_configuration) &&
+        value.tap_target_configuration.every(
+          (target) =>
+            record(target) &&
+            typeof target.url === "string" &&
+            typeof target.title === "string",
+        ))) &&
+    (value.call_permission_request === undefined ||
+      typeof value.call_permission_request === "boolean") &&
+    (value.flow === undefined || isSentFlow(value.flow))
   );
 }
 function headerAttachment(value: unknown): boolean {
@@ -340,7 +381,14 @@ function renderedButton(value: unknown): boolean {
   if (value.type === "copy_code") return typeof value.code === "string";
   if (value.type === "otp")
     return typeof value.text === "string" && typeof value.code === "string";
+  if (value.type === "request_contact_info") return true;
   if (typeof value.text !== "string") return false;
+  if (value.type === "flow") return true;
+  if (value.type === "voice_call")
+    return (
+      integer(value.ttl_minutes) &&
+      (value.payload === undefined || typeof value.payload === "string")
+    );
   if (value.type === "quick_reply") return typeof value.payload === "string";
   if (value.type === "url") return typeof value.url === "string";
   return (

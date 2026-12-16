@@ -93,11 +93,41 @@ enum SendComponent {
     #[serde(alias = "BUTTON")]
     Button {
         sub_type: ButtonSubType,
-        #[serde(deserialize_with = "button_index")]
-        index: usize,
+        /// Meta's call button example omits it; every other button needs it.
+        #[serde(default, deserialize_with = "button_index")]
+        index: Option<usize>,
         #[serde(default)]
         parameters: Vec<ButtonParameter>,
     },
+    #[serde(alias = "LIMITED_TIME_OFFER")]
+    LimitedTimeOffer { parameters: Vec<OfferParameter> },
+    #[serde(alias = "TAP_TARGET_CONFIGURATION")]
+    TapTargetConfiguration { parameters: Vec<TapTargetParameter> },
+}
+#[derive(Debug, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+enum OfferParameter {
+    LimitedTimeOffer { limited_time_offer: OfferExpiration },
+}
+/// Meta: the offer code's expiration as a UNIX timestamp in milliseconds.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OfferExpiration {
+    expiration_time_ms: i64,
+}
+#[derive(Debug, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+enum TapTargetParameter {
+    TapTargetConfiguration {
+        tap_target_configuration: Vec<TapTarget>,
+    },
+}
+/// Meta requires both; it gives no length limit for either.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TapTarget {
+    pub url: String,
+    pub title: String,
 }
 /// A header value: the same values as body text, or uploaded or linked media, or a
 /// location. Both shapes carry a `type` tag, so trying each in turn is unambiguous.
@@ -144,6 +174,10 @@ enum ButtonSubType {
     Url,
     #[serde(alias = "COPY_CODE")]
     CopyCode,
+    #[serde(alias = "FLOW")]
+    Flow,
+    #[serde(alias = "VOICE_CALL")]
+    VoiceCall,
 }
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
@@ -159,19 +193,39 @@ enum ButtonParameter {
     CouponCode {
         coupon_code: String,
     },
+    /// A Flow button's token and first-screen data.
+    Action {
+        action: FlowParameters,
+    },
+    /// A call button's lifetime, overriding the template's.
+    TtlMinutes {
+        ttl_minutes: i64,
+    },
+}
+/// Meta: `flow_token` defaults to "unused"; `flow_action_data` is the first screen's data.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FlowParameters {
+    #[serde(default)]
+    flow_token: Option<String>,
+    #[serde(default)]
+    flow_action_data: Option<serde_json::Value>,
 }
 /// Meta's examples give the zero-based index as both `"0"` and `1`.
-fn button_index<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<usize, D::Error> {
+fn button_index<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<usize>, D::Error> {
     match serde_json::Value::deserialize(deserializer)? {
         serde_json::Value::Number(number) => number.as_u64().and_then(|n| usize::try_from(n).ok()),
         serde_json::Value::String(text) => text.parse().ok(),
         _ => None,
     }
+    .map(Some)
     .ok_or_else(|| serde::de::Error::custom("Button index must be a non-negative integer."))
 }
 struct SentButton {
     sub_type: ButtonSubType,
-    index: usize,
+    index: Option<usize>,
     parameters: Vec<ButtonParameter>,
 }
 #[derive(Clone, Debug, Deserialize)]
@@ -259,6 +313,25 @@ pub(crate) struct RenderedTemplate {
     /// The template's custom TTL when the message was accepted; absent means the default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message_send_ttl_seconds: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limited_time_offer: Option<RenderedOffer>,
+    /// Turns the message into a tappable link with a custom title.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tap_target_configuration: Option<Vec<TapTarget>>,
+    /// The user may grant or decline permission to call, as with the interactive message.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub call_permission_request: bool,
+    /// The Flow a FLOW button opens, frozen at acceptance like a Flow message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flow: Option<Box<crate::flows::messaging::Sent>>,
+}
+/// A limited-time offer's heading and, when sent, its code's expiration.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub(crate) struct RenderedOffer {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_expiration: bool,
+    pub expiration_time_ms: i64,
 }
 impl RenderedTemplate {
     /// Seconds after acceptance during which Meta keeps trying to deliver.
@@ -310,7 +383,27 @@ pub(crate) enum RenderedButton {
         text: String,
         code: String,
     },
+    /// Opens the message's Flow.
+    Flow {
+        text: String,
+    },
+    /// Calls the business until `ttl_minutes` after delivery; a tap reports `payload`
+    /// as the call's `cta_payload`.
+    VoiceCall {
+        text: String,
+        ttl_minutes: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        payload: Option<String>,
+    },
+    /// Shares the user's phone number.
+    RequestContactInfo,
 }
+/// Meta: a call button lasts 10080 minutes (7 days) unless the send overrides it.
+pub(crate) const VOICE_CALL_DEFAULT_TTL_MINUTES: u32 = 10_080;
+/// Meta: a sent call button's `ttl_minutes` is 1 to 43200.
+const VOICE_CALL_SEND_TTL: std::ops::RangeInclusive<i64> = 1..=43_200;
+/// Meta: a call button's `payload` holds at most 512 characters.
+const VOICE_CALL_PAYLOAD_LIMIT: usize = 512;
 /// A simulated user's tap on a template quick-reply button, as Meta reports it.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -355,16 +448,19 @@ impl TemplateSend {
         if let Some(spec) = &template.authentication {
             return authentication(template, spec, self.components);
         }
-        let (header_params, body_params, sent_buttons) = split(self.components)?;
-        let (mut header, mut body, mut footer, mut buttons) = (None, None, None, Vec::new());
-        let (mut has_header, mut header_attachment) = (false, None);
+        let sent = split(self.components)?;
+        let mut rendered = RenderedTemplate::of(template);
+        let mut body = None;
+        let mut has_header = false;
+        let mut header_format = None;
         for component in &template.components {
             match component {
                 Component::Header { format, text, .. } => {
                     has_header = true;
-                    let parameters = header_params.as_deref().unwrap_or_default();
+                    header_format = Some(*format);
+                    let parameters = sent.header.as_deref().unwrap_or_default();
                     if *format == HeaderFormat::Text {
-                        header = Some(render(
+                        rendered.header = Some(render(
                             text.as_deref().unwrap_or_default(),
                             template.parameter_format,
                             &text_parameters(parameters)?,
@@ -372,48 +468,148 @@ impl TemplateSend {
                             "Header parameter count must match its template variables.",
                         )?);
                     } else {
-                        header_attachment = Some(attachment(*format, parameters, db, phone)?);
+                        rendered.header_attachment =
+                            Some(attachment(*format, parameters, db, phone)?);
                     }
                 }
                 Component::Body { text, .. } => {
                     body = Some(render(
                         text,
                         template.parameter_format,
-                        body_params.as_deref().unwrap_or_default(),
+                        sent.body.as_deref().unwrap_or_default(),
                         1024,
                         "Body parameter count must match its template variables.",
                     )?);
                 }
-                Component::Footer { text } => footer = Some(text.clone()),
+                Component::Footer { text } => rendered.footer = Some(text.clone()),
                 Component::Buttons { buttons: defined } => {
-                    buttons = render_buttons(template.parameter_format, defined, &sent_buttons)?;
+                    let (buttons, flow) =
+                        render_buttons(template, defined, &sent.buttons, db, phone)?;
+                    rendered.buttons = buttons;
+                    rendered.flow = flow.map(Box::new);
+                }
+                Component::CallPermissionRequest {} => rendered.call_permission_request = true,
+                Component::LimitedTimeOffer { limited_time_offer } => {
+                    rendered.limited_time_offer =
+                        Some(offer(limited_time_offer, sent.offer.as_deref())?);
                 }
             }
         }
-        if buttons.is_empty() && !sent_buttons.is_empty() {
-            return Err(SendError::ParameterFormat("This template has no buttons.").into());
-        }
-        if !has_header && header_params.is_some() {
-            return Err(
-                SendError::ParameterFormat("This template has no header component.").into(),
-            );
-        }
+        finish(&mut rendered, sent, has_header, header_format)?;
         let body = body.ok_or(SendError::Unavailable)?;
         Ok(MessageContent::Template {
             body,
-            template: RenderedTemplate {
-                id: template.id.clone(),
-                name: template.name.clone(),
-                language: template.language.clone(),
-                category: template.category,
-                header,
-                header_attachment,
-                footer,
-                buttons,
-                message_send_ttl_seconds: template.message_send_ttl_seconds,
-            },
+            template: rendered,
         })
     }
+}
+
+/// Checks send components the template has no place for, and applies a tap target.
+fn finish(
+    rendered: &mut RenderedTemplate,
+    sent: Split,
+    has_header: bool,
+    header_format: Option<HeaderFormat>,
+) -> Result<(), EngineError> {
+    if rendered.buttons.is_empty() && !sent.buttons.is_empty() {
+        return Err(SendError::ParameterFormat("This template has no buttons.").into());
+    }
+    if !has_header && sent.header.is_some() {
+        return Err(SendError::ParameterFormat("This template has no header component.").into());
+    }
+    if rendered.limited_time_offer.is_none() && sent.offer.is_some() {
+        return Err(SendError::ParameterFormat(
+            "This template has no limited_time_offer component.",
+        )
+        .into());
+    }
+    if let Some(parameters) = sent.tap_target {
+        // Meta: tap targets work with image, text and header-less templates.
+        if header_format
+            .is_some_and(|format| !matches!(format, HeaderFormat::Text | HeaderFormat::Image))
+        {
+            return Err(SendError::ParameterFormat(
+                "tap_target_configuration works only with image, text and header-less templates.",
+            )
+            .into());
+        }
+        rendered.tap_target_configuration = Some(tap_targets(parameters)?);
+    }
+    Ok(())
+}
+
+impl RenderedTemplate {
+    /// The template's identity with nothing rendered yet.
+    fn of(template: &crate::templates::Template) -> Self {
+        Self {
+            id: template.id.clone(),
+            name: template.name.clone(),
+            language: template.language.clone(),
+            category: template.category,
+            header: None,
+            header_attachment: None,
+            footer: None,
+            buttons: Vec::new(),
+            message_send_ttl_seconds: template.message_send_ttl_seconds,
+            limited_time_offer: None,
+            tap_target_configuration: None,
+            call_permission_request: false,
+            flow: None,
+        }
+    }
+}
+
+/// Meta requires the offer's expiration when sending, as a UNIX time in milliseconds.
+fn offer(
+    defined: &palomar_domain::templates::components::LimitedTimeOffer,
+    parameters: Option<&[OfferParameter]>,
+) -> Result<RenderedOffer, EngineError> {
+    match parameters {
+        Some(
+            [
+                OfferParameter::LimitedTimeOffer {
+                    limited_time_offer: OfferExpiration { expiration_time_ms },
+                },
+            ],
+        ) if *expiration_time_ms > 0 => Ok(RenderedOffer {
+            text: defined.text.clone(),
+            has_expiration: defined.expires(),
+            expiration_time_ms: *expiration_time_ms,
+        }),
+        None => Err(SendError::ParameterCount(
+            "A limited-time offer template requires its limited_time_offer expiration_time_ms when sending.",
+        )
+        .into()),
+        Some(_) => Err(SendError::ParameterFormat(
+            "limited_time_offer takes one parameter with a positive expiration_time_ms.",
+        )
+        .into()),
+    }
+}
+
+/// Meta requires a `url` and a `title` in each entry and documents no other limit.
+fn tap_targets(parameters: Vec<TapTargetParameter>) -> Result<Vec<TapTarget>, EngineError> {
+    const SHAPE: &str = "tap_target_configuration takes one parameter listing entries with an http or https url and a title.";
+    let mut parameters = parameters.into_iter();
+    let (
+        Some(TapTargetParameter::TapTargetConfiguration {
+            tap_target_configuration: targets,
+        }),
+        None,
+    ) = (parameters.next(), parameters.next())
+    else {
+        return Err(SendError::ParameterFormat(SHAPE).into());
+    };
+    let valid = |target: &TapTarget| {
+        parameter_text(&target.title)
+            && target.url.len() <= 2048
+            && reqwest::Url::parse(&target.url)
+                .is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
+    };
+    if targets.is_empty() || !targets.iter().all(valid) {
+        return Err(SendError::ParameterFormat(SHAPE).into());
+    }
+    Ok(targets)
 }
 
 /// An authentication send carries the code twice, as Meta requires: as the one body
@@ -425,9 +621,18 @@ fn authentication(
 ) -> Result<MessageContent, EngineError> {
     use palomar_domain::templates::authentication as auth;
     const SHAPE: &str = "An authentication template takes the code as one body text parameter and again as the url button's text parameter at index 0.";
-    let (header, body, buttons) = split(components)?;
-    if header.is_some() {
-        return Err(SendError::ParameterFormat("This template has no header component.").into());
+    let Split {
+        header,
+        body,
+        buttons,
+        offer,
+        tap_target,
+    } = split(components)?;
+    if header.is_some() || offer.is_some() || tap_target.is_some() {
+        return Err(SendError::ParameterFormat(
+            "An authentication template takes only body and url button parameters.",
+        )
+        .into());
     }
     let code = match body.as_deref() {
         Some(
@@ -452,7 +657,7 @@ fn authentication(
         [
             SentButton {
                 sub_type: ButtonSubType::Url,
-                index: 0,
+                index: Some(0),
                 parameters,
             },
         ] if matches!(parameters.as_slice(), [ButtonParameter::Text { text, parameter_name: None }] if text == code) =>
@@ -463,12 +668,6 @@ fn authentication(
     Ok(MessageContent::Template {
         body,
         template: RenderedTemplate {
-            id: template.id.clone(),
-            name: template.name.clone(),
-            language: template.language.clone(),
-            category: template.category,
-            header: None,
-            header_attachment: None,
             footer,
             buttons: vec![
                 RenderedButton::Otp {
@@ -481,31 +680,39 @@ fn authentication(
                     payload: auth::DID_NOT_REQUEST_PAYLOAD.into(),
                 },
             ],
-            message_send_ttl_seconds: template.message_send_ttl_seconds,
+            ..RenderedTemplate::of(template)
         },
     })
 }
 
-/// Separate header and body parameters from button components, rejecting repeats.
-fn split(components: Vec<SendComponent>) -> Result<SplitComponents, EngineError> {
-    let (mut header_params, mut body_params) = (None, None);
-    let mut sent_buttons: Vec<SentButton> = Vec::new();
+/// Separate the send components by kind, rejecting repeats.
+fn split(components: Vec<SendComponent>) -> Result<Split, EngineError> {
+    let mut split = Split::default();
     for component in components {
         let repeated = match component {
-            SendComponent::Header { parameters } => header_params.replace(parameters).is_some(),
-            SendComponent::Body { parameters } => body_params.replace(parameters).is_some(),
+            SendComponent::Header { parameters } => split.header.replace(parameters).is_some(),
+            SendComponent::Body { parameters } => split.body.replace(parameters).is_some(),
+            SendComponent::LimitedTimeOffer { parameters } => {
+                split.offer.replace(parameters).is_some()
+            }
+            SendComponent::TapTargetConfiguration { parameters } => {
+                split.tap_target.replace(parameters).is_some()
+            }
             SendComponent::Button {
                 sub_type,
                 index,
                 parameters,
             } => {
-                if sent_buttons.iter().any(|sent| sent.index == index) {
+                // Two buttons without an index both name the template's call button.
+                if split.buttons.iter().any(|sent| {
+                    sent.index == index && (index.is_some() || sent.sub_type == sub_type)
+                }) {
                     return Err(SendError::ParameterFormat(
                         "Each button index may occur only once.",
                     )
                     .into());
                 }
-                sent_buttons.push(SentButton {
+                split.buttons.push(SentButton {
                     sub_type,
                     index,
                     parameters,
@@ -519,13 +726,16 @@ fn split(components: Vec<SendComponent>) -> Result<SplitComponents, EngineError>
             );
         }
     }
-    Ok((header_params, body_params, sent_buttons))
+    Ok(split)
 }
-type SplitComponents = (
-    Option<Vec<HeaderParameter>>,
-    Option<Vec<TextParameter>>,
-    Vec<SentButton>,
-);
+#[derive(Default)]
+struct Split {
+    header: Option<Vec<HeaderParameter>>,
+    body: Option<Vec<TextParameter>>,
+    buttons: Vec<SentButton>,
+    offer: Option<Vec<OfferParameter>>,
+    tap_target: Option<Vec<TapTargetParameter>>,
+}
 
 impl ButtonReply {
     pub(crate) fn parse(params: &crate::params::Params) -> Result<Self, EngineError> {
@@ -574,34 +784,29 @@ impl ButtonReply {
     }
 }
 
-/// Check send-time button components against the template and render every button.
+/// Check send-time button components against the template and render every button,
+/// with the Flow a FLOW button opens.
 fn render_buttons(
-    format: ParameterFormat,
+    template: &crate::templates::Template,
     defined: &[Button],
     sent: &[SentButton],
-) -> Result<Vec<RenderedButton>, EngineError> {
-    for button in sent {
-        let matches = match defined.get(button.index) {
-            Some(Button::QuickReply { .. }) => button.sub_type == ButtonSubType::QuickReply,
-            Some(Button::Url { .. }) => button.sub_type == ButtonSubType::Url,
-            Some(Button::CopyCode { .. }) => button.sub_type == ButtonSubType::CopyCode,
-            Some(Button::PhoneNumber { .. }) | None => false,
-        };
-        if !matches {
-            return Err(SendError::ParameterFormat(
-                "Each button component needs the index and sub_type of a template button that takes parameters.",
-            )
-            .into());
-        }
-    }
-    defined
+    db: &Db,
+    phone: &str,
+) -> Result<(Vec<RenderedButton>, Option<crate::flows::messaging::Sent>), EngineError> {
+    let resolved = resolve_indexes(defined, sent)?;
+    let offer = template
+        .components
+        .iter()
+        .any(|component| matches!(component, Component::LimitedTimeOffer { .. }));
+    let mut flow = None;
+    let buttons = defined
         .iter()
         .enumerate()
         .map(|(index, button)| {
-            let parameters = sent
+            let parameters = resolved
                 .iter()
-                .find(|sent| sent.index == index)
-                .map(|sent| sent.parameters.as_slice());
+                .find(|(sent, _)| *sent == index)
+                .map(|(_, parameters)| *parameters);
             Ok(match button {
                 Button::QuickReply { text } => RenderedButton::QuickReply {
                     text: text.clone(),
@@ -618,62 +823,201 @@ fn render_buttons(
                         }
                     },
                 },
-                Button::Url { text, url, .. } => {
-                    let values = parameters
-                        .unwrap_or_default()
-                        .iter()
-                        .map(|parameter| match parameter {
-                            ButtonParameter::Text {
-                                text,
-                                parameter_name,
-                            } => Ok(TextParameter::Text {
-                                text: text.clone(),
-                                parameter_name: parameter_name.clone(),
-                            }),
-                            _ => Err(SendError::ParameterFormat(
-                                "A url button takes a text parameter.",
-                            )),
-                        })
-                        .collect::<Result<Vec<_>, _>>()?;
-                    RenderedButton::Url {
-                        text: text.clone(),
-                        url: render(
-                            url,
-                            format,
-                            &values,
-                            2000,
-                            "URL button parameter count must match its variable.",
-                        )?,
-                    }
-                }
+                Button::Url { text, url, .. } => RenderedButton::Url {
+                    text: text.clone(),
+                    url: render(
+                        url,
+                        template.parameter_format,
+                        &url_parameters(parameters.unwrap_or_default())?,
+                        2000,
+                        "URL button parameter count must match its variable.",
+                    )?,
+                },
                 Button::PhoneNumber { text, phone_number } => RenderedButton::PhoneNumber {
                     text: text.clone(),
                     phone_number: phone_number.clone(),
                 },
-                Button::CopyCode { .. } => match parameters {
-                    Some([ButtonParameter::CouponCode { coupon_code }])
-                        if parameter_text(coupon_code) && coupon_code.chars().count() <= 20 =>
-                    {
-                        RenderedButton::CopyCode {
-                            code: coupon_code.clone(),
-                        }
-                    }
-                    Some(_) => {
-                        return Err(SendError::ParameterFormat(
-                            "A copy_code button takes one coupon_code of 1 to 20 characters.",
-                        )
-                        .into());
-                    }
-                    None => {
-                        return Err(SendError::ParameterCount(
-                            "A COPY_CODE button requires its coupon_code when sending.",
-                        )
-                        .into());
-                    }
+                Button::CopyCode { .. } => RenderedButton::CopyCode {
+                    code: coupon_code(parameters, offer)?,
                 },
+                Button::Flow { text, .. } => {
+                    flow = Some(flow_button(button, parameters, db, phone)?);
+                    RenderedButton::Flow { text: text.clone() }
+                }
+                Button::VoiceCall { text, ttl_minutes } => {
+                    let (ttl, payload) = voice_call(parameters.unwrap_or_default())?;
+                    RenderedButton::VoiceCall {
+                        text: text
+                            .clone()
+                            .unwrap_or_else(|| template_components::VOICE_CALL_LABEL.into()),
+                        ttl_minutes: ttl
+                            .or(*ttl_minutes)
+                            .unwrap_or(VOICE_CALL_DEFAULT_TTL_MINUTES),
+                        payload,
+                    }
+                }
+                Button::RequestContactInfo {} => RenderedButton::RequestContactInfo,
             })
         })
+        .collect::<Result<Vec<_>, EngineError>>()?;
+    Ok((buttons, flow))
+}
+
+/// Each sent button's template index. Meta's call button example gives no index: it
+/// names the template's call button.
+fn resolve_indexes<'a>(
+    defined: &[Button],
+    sent: &'a [SentButton],
+) -> Result<Vec<(usize, &'a [ButtonParameter])>, EngineError> {
+    const MISMATCH: &str = "Each button component needs the index and sub_type of a template button that takes parameters.";
+    let mut resolved: Vec<(usize, &[ButtonParameter])> = Vec::with_capacity(sent.len());
+    for button in sent {
+        let index = button
+            .index
+            .or_else(|| {
+                (button.sub_type == ButtonSubType::VoiceCall).then(|| {
+                    defined
+                        .iter()
+                        .position(|defined| matches!(defined, Button::VoiceCall { .. }))
+                })?
+            })
+            .ok_or(SendError::ParameterFormat(MISMATCH))?;
+        let matches = match defined.get(index) {
+            Some(Button::QuickReply { .. }) => button.sub_type == ButtonSubType::QuickReply,
+            Some(Button::Url { .. }) => button.sub_type == ButtonSubType::Url,
+            Some(Button::CopyCode { .. }) => button.sub_type == ButtonSubType::CopyCode,
+            Some(Button::Flow { .. }) => button.sub_type == ButtonSubType::Flow,
+            Some(Button::VoiceCall { .. }) => button.sub_type == ButtonSubType::VoiceCall,
+            Some(Button::PhoneNumber { .. } | Button::RequestContactInfo {}) | None => false,
+        };
+        if !matches {
+            return Err(SendError::ParameterFormat(MISMATCH).into());
+        }
+        if resolved.iter().any(|(seen, _)| *seen == index) {
+            return Err(
+                SendError::ParameterFormat("Each button index may occur only once.").into(),
+            );
+        }
+        resolved.push((index, button.parameters.as_slice()));
+    }
+    Ok(resolved)
+}
+
+/// The Flow a FLOW button opens, with the send's optional `action` parameter.
+fn flow_button(
+    button: &Button,
+    parameters: Option<&[ButtonParameter]>,
+    db: &Db,
+    phone: &str,
+) -> Result<crate::flows::messaging::Sent, EngineError> {
+    let Button::Flow {
+        text,
+        flow_id,
+        flow_action,
+        navigate_screen,
+        ..
+    } = button
+    else {
+        return Err(SendError::Unavailable.into());
+    };
+    let action = match parameters {
+        None => FlowParameters::default(),
+        Some([ButtonParameter::Action { action }]) => FlowParameters {
+            flow_token: action.flow_token.clone(),
+            flow_action_data: action.flow_action_data.clone(),
+        },
+        Some(_) => {
+            return Err(
+                SendError::ParameterFormat("A flow button takes one action parameter.").into(),
+            );
+        }
+    };
+    crate::flows::messaging::template_flow(
+        db,
+        phone,
+        &crate::flows::messaging::TemplateFlow {
+            flow_id: flow_id.as_deref().unwrap_or_default(),
+            cta: text,
+            data_exchange: *flow_action
+                == Some(palomar_domain::templates::components::FlowAction::DataExchange),
+            screen: navigate_screen.as_deref(),
+            token: action.flow_token,
+            data: action.flow_action_data,
+        },
+    )
+}
+
+fn url_parameters(parameters: &[ButtonParameter]) -> Result<Vec<TextParameter>, EngineError> {
+    parameters
+        .iter()
+        .map(|parameter| match parameter {
+            ButtonParameter::Text {
+                text,
+                parameter_name,
+            } => Ok(TextParameter::Text {
+                text: text.clone(),
+                parameter_name: parameter_name.clone(),
+            }),
+            _ => Err(SendError::ParameterFormat("A url button takes a text parameter.").into()),
+        })
         .collect()
+}
+
+/// Meta: a copy code holds at most 20 characters, or 15 in a limited-time offer.
+fn coupon_code(parameters: Option<&[ButtonParameter]>, offer: bool) -> Result<String, EngineError> {
+    let limit = if offer {
+        template_components::OFFER_CODE_LIMIT
+    } else {
+        20
+    };
+    match parameters {
+        Some([ButtonParameter::CouponCode { coupon_code }])
+            if parameter_text(coupon_code) && coupon_code.chars().count() <= limit =>
+        {
+            Ok(coupon_code.clone())
+        }
+        Some(_) => Err(SendError::ParameterFormat(
+            "A copy_code button takes one coupon_code of 1 to 20 characters, or 15 in a limited-time offer.",
+        )
+        .into()),
+        None => Err(SendError::ParameterCount(
+            "A COPY_CODE button requires its coupon_code when sending.",
+        )
+        .into()),
+    }
+}
+
+/// A call button's optional `ttl_minutes` (1 to 43200) and `payload` (at most 512
+/// characters), each at most once.
+fn voice_call(
+    parameters: &[ButtonParameter],
+) -> Result<(Option<u32>, Option<String>), EngineError> {
+    const SHAPE: &str = "A voice_call button takes at most one ttl_minutes of 1 to 43200 and one payload of 1 to 512 characters.";
+    let (mut ttl, mut payload) = (None, None);
+    for parameter in parameters {
+        let repeated = match parameter {
+            ButtonParameter::TtlMinutes { ttl_minutes }
+                if VOICE_CALL_SEND_TTL.contains(ttl_minutes) =>
+            {
+                ttl.replace(
+                    u32::try_from(*ttl_minutes).map_err(|_| SendError::ParameterFormat(SHAPE))?,
+                )
+                .is_some()
+            }
+            ButtonParameter::Payload { payload: value }
+                if !value.trim().is_empty()
+                    && value.chars().count() <= VOICE_CALL_PAYLOAD_LIMIT
+                    && !value.chars().any(char::is_control) =>
+            {
+                payload.replace(value.clone()).is_some()
+            }
+            _ => true,
+        };
+        if repeated {
+            return Err(SendError::ParameterFormat(SHAPE).into());
+        }
+    }
+    Ok((ttl, payload))
 }
 
 fn text_parameters(parameters: &[HeaderParameter]) -> Result<Vec<TextParameter>, EngineError> {

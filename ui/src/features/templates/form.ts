@@ -20,6 +20,10 @@ export interface Fields {
   bodyExamples: string;
   footer: string;
   buttons: TemplateButton[];
+  // A call permission request or a limited-time offer, which Meta does not combine.
+  special: "none" | "call_permission_request" | "limited_time_offer";
+  offerText: string;
+  offerExpires: boolean;
 }
 export const empty: Fields = {
   name: "",
@@ -34,6 +38,9 @@ export const empty: Fields = {
   bodyExamples: "",
   footer: "",
   buttons: [],
+  special: "none",
+  offerText: "",
+  offerExpires: false,
 };
 export function fields(template?: Template): Fields {
   if (!template) return empty;
@@ -43,6 +50,12 @@ export function fields(template?: Template): Fields {
   );
   const body = template.components.find(
     (component) => component.type === "BODY",
+  );
+  const offer = template.components.find(
+    (component) => component.type === "limited_time_offer",
+  );
+  const permission = template.components.some(
+    (component) => component.type === "call_permission_request",
   );
   return {
     name: template.name,
@@ -62,6 +75,13 @@ export function fields(template?: Template): Fields {
     buttons: template.components.flatMap((component) =>
       component.type === "BUTTONS" ? component.buttons : [],
     ),
+    special: offer
+      ? "limited_time_offer"
+      : permission
+        ? "call_permission_request"
+        : "none",
+    offerText: offer?.limited_time_offer.text ?? "",
+    offerExpires: offer?.limited_time_offer.has_expiration ?? false,
   };
 }
 // Named examples pair each line with the variable at the same position, in order
@@ -82,7 +102,17 @@ export function templateComponents(
     | "bodyExamples"
     | "footer"
   > &
-    Partial<Pick<Fields, "buttons" | "headerFormat" | "headerHandle">>,
+    Partial<
+      Pick<
+        Fields,
+        | "buttons"
+        | "headerFormat"
+        | "headerHandle"
+        | "special"
+        | "offerText"
+        | "offerExpires"
+      >
+    >,
   original?: TemplateComponent[],
 ): TemplateComponent[] {
   const named = value.parameterFormat === "NAMED";
@@ -114,6 +144,15 @@ export function templateComponents(
           }
         : {}),
     });
+  // Meta's limited-time offer example places the offer before the body.
+  if (value.special === "limited_time_offer")
+    components.push({
+      type: "limited_time_offer",
+      limited_time_offer: {
+        text: value.offerText ?? "",
+        ...(value.offerExpires ? { has_expiration: true } : {}),
+      },
+    });
   const lines = value.bodyExamples.split("\n");
   components.push({
     type: "BODY",
@@ -140,5 +179,7 @@ export function templateComponents(
   if (value.footer) components.push({ type: "FOOTER", text: value.footer });
   if (value.buttons?.length)
     components.push({ type: "BUTTONS", buttons: value.buttons });
+  if (value.special === "call_permission_request")
+    components.push({ type: "call_permission_request" });
   return components;
 }

@@ -7,7 +7,7 @@ import {
   templateSendPayload,
   variableCount,
 } from "./TemplateSender";
-import { templateComponents } from "./form";
+import { fields, templateComponents } from "./form";
 import { Simulator } from "../../app";
 import { snapshot } from "../../test/fixtures";
 import { applyEvent, initialModel, parseEvent } from "../../protocol";
@@ -456,4 +456,61 @@ it("shows linked header media without loading it and location headers as places"
   expect(html).toContain("Sent by link; the simulator does not load it.");
   expect(html).not.toContain('src="https://shop.test/a.png"');
   expect(html).toContain("Philz Coffee");
+});
+
+it("keeps offer and permission components and sends the offer's expiration", () => {
+  const base = {
+    parameterFormat: "POSITIONAL" as const,
+    header: "",
+    headerExample: "",
+    body: "Use the code",
+    bodyExamples: "",
+    footer: "",
+  };
+  const offerComponents = templateComponents({
+    ...base,
+    special: "limited_time_offer",
+    offerText: "Expiring offer!",
+    offerExpires: true,
+    buttons: [{ type: "COPY_CODE", example: "CARIBE25" }],
+  });
+  expect(offerComponents[0]).toEqual({
+    type: "limited_time_offer",
+    limited_time_offer: { text: "Expiring offer!", has_expiration: true },
+  });
+  const offer: Template = {
+    ...template,
+    category: "MARKETING",
+    components: offerComponents,
+  };
+  expect(fields(offer)).toMatchObject({
+    special: "limited_time_offer",
+    offerText: "Expiring offer!",
+    offerExpires: true,
+  });
+  const payload = templateSendPayload(
+    offer,
+    "15551230001",
+    [],
+    [],
+    ["CARIBE25"],
+    1698562800000,
+  );
+  expect(payload.template.components?.[0]).toEqual({
+    type: "limited_time_offer",
+    parameters: [
+      {
+        type: "limited_time_offer",
+        limited_time_offer: { expiration_time_ms: 1698562800000 },
+      },
+    ],
+  });
+  const permission = templateComponents({
+    ...base,
+    special: "call_permission_request",
+  });
+  expect(permission.at(-1)).toEqual({ type: "call_permission_request" });
+  expect(fields({ ...template, components: permission }).special).toBe(
+    "call_permission_request",
+  );
 });
