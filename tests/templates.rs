@@ -202,7 +202,6 @@ async fn lists_filter_and_page_forward_without_leaking_tokens_or_host_headers() 
     assert_eq!(filtered["data"].as_array().unwrap().len(), 1);
     for query in [
         "limit=0",
-        "limit=101",
         "limit=abc",
         "after=bad",
         "before=bad",
@@ -831,4 +830,99 @@ async fn template_management_errors_use_metas_codes() {
     }
     // Other languages of the same name are separate templates.
     create(&app, "order_ready", "es").await;
+}
+
+#[tokio::test]
+async fn templates_page_backward_with_filters_and_allow_limits_above_one_hundred() {
+    let app = manual();
+    let mut ids = Vec::new();
+    for name in [
+        "offer_a", "other", "offer_b", "offer_c", "offer_d", "offer_e",
+    ] {
+        let id = create(&app, name, "en_US").await;
+        review(&app, &id, "APPROVED").await;
+        if name.starts_with("offer") {
+            ids.push(id);
+        }
+    }
+    let first = call(&app, Method::GET, &format!("{WABA}?name=offer&language=en_US&category=UTILITY&status=APPROVED&fields=name&limit=2&access_token=private-token"), None).await.1;
+    let uri = |page: &Value, relation: &str| {
+        let url = reqwest::Url::parse(page["paging"][relation].as_str().unwrap()).unwrap();
+        assert_eq!(url.host_str(), Some("127.0.0.1"));
+        assert!(!url.as_str().contains("private-token"));
+        for filter in ["name", "language", "category", "status", "fields", "limit"] {
+            assert!(url.query_pairs().any(|(key, _)| key == filter));
+        }
+        format!("{}?{}", url.path(), url.query().unwrap())
+    };
+    let second = call(&app, Method::GET, &uri(&first, "next"), None).await.1;
+    assert_eq!(second["data"][0]["id"], ids[2]);
+    assert_eq!(second["data"][1]["id"], ids[3]);
+    assert_eq!(
+        call(&app, Method::GET, &uri(&second, "previous"), None)
+            .await
+            .1,
+        first
+    );
+    let third = call(&app, Method::GET, &uri(&second, "next"), None).await.1;
+    assert_eq!(third["data"][0]["id"], ids[4]);
+    assert!(third["paging"].get("next").is_none());
+    assert_eq!(
+        call(&app, Method::GET, &uri(&third, "previous"), None)
+            .await
+            .1,
+        second
+    );
+    call(&app, Method::DELETE, &format!("{WABA}?name=offer_b"), None).await;
+    assert_eq!(
+        call(&app, Method::GET, &uri(&first, "next"), None).await.1["data"],
+        second["data"]
+    );
+    let before = first["paging"]["cursors"]["before"].as_str().unwrap();
+    assert_eq!(
+        call(&app, Method::GET, &format!("{WABA}?before={before}"), None)
+            .await
+            .1,
+        json!({"data":[]})
+    );
+    let (status, all) = call(
+        &app,
+        Method::GET,
+        &format!("{WABA}?limit=18446744073709551615"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(all["data"].as_array().unwrap().len(), 5);
+    assert_eq!(
+        call(
+            &app,
+            Method::GET,
+            &format!("{WABA}?after={before}&before={before}"),
+            None
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+    let other = call(
+        &app,
+        Method::POST,
+        "/_palomar/wabas",
+        Some(json!({"name":"Other account"})),
+    )
+    .await
+    .1;
+    let other_id = other["data"]["id"].as_str().unwrap();
+    assert_eq!(
+        call(
+            &app,
+            Method::GET,
+            &format!("/v26.0/{other_id}/message_templates?after={before}"),
+            None
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
 }

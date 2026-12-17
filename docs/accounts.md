@@ -312,7 +312,20 @@ Meta's `https://wa.me/message/CODE` link. To preview a code locally, open
 `/simulator?qr=CODE` (the portal's QR links do this): the saved message loads into
 simulated users' composers, and the user must click send. This is QR metadata management and a local preview flow: **PNG/SVG QR image
 rendering is not implemented**. Image generation/field requests return an explicit
-Graph error. List pagination remains pending; block-list/QR paging parameters are rejected rather than ignored.
+Graph error.
+
+Block-list and QR collection reads support `limit`, `after`, and `before`.
+QR pages contain 1–25 records (default 25), ordered newest first with a stable
+code tie-breaker. Block pages use ascending normalized WhatsApp IDs; their default
+page size is 25, a local default because Meta does not specify one. Any positive
+unsigned 64-bit block limit is accepted and bounded by retained records.
+Nonempty pages include `paging.cursors`; `next` and `previous` links appear when
+another page exists in that direction. Links use the configured public origin,
+preserve QR `fields`/`code` filters, and exclude access credentials. Cursors are
+bound to the collection and phone; malformed or foreign-phone cursors and requests
+with both directions are rejected. Paging is a live view: deleted anchors remain
+usable, but concurrent changes can affect subsequent pages. Empty results omit
+paging. Individual QR routes keep their existing envelope and do not accept paging.
 
 `GET /{version}/{waba}/phone_numbers` paginates owned numbers in stable ID order.
 `limit` is 1–100 (default 25); `after` is the cursor from the preceding page.

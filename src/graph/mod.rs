@@ -12,6 +12,7 @@ mod media;
 mod messages;
 mod migration;
 mod nodes;
+mod pagination;
 mod phone;
 mod phone_numbers;
 pub(crate) mod qr;
@@ -264,7 +265,7 @@ async fn dispatch(
             .map_err(|error| GraphError::engine(trace, error));
     }
     if matches!(kind, NodeKind::Phone)
-        && let Some(response) = phone_resource(state, trace, id, edge, &method, &params)
+        && let Some(response) = phone_resource(state, trace, version, id, edge, &method, &params)
     {
         return response;
     }
@@ -298,13 +299,14 @@ async fn dispatch(
 fn phone_resource(
     state: &AppState,
     trace: &RequestId,
+    version: &str,
     id: &str,
     edge: Option<&str>,
     method: &Method,
     params: &Params,
 ) -> Option<Result<Json<Value>, GraphError>> {
     let result = if edge == Some("block_users") {
-        blocks::dispatch(state, id, method, params)
+        blocks::dispatch(state, version, id, method, params)
     } else if edge == Some("conversational_automation") {
         automation::dispatch(state, id, method, params)
     } else if edge == Some("settings") {
@@ -318,7 +320,7 @@ fn phone_resource(
     } else if edge == Some("call_permissions") {
         calls::permissions(state, id, method, params)
     } else if edge == Some("message_qrdls") {
-        qr::dispatch(state, id, None, method, params)
+        qr::dispatch(state, version, id, None, method, params)
     } else if phone::handles(edge, method) {
         phone::dispatch(state, id, edge, method, params)
     } else if edge.is_none() && *method == Method::GET && params.fields().is_some() {

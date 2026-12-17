@@ -329,11 +329,6 @@ fn list(
     waba: &str,
     params: &Params,
 ) -> Result<Value, EngineError> {
-    if params.value("before").is_some() {
-        return Err(EngineError::Invalid(
-            "Backward template pagination is not implemented; use after.",
-        ));
-    }
     let name = params.string("name")?;
     let language = params.string("language")?;
     let category = params.string("category")?.map(category).transpose()?;
@@ -344,18 +339,6 @@ fn list(
                 .map_err(|_| EngineError::Invalid("Unknown template status filter."))
         })
         .transpose()?;
-    let limit = params
-        .value("limit")
-        .map(|value| {
-            value
-                .as_u64()
-                .or_else(|| value.as_str().and_then(|text| text.parse().ok()))
-                .filter(|value| (1..=100).contains(value))
-                .ok_or(EngineError::Invalid("limit must be between 1 and 100."))
-        })
-        .transpose()?
-        .unwrap_or(25);
-    let after = params.string("after")?.map(parse_cursor).transpose()?;
     let db = state.inner.db.read();
     let candidates = db
         .templates
@@ -368,47 +351,20 @@ fn list(
                 && status.is_none_or(|status| item.status == status)
         })
         .collect::<Vec<_>>();
-    let items = candidates
-        .iter()
-        .copied()
-        .filter(|item| after.is_none_or(|after| item.id.as_str() > after))
-        .take(usize::try_from(limit).map_err(|_| EngineError::Invalid("Invalid page size."))?)
-        .collect::<Vec<_>>();
-    let data = items
-        .iter()
-        .map(|item| selected(item, params.fields()))
+    let entries = candidates
+        .into_iter()
+        .map(|item| selected(item, params.fields()).map(|value| (item.id.clone(), value)))
         .collect::<Result<Vec<_>, _>>()?;
-    let mut result = json!({"data":data});
-    if let (Some(first), Some(last)) = (items.first(), items.last()) {
-        result["paging"] = json!({"cursors":{"before":cursor(&first.id),"after":cursor(&last.id)}});
-        if candidates.iter().any(|item| item.id > last.id) {
-            let mut url = reqwest::Url::parse(&format!(
-                "{}/{version}/{waba}/message_templates",
-                state.inner.config.base_url()
-            ))
-            .map_err(|_| EngineError::Invalid("Invalid pagination origin."))?;
-            {
-                let mut pairs = url.query_pairs_mut();
-                pairs
-                    .append_pair("after", &cursor(&last.id))
-                    .append_pair("limit", &limit.to_string());
-                for key in ["name", "language", "category", "status", "fields"] {
-                    if let Some(value) = params.string(key)? {
-                        pairs.append_pair(key, value);
-                    }
-                }
-            }
-            result["paging"]["next"] = json!(url.as_str());
-        }
+    super::pagination::Collection {
+        version,
+        owner: waba,
+        edge: "message_templates",
+        maximum: None,
+        filters: &["name", "language", "category", "status", "fields"],
     }
-    Ok(result)
+    .page(state, params, entries)
 }
+
 pub(super) fn cursor(id: &str) -> String {
     format!("palomar-template-{id}")
-}
-fn parse_cursor(value: &str) -> Result<&str, EngineError> {
-    value
-        .strip_prefix("palomar-template-")
-        .filter(|id| id.len() == 16 && id.bytes().all(|byte| byte.is_ascii_digit()))
-        .ok_or(EngineError::Invalid("Invalid template pagination cursor."))
 }
