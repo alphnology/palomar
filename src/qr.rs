@@ -1,5 +1,7 @@
-//! QR records use Meta's code and link formats; image rendering remains explicitly
-//! unsupported. The portal opens a code in the simulator from the code itself.
+//! QR records use Meta's code and link formats. PNG/SVG images encode the saved
+//! deep link; the portal opens a code in the simulator from the code itself.
+
+pub(crate) mod images;
 
 use crate::{engine::EngineError, events::EventKind, state::AppState};
 use serde::{Deserialize, Serialize};

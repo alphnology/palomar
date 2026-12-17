@@ -3,10 +3,10 @@
 mod authentication;
 mod automation;
 mod blocks;
-mod calling;
 mod calls;
 mod commerce;
 mod compliance;
+mod contact_book;
 mod flows;
 mod media;
 mod messages;
@@ -16,9 +16,11 @@ mod pagination;
 mod phone;
 mod phone_numbers;
 pub(crate) mod qr;
+mod settings;
 mod subscriptions;
 mod template_groups;
 mod templates;
+mod usernames;
 mod waba;
 
 use axum::{
@@ -141,6 +143,16 @@ async fn dispatch(
         .read()
         .kind_of(id)
         .ok_or_else(|| GraphError::invalid(trace, "The requested object does not exist."))?;
+    if kind == NodeKind::Phone
+        && edge.is_none()
+        && method == Method::POST
+        && params.contains("username")
+    {
+        return Err(GraphError::invalid(
+            trace,
+            "Use the dedicated /{phone}/username edge to change a business username.",
+        ));
+    }
     if kind == NodeKind::Phone && edge == Some("whatsapp_business_encryption") {
         return crate::flows::endpoint::key(state, trace, id, &method, &params)
             .await
@@ -305,12 +317,16 @@ fn phone_resource(
     method: &Method,
     params: &Params,
 ) -> Option<Result<Json<Value>, GraphError>> {
-    let result = if edge == Some("block_users") {
+    let result = if let Some(edge @ ("username" | "username_suggestions")) = edge {
+        usernames::dispatch(state, id, edge, method, params)
+    } else if edge == Some("contact_book") {
+        contact_book::dispatch(state, id, method, params)
+    } else if edge == Some("block_users") {
         blocks::dispatch(state, version, id, method, params)
     } else if edge == Some("conversational_automation") {
         automation::dispatch(state, id, method, params)
     } else if edge == Some("settings") {
-        calling::dispatch(state, id, method, params)
+        settings::dispatch(state, version, id, method, params)
     } else if edge == Some("business_compliance_info") {
         compliance::dispatch(state, id, method, params)
     } else if edge == Some("whatsapp_commerce_settings") {

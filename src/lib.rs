@@ -8,6 +8,7 @@ mod call_webhooks;
 mod calls;
 pub mod clock;
 pub mod config;
+mod contact_book;
 mod contacts;
 mod control;
 mod credentials;
@@ -37,6 +38,7 @@ mod rich_messages;
 mod sessions;
 mod settings;
 pub mod state;
+mod storage;
 mod subscriptions;
 mod template_components;
 mod template_groups;
@@ -45,6 +47,7 @@ mod templates;
 pub mod transport;
 mod ui;
 mod uploads;
+mod usernames;
 mod users;
 mod webhook;
 mod webhook_console;
@@ -147,6 +150,7 @@ pub fn router(state: AppState) -> Router {
             post(control::review_template),
         )
         .route("/_media/{id}", get(media::download))
+        .route("/_qr/{phone}/{code}/{format}", get(qr::images::download))
         .route(
             "/_palomar/faults",
             get(control::faults)
@@ -243,6 +247,9 @@ async fn record_request(
                     | "verify_code"
                     | "whatsapp_business_profile"
                     | "block_users"
+                    | "contact_book"
+                    | "username"
+                    | "username_suggestions"
                     | "message_qrdls"
             )
         })

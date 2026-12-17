@@ -161,6 +161,17 @@ writes version 2. Keep this backup and the media directory with the older binary
 when rolling back: older binaries cannot read version-2 manifests. Conflicting or
 missing owners fail validation without partially restoring state.
 
+Contact-book entries persist privately in the optional checkpoint `contact_book`
+field, grouped by business portfolio. Older checkpoints without that field start
+with an empty book; history is not used to repopulate it. Restore checks portfolio
+ownership, phone/BSUID pairs and the 2,048-entry per-portfolio bound before changing
+live state. Public snapshots and live events do not expose this private field.
+
+Per-phone in-country storage configuration and business username/change-history
+records persist in optional private checkpoint fields. They are absent from public
+snapshots/SSE. Older checkpoints start without those settings; username restoration
+checks phone ownership, global uniqueness, and bounded nonfuture change timestamps.
+
 ## Token introspection
 
 `GET /{version}/debug_token?input_token=...` implements the

@@ -1,9 +1,10 @@
-//! QR management supports collection and individual reads without fabricating image URLs.
+//! QR management supports collection/individual reads and local PNG/SVG images.
 
 use crate::{
     engine::EngineError,
     errors::GraphError,
     params::Params,
+    qr::images::Format,
     state::{AppState, RequestId},
 };
 use axum::{
@@ -43,15 +44,11 @@ pub(super) fn dispatch(
     if !state.inner.db.read().phone_numbers.contains_key(phone) {
         return Err(EngineError::Invalid("Unknown business phone number."));
     }
-    if params.value("generate_qr_image").is_some()
-        || params
-            .fields()
-            .is_some_and(|fields| fields.contains("qr_image_url"))
-    {
-        return Err(EngineError::Invalid(
-            "QR image rendering is not implemented; omit image fields to manage local preview links.",
-        ));
-    }
+    let generated = params
+        .string("generate_qr_image")?
+        .map(Format::parse)
+        .transpose()?;
+    let image = image_field(params.fields())?;
     let query_code = params.string("code")?;
     if path_code.is_some() && query_code.is_some_and(|code| Some(code) != path_code) {
         return Err(EngineError::Invalid("Conflicting QR code identifiers."));
@@ -74,32 +71,15 @@ pub(super) fn dispatch(
                 .values()
                 .filter(|qr| qr.phone_number_id == phone && code.is_none_or(|code| code == qr.code))
                 .collect::<Vec<_>>();
-            let mut data = codes
+            let data = codes
                 .into_iter()
                 .map(|qr| {
                     (
                         format!("{:020}.{}", u64::MAX - qr.sequence(), qr.code),
-                        view(qr),
+                        view(state, qr, image),
                     )
                 })
                 .collect::<Vec<_>>();
-            if let Some(fields) = params.fields()
-                && fields.split(',').any(|field| {
-                    !matches!(field.trim(), "code" | "prefilled_message" | "deep_link_url")
-                })
-            {
-                return Err(EngineError::Invalid("Unknown QR code field."));
-            }
-            if let Some(fields) = params.fields() {
-                let selected: Vec<_> = fields.split(',').map(str::trim).collect();
-                for (_, value) in &mut data {
-                    if let Some(object) = value.as_object_mut() {
-                        object.retain(|key, _| {
-                            key == "deep_link_url" || selected.contains(&key.as_str())
-                        });
-                    }
-                }
-            }
             if path_code.is_some() {
                 if ["limit", "before", "after"]
                     .iter()
@@ -124,7 +104,7 @@ pub(super) fn dispatch(
         }
         Method::POST => state
             .save_qr(phone, code, params.required("prefilled_message")?)
-            .map(|qr| view(&qr)),
+            .map(|qr| view(state, &qr, generated)),
         Method::DELETE => {
             state.delete_qr(
                 phone,
@@ -136,6 +116,35 @@ pub(super) fn dispatch(
     }
 }
 
-fn view(qr: &crate::qr::QrCode) -> Value {
-    json!({"code":qr.code,"prefilled_message":qr.prefilled_message,"deep_link_url":qr.deep_link_url})
+fn view(state: &AppState, qr: &crate::qr::QrCode, format: Option<Format>) -> Value {
+    let mut value = json!({"code":qr.code,"prefilled_message":qr.prefilled_message,"deep_link_url":qr.deep_link_url});
+    if let Some(format) = format {
+        value["qr_image_url"] = json!(format.url(state, qr));
+    }
+    value
+}
+
+fn image_field(fields: Option<&str>) -> Result<Option<Format>, EngineError> {
+    let mut format = None;
+    for field in fields
+        .into_iter()
+        .flat_map(|fields| fields.split(','))
+        .map(str::trim)
+    {
+        let selected = match field {
+            "code" | "prefilled_message" | "deep_link_url" => continue,
+            "qr_image_url.format(PNG)" => Format::Png,
+            "qr_image_url.format(SVG)" => Format::Svg,
+            _ => {
+                return Err(EngineError::Parameter(
+                    "Unknown QR code field or image format.",
+                ));
+            }
+        };
+        if format.is_some_and(|format| format != selected) {
+            return Err(EngineError::Parameter("Request only one QR image format."));
+        }
+        format = Some(selected);
+    }
+    Ok(format)
 }

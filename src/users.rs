@@ -8,7 +8,7 @@ use palomar_domain::bsuid;
 use crate::{engine::EngineError, model::Db};
 
 impl Db {
-    fn bsuid_scope<'a>(&'a self, waba_id: &'a str) -> &'a str {
+    pub(crate) fn bsuid_scope<'a>(&'a self, waba_id: &'a str) -> &'a str {
         self.wabas
             .get(waba_id)
             .map(|waba| waba.business_id.as_str())
@@ -35,6 +35,12 @@ impl Db {
             .keys()
             .chain(self.blocked_users.values().flatten())
             .chain(self.messages.iter().map(|message| &message.wa_id))
+            .chain(
+                self.contact_book
+                    .get(self.bsuid_scope(waba_id))
+                    .into_iter()
+                    .flat_map(|book| book.values()),
+            )
             .find(|wa_id| self.user_id(waba_id, wa_id).as_deref() == Some(value))
             .cloned()
             .ok_or(EngineError::Invalid(

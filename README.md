@@ -169,7 +169,7 @@ verification, real template review and pricing happen only there.
 | Webhooks | Verification, app, WABA and phone callbacks, signatures, retries, journal, synthetic test events | [Webhooks](docs/webhooks.md) |
 | Calling | Call settings, user and business-initiated calls, call permissions, `calls` webhooks; signaling only, no audio | [API coverage](docs/api-coverage.md) |
 | Accounts and numbers | Businesses, WABAs, number registration and verification, display names, business profiles | [Accounts](docs/accounts.md) |
-| More | Conversational automation, blocking, QR codes, business-scoped user IDs, scoped credentials | [API coverage](docs/api-coverage.md) |
+| More | Conversational automation, blocking, QR codes, contact book, business usernames, business-scoped user IDs, scoped credentials | [API coverage](docs/api-coverage.md) |
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/portal-dark.png">

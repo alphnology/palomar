@@ -270,5 +270,41 @@ Known limits, since Meta documents the format but not these cases:
 - A checkpoint saved before this change may hold a simulated user whose number has
   no country. Their webhooks carry no BSUID fields, although Meta includes a BSUID
   in every messages webhook. Delete such users; they cannot be recreated.
-- Usernames, parent BSUIDs (`US.ENT.…`, rejected with `131009`) and the contact book
-  are not emulated. Authentication templates sent with `recipient` fail with `131062`.
+- Simulated-user usernames and parent BSUIDs (`US.ENT.…`, rejected with `131009`) are
+  not emulated. [Business usernames](accounts.md#business-usernames) have dedicated
+  set/read/delete edges. Authentication templates sent with `recipient` fail with `131062`.
+
+
+## Contact book
+
+Palomar follows [Meta's contact-book guide](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids#contact-book) for presence checks and deletion.
+
+`GET /{phone}/contact_book?messaging_product=whatsapp&bsuid=US.…` returns
+`{"messaging_product":"whatsapp","contacts":[{"bsuid":"US.…","present":true}]}`.
+`DELETE` on the same URL returns
+`{"messaging_product":"whatsapp","success":true,"deleted":true}` if an entry
+existed, or `deleted:false` otherwise. Unknown and foreign-portfolio BSUIDs return
+successful misses. Each request takes one standard BSUID; parent BSUIDs fail with
+`131009`. Missing or malformed parameters fail with `100` (these error codes are
+local choices; Meta documents no error table for this edge).
+
+Entries are shared by every WABA/phone in a business portfolio. Accepted outbound
+messages/calls addressed by phone number and nonblocked inbound messages/calls add
+entries. Sends/calls addressed only by BSUID do not add phone knowledge; Meta's
+contact-book guide only specifies phone-number interactions. Failed validation and
+blocked inbound messages do not add entries. A later phone interaction recreates a
+deleted entry. Deletion does not delete the simulated user, retained messages, or
+BSUID identity. The API is subject to the phone's usual Graph authorization; reads
+work with read-only credentials and deletion requires write access.
+
+The book persists privately in checkpoints, survives message eviction/session
+deletion, and is cleared by reset or portfolio deletion. Older checkpoints start
+with an empty book; retained history is not backfilled. Palomar bounds each portfolio
+to 2,048 contacts (the combined user/message budgets); at capacity, interactions
+with existing contacts work, and adding a new one requires deleting an entry.
+Users whose phone numbers cannot carry a BSUID are not recorded.
+
+Simulated users have no usernames and always share their phone numbers, so deleting
+an entry does not suppress webhook phone/BSUID fields. The username privacy behavior
+and 30-day phone-number cache in Meta's guide remain outside this subset. There is
+no contact-book list/create API or UI; interactions populate it automatically.
