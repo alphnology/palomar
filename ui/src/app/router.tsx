@@ -23,7 +23,7 @@ export const pages = [
 export type Page = (typeof pages)[number];
 export type ChatView = "web" | "mobile";
 export interface Route {
-  surface: "portal" | "simulator" | "user";
+  surface: "portal" | "simulator" | "user" | "flow-preview";
   page: Page;
   waba: string;
   invalid: boolean;
@@ -35,6 +35,9 @@ export interface Route {
   phone?: string;
   /** A local QR preview whose message prefills its business number's chat. */
   qr?: string;
+  /** The Flow and token a Graph `preview` link opens. */
+  flow?: string;
+  token?: string;
 }
 export function routeFor(input: string): Route {
   const [path = "/portal", query = ""] = input.split("?", 2);
@@ -71,6 +74,18 @@ export function routeFor(input: string): Route {
       ...(qr ? { qr } : {}),
       invalid:
         !/^\d{5,20}$/.test(id) || (waba !== "" && !/^\d{1,32}$/.test(waba)),
+    };
+  }
+  // The link a Flow's Graph `preview` field returns.
+  const preview = /^\/portal\/flows\/(\d{1,32})\/preview\/?$/.exec(path);
+  if (preview) {
+    const token = new URLSearchParams(query).get("token") ?? "";
+    return {
+      ...base,
+      surface: "flow-preview",
+      flow: preview[1]!,
+      token,
+      invalid: !/^[0-9a-f]{32}$/.test(token),
     };
   }
   if (path === "/portal" || path === "/portal/" || path === "/") return base;

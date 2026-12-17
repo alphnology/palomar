@@ -155,6 +155,10 @@ Local administration and SSE use `/_palomar/*`.
 - `POST /{version}/{waba}/migrate_message_templates`: copy approved templates from a
   WABA of the same business.
 - `POST /{version}/{waba}/migrate_flows`: copy Flows from a WABA of the same business.
+- `GET /{version}/{flow}` with `whatsapp_business_account`, `application`, `preview` and
+  `health_status` (see [Flows](flows.md#flow-details)); Flow create, publish and
+  deprecate send `flows` status webhooks (see [Flows](flows.md#flow-status-webhooks)).
+- `GET /_palomar/flows/{id}/preview?token=…`: what a Flow's `preview_url` opens.
 - `GET/POST /{version}/{template-id}`: read/edit a template.
 - `POST /{version}/{template-id}/unpause`: return a paused template to `APPROVED`.
 - `GET /_palomar/templates`: current template records.

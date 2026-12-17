@@ -21,6 +21,11 @@ export function WebhookTestDialog({
   const [phoneId, setPhoneId] = useState(
     Object.keys(state.data.phone_numbers)[0] ?? "",
   );
+  const flows = Object.values(state.data.flows ?? {}).filter(
+    (flow) => flow.waba_id === state.data.waba_id,
+  );
+  const [flowId, setFlowId] = useState(flows[0]?.id ?? "");
+  const flow = flows.find((flow) => flow.id === flowId) ?? flows[0];
   const [preview, setPreview] = useState<TestPreview | null>(null);
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState<string | null>(null);
@@ -33,7 +38,9 @@ export function WebhookTestDialog({
     scenario,
     waba_id: owner,
     ...(field.requires_phone ? { phone_number_id: phone?.id ?? "" } : {}),
+    ...(field.requires_flow ? { flow_id: flow?.id ?? "" } : {}),
   };
+  const missingFlow = !!field.requires_flow && !flow;
   const serialized = JSON.stringify(payload);
   const routing = JSON.stringify(state.data.subscriptions);
   useEffect(() => {
@@ -41,7 +48,7 @@ export function WebhookTestDialog({
     setIssue(null);
     setNotice(null);
     const controller = new AbortController();
-    if (connected)
+    if (connected && !missingFlow)
       void previewTest(JSON.parse(serialized) as TestCommand, controller.signal)
         .then((value) => {
           if (!controller.signal.aborted) setPreview(value);
@@ -55,7 +62,7 @@ export function WebhookTestDialog({
             );
         });
     return () => controller.abort();
-  }, [serialized, connected, routing]);
+  }, [serialized, connected, routing, missingFlow]);
   async function send() {
     setBusy(true);
     setIssue(null);
@@ -111,7 +118,29 @@ export function WebhookTestDialog({
             disabled={busy || !connected}
           />
         )}
+        {field.requires_flow && (
+          <label>
+            Test Flow
+            <select
+              value={flow?.id ?? ""}
+              disabled={busy || !connected || !flows.length}
+              onChange={(event) => setFlowId(event.target.value)}
+            >
+              {flows.map((flow) => (
+                <option key={flow.id} value={flow.id}>
+                  {flow.name} · {flow.id}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
+      {missingFlow && (
+        <p className="notice" role="status">
+          Create a Flow in this account first; Flow alerts name one of its
+          Flows.
+        </p>
+      )}
       {preview && (
         <>
           <p>
@@ -153,7 +182,8 @@ export function WebhookTestDialog({
             busy ||
             !connected ||
             !preview?.endpoint ||
-            (field.requires_phone && !phone)
+            (field.requires_phone && !phone) ||
+            missingFlow
           }
           onClick={() => void send()}
         >

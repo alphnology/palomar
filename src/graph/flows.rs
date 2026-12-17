@@ -72,14 +72,7 @@ pub(super) fn dispatch(
             )
         }
         (true, _, &Method::GET) => list(state, version, id, params),
-        (false, None, &Method::GET) => {
-            let db = state.inner.db.read();
-            let flow = db
-                .flows
-                .get(id)
-                .ok_or(EngineError::Invalid("Unknown Flow."))?;
-            selected(view(flow), params.fields())
-        }
+        (false, None, &Method::GET) => read(state, id, params.fields()),
         (false, None, &Method::POST) => {
             state.edit_flow(id, patch(params)?)?;
             Ok(json!({"success":true}))
@@ -145,6 +138,166 @@ fn decode<T: DeserializeOwned>(params: &Params, key: &str) -> Result<Option<T>, 
         .transpose()
 }
 
+/// `GET /{flow-id}`. The owner and app objects are Palomar's shape, `{id, name}` as a
+/// default read of each node returns: Meta elides both in its example.
+fn read(state: &AppState, id: &str, fields: Option<&str>) -> Result<Value, EngineError> {
+    let requested = requested_fields(fields)?;
+    state.locked(|db, events| selected_flow(state, db, events, id, fields, &requested))
+}
+
+/// Build a read under the caller's mutation locks so a collection stays consistent
+/// even when reading it issues preview links.
+fn selected_flow(
+    state: &AppState,
+    db: &mut crate::model::Db,
+    events: &mut crate::events::EventBus,
+    id: &str,
+    fields: Option<&str>,
+    requested: &[&str],
+) -> Result<Value, EngineError> {
+    let flow = db
+        .flows
+        .get(id)
+        .ok_or(EngineError::Invalid("Unknown Flow."))?;
+    let mut value = derived(db, flow, requested, requested_phone(requested))?;
+    if requested.contains(&"application") {
+        value["application"]["link"] = json!(format!("{}/portal", state.inner.config.base_url()));
+    }
+    if requested.iter().any(|field| field.starts_with("preview")) {
+        let preview = state.flow_preview(
+            db,
+            events,
+            id,
+            requested.contains(&"preview.invalidate(true)"),
+        )?;
+        value["preview"] = json!({
+            "preview_url": format!("{}/portal/flows/{id}/preview?token={}", state.inner.config.base_url(), preview.token),
+            "expires_at": timestamp(preview.expires_at),
+        });
+    }
+    selected(value, fields)
+}
+
+/// Reject invalid field modifiers before a read can invalidate a shared link.
+fn requested_fields(fields: Option<&str>) -> Result<Vec<&str>, EngineError> {
+    let requested: Vec<_> = fields
+        .into_iter()
+        .flat_map(|fields| fields.split(','))
+        .map(str::trim)
+        .filter(|field| !field.is_empty())
+        .collect();
+    for field in &requested {
+        if matches!(
+            *field,
+            "id" | "name"
+                | "categories"
+                | "status"
+                | "validation_errors"
+                | "json_version"
+                | "data_api_version"
+                | "endpoint_uri"
+                | "updated_at"
+                | "whatsapp_business_account"
+                | "application"
+                | "data_channel_uri"
+                | "preview"
+                | "preview.invalidate(true)"
+                | "preview.invalidate(false)"
+                | "health_status"
+        ) {
+            continue;
+        }
+        if field
+            .strip_prefix("health_status.phone_number(")
+            .and_then(|rest| rest.strip_suffix(')'))
+            .is_some_and(|phone| {
+                !phone.is_empty() && phone.len() <= 32 && phone.bytes().all(|b| b.is_ascii_digit())
+            })
+        {
+            continue;
+        }
+        return Err(EngineError::Invalid("Unknown or unsupported Flow field."));
+    }
+    Ok(requested)
+}
+
+fn requested_phone<'a>(requested: &[&'a str]) -> Option<&'a str> {
+    requested.iter().find_map(|field| {
+        field
+            .strip_prefix("health_status.phone_number(")
+            .and_then(|rest| rest.strip_suffix(')'))
+    })
+}
+
+/// A Flow's stored fields plus the ones derived from account state: owner, app and, when
+/// requested, health.
+fn derived(
+    db: &crate::model::Db,
+    flow: &Flow,
+    requested: &[&str],
+    phone: Option<&str>,
+) -> Result<Value, EngineError> {
+    let mut value = view(flow);
+    let waba = &flow.metadata.waba_id;
+    if requested.contains(&"whatsapp_business_account") {
+        let owner = db
+            .wabas
+            .get(waba)
+            .ok_or(EngineError::Invalid("Unknown Flow owner."))?;
+        value["whatsapp_business_account"] = json!({
+            "id": waba, "name": owner.name, "timezone_id": owner.timezone_id(),
+        });
+    }
+    if requested.contains(&"application") {
+        value["application"] = json!({"id": db.app_id, "name": "Palomar"});
+    }
+    if requested
+        .iter()
+        .any(|field| field.starts_with("health_status"))
+    {
+        value["health_status"] = health(db, flow, phone)?;
+    }
+    Ok(value)
+}
+
+/// Meta's messaging health with the Flow as its first entity. The Flow is `BLOCKED` while
+/// a draft fails a publishing check Palomar enforces, or once it is deprecated; Palomar
+/// never throttles or blocks a published Flow, so that is `AVAILABLE`. Meta documents no
+/// wording for a deprecated Flow's error, and shows code 131000 for publishing checks,
+/// which Palomar uses for both.
+fn health(db: &crate::model::Db, flow: &Flow, phone: Option<&str>) -> Result<Value, EngineError> {
+    let waba = flow.metadata.waba_id.as_str();
+    if let Some(phone) = phone
+        && db.phone_waba(phone).ok() != Some(waba)
+    {
+        return Err(EngineError::Parameter(
+            "health_status.phone_number must name a phone number of the Flow's WhatsApp Business Account.",
+        ));
+    }
+    let problem = match flow.metadata.status {
+        crate::flows::Status::Published => None,
+        crate::flows::Status::Deprecated => {
+            Some("The Flow is deprecated, so it can no longer be sent or opened.")
+        }
+        crate::flows::Status::Draft => crate::flows::publish_problem(db, flow),
+    };
+    let mut entity =
+        json!({"entity_type": "FLOW", "id": flow.metadata.id, "can_send_message": "AVAILABLE"});
+    if let Some(problem) = problem {
+        entity["can_send_message"] = json!("BLOCKED");
+        entity["errors"] = json!([{"error_code": 131_000, "error_description": problem,
+            "possible_solution": "/documentation/business-messaging/whatsapp/flows/guides/healthmonitoring#publishing-checks"}]);
+    }
+    let mut health = super::nodes::health_status(db, waba, phone);
+    if problem.is_some() {
+        health["can_send_message"] = json!("BLOCKED");
+    }
+    if let Some(entities) = health["entities"].as_array_mut() {
+        entities.insert(0, entity);
+    }
+    Ok(health)
+}
+
 fn view(flow: &Flow) -> Value {
     let asset = flow
         .asset
@@ -171,14 +324,8 @@ fn selected(value: Value, fields: Option<&str>) -> Result<Value, EngineError> {
         };
         if let Some(item) = value.get(field) {
             result[field] = item.clone();
-        } else if matches!(
-            field,
-            "preview"
-                | "health_status"
-                | "data_channel_uri"
-                | "whatsapp_business_account"
-                | "application"
-        ) {
+        } else if field == "data_channel_uri" {
+            // Deprecated in favour of endpoint_uri; Palomar keeps no separate value.
             result[field] = Value::Null;
         } else {
             return Err(EngineError::Invalid("Unknown or unsupported Flow field."));
@@ -220,56 +367,65 @@ fn list(
         return Err(EngineError::Invalid("Supply after or before, not both."));
     }
     let limit = usize::try_from(limit).map_err(|_| EngineError::Invalid("Invalid page size."))?;
-    let db = state.inner.db.read();
-    let owned: Vec<_> = db
-        .flows
-        .values()
-        .filter(|flow| flow.metadata.waba_id == waba)
-        .collect();
-    // IDs are fixed-width digits, so string order is creation order.
-    let start = match (after, before) {
-        (Some(id), _) => owned.partition_point(|flow| flow.metadata.id.as_str() <= id),
-        (_, Some(id)) => owned
-            .partition_point(|flow| flow.metadata.id.as_str() < id)
-            .saturating_sub(limit),
-        _ => 0,
-    };
-    let end = match before {
-        Some(id) => owned.partition_point(|flow| flow.metadata.id.as_str() < id),
-        None => (start + limit).min(owned.len()),
-    };
-    let items = &owned[start..end];
-    let data = items
-        .iter()
-        .map(|flow| selected(view(flow), params.fields()))
-        .collect::<Result<Vec<_>, _>>()?;
-    let mut result = json!({"data":data});
-    if let (Some(first), Some(last)) = (items.first(), items.last()) {
-        let first = format!("palomar-flow-{}", first.metadata.id);
-        let last = format!("palomar-flow-{}", last.metadata.id);
-        let link = |key: &str, cursor: &str| -> Result<Value, EngineError> {
-            let mut url = reqwest::Url::parse(&format!(
-                "{}/{version}/{waba}/flows",
-                state.inner.config.base_url()
-            ))
-            .map_err(|_| EngineError::Invalid("Invalid paging origin."))?;
-            url.query_pairs_mut()
-                .append_pair(key, cursor)
-                .append_pair("limit", &limit.to_string());
-            if let Some(fields) = params.fields() {
-                url.query_pairs_mut().append_pair("fields", fields);
-            }
-            Ok(json!(url.as_str()))
+    state.locked(|db, events| {
+        let owned: Vec<_> = db
+            .flows
+            .values()
+            .filter(|flow| flow.metadata.waba_id == waba)
+            .collect();
+        // IDs are fixed-width digits, so string order is creation order.
+        let start = match (after, before) {
+            (Some(id), _) => owned.partition_point(|flow| flow.metadata.id.as_str() <= id),
+            (_, Some(id)) => owned
+                .partition_point(|flow| flow.metadata.id.as_str() < id)
+                .saturating_sub(limit),
+            _ => 0,
         };
-        result["paging"] = json!({"cursors":{"before":first,"after":last}});
-        if end < owned.len() {
-            result["paging"]["next"] = link("after", &last)?;
+        let end = match before {
+            Some(id) => owned.partition_point(|flow| flow.metadata.id.as_str() < id),
+            None => (start + limit).min(owned.len()),
+        };
+        let total = owned.len();
+        let items = &owned[start..end];
+        let requested = requested_fields(params.fields())?;
+        let phone = requested_phone(&requested);
+        // Validate every selected row before generating any preview links.
+        for flow in items {
+            derived(db, flow, &requested, phone)?;
         }
-        if start > 0 {
-            result["paging"]["previous"] = link("before", &first)?;
+        let ids: Vec<_> = items.iter().map(|flow| flow.metadata.id.clone()).collect();
+        let data = ids
+            .iter()
+            .map(|id| selected_flow(state, db, events, id, params.fields(), &requested))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut result = json!({"data":data});
+        if let (Some(first), Some(last)) = (ids.first(), ids.last()) {
+            let first = format!("palomar-flow-{first}");
+            let last = format!("palomar-flow-{last}");
+            let link = |key: &str, cursor: &str| -> Result<Value, EngineError> {
+                let mut url = reqwest::Url::parse(&format!(
+                    "{}/{version}/{waba}/flows",
+                    state.inner.config.base_url()
+                ))
+                .map_err(|_| EngineError::Invalid("Invalid paging origin."))?;
+                url.query_pairs_mut()
+                    .append_pair(key, cursor)
+                    .append_pair("limit", &limit.to_string());
+                if let Some(fields) = params.fields() {
+                    url.query_pairs_mut().append_pair("fields", fields);
+                }
+                Ok(json!(url.as_str()))
+            };
+            result["paging"] = json!({"cursors":{"before":first,"after":last}});
+            if end < total {
+                result["paging"]["next"] = link("after", &last)?;
+            }
+            if start > 0 {
+                result["paging"]["previous"] = link("before", &first)?;
+            }
         }
-    }
-    Ok(result)
+        Ok(result)
+    })
 }
 
 // Gregorian civil date from days since the Unix epoch; UTC only, no host timezone.

@@ -14,7 +14,13 @@ use palomar_domain::flows::{self, Metadata};
 pub(crate) use palomar_domain::flows::{Category, LifecycleError, Status};
 use serde::{Deserialize, Serialize, Serializer};
 
-use crate::{engine::EngineError, events::EventKind, model::Db, state::AppState};
+use crate::{
+    engine::EngineError,
+    events::{EventBus, EventKind},
+    model::Db,
+    state::AppState,
+    webhook::{Webhook, WebhookField},
+};
 
 pub(crate) const CAPACITY: usize = 64;
 pub(crate) const ASSET_LIMIT: usize = 256 * 1024;
@@ -38,7 +44,29 @@ pub(crate) struct Flow {
     /// clients refetch the asset when it changes. Restore starts it again at 0.
     #[serde(skip_deserializing)]
     pub asset_revision: u64,
+    /// The web preview link `fields=preview` issued last; unset until first requested.
+    #[serde(skip)]
+    pub preview: Option<Preview>,
 }
+
+/// A preview link's secret and expiry. Links open the local portal and last the
+/// 30 days documented by Meta.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Preview {
+    pub token: String,
+    pub expires_at: u64,
+}
+
+impl std::fmt::Debug for Preview {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Preview")
+            .field("expires_at", &self.expires_at)
+            .finish_non_exhaustive()
+    }
+}
+
+/// 30 days.
+pub(crate) const PREVIEW_SECONDS: u64 = 30 * 86_400;
 
 pub(crate) struct Draft {
     pub name: String,
@@ -118,6 +146,18 @@ pub(crate) fn validate_endpoint(endpoint: Option<&str>) -> Result<(), EngineErro
 
 impl Flow {
     pub(crate) fn validate(&self) -> Result<(), EngineError> {
+        if self.preview.as_ref().is_some_and(|preview| {
+            preview.token.len() != 32
+                || !preview
+                    .token
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+                || preview.expires_at > MAX_TIMESTAMP
+        }) {
+            return Err(EngineError::Invalid(
+                "Invalid Flow preview credential or expiry.",
+            ));
+        }
         if self.updated_at > MAX_TIMESTAMP {
             return Err(EngineError::Invalid(
                 "Flow timestamp exceeds the supported calendar range.",
@@ -190,6 +230,19 @@ fn publish(db: &Db, flow: &Flow) -> Result<Status, EngineError> {
     Ok(status)
 }
 
+/// Why a draft could not be published now, in the words of Meta's publishing checks,
+/// or `None` when it could. Health reads report this instead of publishing.
+pub(crate) fn publish_problem(db: &Db, flow: &Flow) -> Option<&'static str> {
+    match publish(db, flow) {
+        Ok(_) => None,
+        Err(EngineError::FlowPublish(reason)) => Some(reason),
+        Err(EngineError::Flow(LifecycleError::PublishKey)) => Some(
+            "You need to upload and sign a public key to a phone number before you can send or publish a Flow.",
+        ),
+        Err(_) => Some("You need to verify that the Flow has a valid Flow JSON before publishing."),
+    }
+}
+
 /// Resolves a template's FLOW button to the ID of a published Flow of the WABA, as
 /// Meta stores it: `flow_id` and `flow_name` name "an already published Flow", and
 /// `flow_json` becomes a new published Flow. Palomar names that Flow after the template
@@ -252,6 +305,7 @@ pub(crate) fn template_buttons(
             asset: Some(Arc::from(json)),
             validation_errors: Vec::new(),
             asset_revision: 0,
+            preview: None,
         };
         flow.metadata.status = publish(db, &flow).map_err(|_| {
             EngineError::Parameter("flow_json must describe a Flow that can be published.")
@@ -260,7 +314,8 @@ pub(crate) fn template_buttons(
         flow.metadata.id = state.numeric_id()?;
         let id = flow.metadata.id.clone();
         db.flows.insert(id.clone(), flow.clone());
-        events.publish(EventKind::FlowChanged(flow));
+        events.publish(EventKind::FlowChanged(flow.clone()));
+        state.flow_created(db, events, &flow)?;
         id
     } else if let Some(name) = flow_name.take() {
         let mut matches = db
@@ -372,6 +427,7 @@ impl AppState {
                     source.map_or_else(Vec::new, |s| s.validation_errors.clone())
                 }),
                 asset_revision: 0,
+                preview: None,
             };
             // A clone inherits its source's endpoint, which must still be allowed now.
             self.endpoint_allowed(flow.metadata.endpoint_uri.as_deref())?;
@@ -382,6 +438,7 @@ impl AppState {
             }
             db.flows.insert(flow.metadata.id.clone(), flow.clone());
             events.publish(EventKind::FlowChanged(flow.clone()));
+            self.flow_created(db, events, &flow)?;
             Ok(flow)
         })
     }
@@ -461,11 +518,141 @@ impl AppState {
                 .flows
                 .get_mut(id)
                 .ok_or(EngineError::Invalid("Unknown Flow."))?;
+            let old = flow.metadata.status;
             flow.metadata.status = status;
             flow.updated_at = self.now().min(MAX_TIMESTAMP);
+            let flow = flow.clone();
             events.publish(EventKind::FlowChanged(flow.clone()));
-            Ok(())
+            self.flow_status_webhook(db, events, &flow, Some(old), status)
         })
+    }
+
+    /// The Flow's current preview link: kept while it is valid, replaced when it has
+    /// expired, was never issued, or `invalidate` asks for a new one (Meta's
+    /// `preview.invalidate(true)`), which stops the old link working.
+    pub(crate) fn flow_preview(
+        &self,
+        db: &mut Db,
+        events: &mut EventBus,
+        id: &str,
+        invalidate: bool,
+    ) -> Result<Preview, EngineError> {
+        self.ensure_running()?;
+        let now = self.now();
+        let flow = db
+            .flows
+            .get_mut(id)
+            .ok_or(EngineError::Invalid("Unknown Flow."))?;
+        if let Some(preview) = &flow.preview
+            && !invalidate
+            && now < preview.expires_at
+        {
+            return Ok(preview.clone());
+        }
+        // The preview token grants access without a Graph credential. Do not
+        // derive it from resource counters or the default emulator app secret.
+        let mut random = [0u8; 16];
+        getrandom::fill(&mut random)
+            .map_err(|_| EngineError::Invalid("Preview randomness is unavailable."))?;
+        let token = random
+            .iter()
+            .fold(String::with_capacity(32), |mut hex, byte| {
+                use std::fmt::Write;
+                let _ = write!(hex, "{byte:02x}");
+                hex
+            });
+        let preview = Preview {
+            token,
+            expires_at: now.saturating_add(PREVIEW_SECONDS).min(MAX_TIMESTAMP),
+        };
+        flow.preview = Some(preview.clone());
+        events.publish(EventKind::FlowChanged(flow.clone()));
+        self.inner.changed.notify_one();
+        Ok(preview)
+    }
+
+    /// What a preview link opens: the Flow's name and JSON, if `token` is its current,
+    /// unexpired preview token.
+    pub(crate) fn previewed_flow(
+        &self,
+        id: &str,
+        token: &str,
+    ) -> Result<(String, Option<Arc<str>>, u64), EngineError> {
+        let db = self.inner.db.read();
+        let flow = db
+            .flows
+            .get(id)
+            .filter(|flow| {
+                flow.preview.as_ref().is_some_and(|preview| {
+                    preview.token == token && self.now() < preview.expires_at
+                })
+            })
+            .ok_or(EngineError::Invalid(
+                "This preview link is invalid or has expired; request a new one with fields=preview.",
+            ))?;
+        let expires_at = flow
+            .preview
+            .as_ref()
+            .map_or(0, |preview| preview.expires_at);
+        Ok((flow.metadata.name.clone(), flow.asset.clone(), expires_at))
+    }
+
+    /// The `flows` webhooks for a new Flow: Meta's creation event with `DRAFT`, then, for
+    /// a Flow created already published, the `DRAFT` to `PUBLISHED` change. Meta documents
+    /// the two events separately and not what a Flow created published sends; Palomar
+    /// sends both.
+    pub(crate) fn flow_created(
+        &self,
+        db: &mut Db,
+        events: &mut EventBus,
+        flow: &Flow,
+    ) -> Result<(), EngineError> {
+        self.flow_status_webhook(db, events, flow, None, Status::Draft)?;
+        if flow.metadata.status != Status::Draft {
+            self.flow_status_webhook(db, events, flow, Some(Status::Draft), flow.metadata.status)?;
+        }
+        Ok(())
+    }
+
+    /// Records one `FLOW_STATUS_CHANGE` webhook. The messages follow Meta's two examples;
+    /// Meta gives none for deprecation, which uses the same "changed status" wording.
+    fn flow_status_webhook(
+        &self,
+        db: &mut Db,
+        events: &mut EventBus,
+        flow: &Flow,
+        old: Option<Status>,
+        new: Status,
+    ) -> Result<(), EngineError> {
+        let name = &flow.metadata.name;
+        let label = |status: Status| {
+            serde_json::to_value(status)
+                .ok()
+                .and_then(|value| value.as_str().map(str::to_owned))
+                .unwrap_or_default()
+        };
+        let mut value = serde_json::json!({
+            "event": "FLOW_STATUS_CHANGE",
+            "message": match old {
+                None => format!("Flow {name} has been created with {} status", label(new)),
+                Some(old) => format!("Flow {name} changed status from {} to {}", label(old), label(new)),
+            },
+            "flow_id": flow.metadata.id,
+            "new_status": new,
+        });
+        if let Some(old) = old {
+            value["old_status"] = serde_json::json!(old);
+        }
+        let webhook = Webhook::capture_field(
+            self.resource_id("webhook"),
+            self.now().to_string(),
+            &flow.metadata.waba_id,
+            WebhookField::Flows,
+            &value,
+            self.inner.config.app_secret(),
+        )?;
+        self.record_webhook(db, events, webhook);
+        Ok(())
     }
 }
 
@@ -518,6 +705,7 @@ impl AppState {
                     };
                     copy.updated_at = self.now().min(MAX_TIMESTAMP);
                     copy.asset_revision = 0;
+                    copy.preview = None;
                     copies.push((flow.metadata.id.clone(), copy));
                     continue;
                 } else {
@@ -536,7 +724,8 @@ impl AppState {
                 flow.metadata.id = self.numeric_id()?;
                 migrated.push(serde_json::json!({"source_name": flow.metadata.name, "source_id": source_id, "migrated_id": flow.metadata.id}));
                 db.flows.insert(flow.metadata.id.clone(), flow.clone());
-                events.publish(EventKind::FlowChanged(flow));
+                events.publish(EventKind::FlowChanged(flow.clone()));
+                self.flow_created(db, events, &flow)?;
             }
             Ok(serde_json::json!({"migrated_flows": migrated, "failed_flows": failed}))
         })

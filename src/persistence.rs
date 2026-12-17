@@ -42,6 +42,9 @@ struct Checkpoint {
     /// Flow JSON by Flow ID, kept apart from `data` so snapshots carry only sizes.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     flow_assets: BTreeMap<String, String>,
+    /// Preview credentials persist privately, outside snapshots and live events.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    flow_previews: BTreeMap<String, crate::flows::Preview>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     flow_keys: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -225,6 +228,13 @@ impl Checkpoint {
                         })
                         .collect(),
                     flow_keys: db.flow_keys.clone(),
+                    flow_previews: db
+                        .flows
+                        .iter()
+                        .filter_map(|(id, flow)| {
+                            flow.preview.clone().map(|preview| (id.clone(), preview))
+                        })
+                        .collect(),
                     flow_assets: db
                         .flows
                         .iter()
@@ -414,6 +424,16 @@ impl Checkpoint {
             return Err(invalid(
                 "Checkpoint media exceeds configured storage capacity.",
             ));
+        }
+        Ok(())
+    }
+    fn restore_flow_previews(&mut self) -> io::Result<()> {
+        for (id, preview) in std::mem::take(&mut self.flow_previews) {
+            self.data
+                .flows
+                .get_mut(&id)
+                .ok_or_else(|| invalid("Orphaned Flow preview credential."))?
+                .preview = Some(preview);
         }
         Ok(())
     }
@@ -776,6 +796,7 @@ impl AppState {
         checkpoint.restore_private_settings();
         checkpoint.data.subscriptions = Subscriptions::restore_view(view)
             .map_err(|_| invalid("Invalid scoped subscriptions."))?;
+        checkpoint.restore_flow_previews()?;
         for (id, asset) in std::mem::take(&mut checkpoint.flow_assets) {
             checkpoint
                 .data

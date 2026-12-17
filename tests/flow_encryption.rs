@@ -213,7 +213,14 @@ async fn encrypted_exchange_is_signed_authenticated_and_never_journaled() {
     assert_eq!(receiver.calls.load(Ordering::Relaxed), 1);
     let state = call(&app, Method::GET, "/_palomar/state", None).await.1;
     assert!(state["data"].get("flow_keys").is_none());
-    assert_eq!(state["data"]["webhooks"], json!([]));
+    // Only the Flow's own creation is journaled, never the exchange.
+    let webhooks = state["data"]["webhooks"].as_array().unwrap();
+    assert!(webhooks.iter().all(|hook| {
+        hook["body"]
+            .as_str()
+            .unwrap()
+            .contains("\"event\":\"FLOW_STATUS_CHANGE\"")
+    }));
     assert_eq!(state["data"]["messages"], json!([]));
     // Meta's encryption guide shows a flat object.
     let read = call(&app, Method::GET, KEY, None).await.1;

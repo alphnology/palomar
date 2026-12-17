@@ -117,7 +117,9 @@ keep their previous field behavior unless `preserve_fields: true` is supplied.
 Each catalog row shows its support level, version, Test action, and subscription state.
 Only `v26.0` is currently implemented. Other versions are rejected rather than relabeled.
 `messages`, `calls` and `message_template_status_update` have live producers and
-synthetic tests.
+synthetic tests. `flows` has live status changes (see
+[Flows](flows.md#flow-status-webhooks)) and synthetic endpoint, client and version
+alerts.
 `account_update` and `phone_number_quality_update` offer **Synthetic test only**
 scenarios. The remaining entries, including `smb_message_echoes` (WhatsApp Business
 app echoes for coexistence numbers), are explicitly **Not implemented**: subscriptions
@@ -132,8 +134,11 @@ business-initiated `business_connect` (SDP answer) and the `ringing`, `accepted`
 exact-body HMAC signing, bounded retry/capacity, reset cancellation, and the journal.
 A synthetic test may deliver while unsubscribed; it does not activate subscriptions,
 create simulated users/messages/templates, consume faults, or open service windows.
-Message tests follow override precedence; template, account, and phone-quality tests
-always use the app callback, matching Meta's override rules.
+Message tests follow override precedence; template, account, phone-quality and Flow
+tests always use the app callback, matching Meta's override rules. Flow scenarios are
+Meta's documented examples of `client_error_rate`, `endpoint_error_rate`,
+`endpoint_latency`, `endpoint_availability` and `version_expiry_warning`, for a Flow of
+the selected WABA; Palomar measures none of these, so they are never sent on their own.
 
 Account scenarios are `account_deleted`, `account_restriction`, and
 `account_violation`; none changes or deletes the selected WABA. Phone scenarios are
