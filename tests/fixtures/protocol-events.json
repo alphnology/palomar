@@ -340,6 +340,7 @@
   {
     "data": {
       "created_at": "1700000000",
+      "expires_at": 1702592000,
       "file_size": 5,
       "filename": "sample.txt",
       "id": "2000000000000001",

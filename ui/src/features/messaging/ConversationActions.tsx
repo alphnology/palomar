@@ -3,6 +3,7 @@ import { Button, Choices, ResultNotice } from "../../components/ui/Primitives";
 import { resultId } from "../../lib/api/messages";
 import { useCredential } from "../../state/credentials";
 import { useState } from "react";
+import { webLink } from "./ChatCards";
 import type { Message, Snapshot } from "../../protocol";
 import { controlRequest } from "../../lib/api/client";
 
@@ -49,23 +50,77 @@ export function indexReactions(
 export function ReplyQuote({
   message,
   parent,
+  business,
 }: {
   message: Message;
   parent: Message | undefined;
+  /** The business's display name; WhatsApp names the quoted author. */
+  business?: string;
 }) {
   if (!message.reply_to) return null;
+  const quoted = parent && quotedPart(message, parent);
   return (
-    <blockquote className="reply-quote">
-      <small>
-        {parent
-          ? parent.direction === "outbound"
-            ? "Business"
-            : "You"
-          : "Earlier message"}
-      </small>
-      <p>{parent ? messagePreview(parent) : "Original message unavailable"}</p>
+    <blockquote className={`reply-quote${quoted?.image ? " with-thumb" : ""}`}>
+      <span>
+        <small>
+          {parent
+            ? parent.direction === "outbound"
+              ? (business ?? "Business")
+              : "You"
+            : "Earlier message"}
+        </small>
+        {quoted?.title && <strong>{quoted.title}</strong>}
+        <p>
+          {quoted
+            ? quoted.text
+            : parent
+              ? messagePreview(parent)
+              : "Original message unavailable"}
+        </p>
+      </span>
+      {quoted?.image && <img src={quoted.image} alt="" />}
     </blockquote>
   );
+}
+
+/**
+ * What WhatsApp quotes from an interactive message: a tapped carousel card (its first
+ * line as the title, the rest, and its picture), or the header above the body.
+ */
+export function quotedPart(
+  message: Message,
+  parent: Message,
+): { title?: string; text: string; image?: string } | null {
+  if (parent.rich?.type !== "interactive") return null;
+  const content = parent.rich.data;
+  if ("cards" in content.action) {
+    const payload =
+      message.rich?.type === "button" ? message.rich.data.payload : null;
+    const card = content.action.cards.find(
+      (card) =>
+        card.type === "cta_url" &&
+        "buttons" in card.action &&
+        card.action.buttons.some((button) => button.quick_reply.id === payload),
+    );
+    if (card?.type !== "cta_url") return null;
+    const [first = "", ...rest] = (card.body?.text ?? "").split("\n");
+    const link =
+      card.header.type === "image" && parent.status !== "accepted"
+        ? card.header.image.link
+        : undefined;
+    return {
+      title: plain(first),
+      text: rest.join(" ").trim(),
+      image: link && webLink(link) ? webLink(link)! : undefined,
+    };
+  }
+  if (content.header?.type !== "text") return null;
+  return { title: content.header.text, text: content.body?.text ?? "" };
+}
+
+// A quote shows a title without WhatsApp's formatting marks around it.
+function plain(text: string) {
+  return text.replace(/^([*_~])(.+)\1$/, "$2");
 }
 export function MessageActions({
   message,

@@ -1414,3 +1414,102 @@ async fn flow_preview_credentials_persist_privately_and_invalid_restores_are_ato
         );
     }
 }
+
+#[derive(Debug)]
+struct MediaClock(std::sync::atomic::AtomicU64);
+impl Clock for MediaClock {
+    fn now_seconds(&self) -> u64 {
+        self.0.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+#[tokio::test]
+async fn media_expiry_survives_restore_and_legacy_records_derive_a_deadline() {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    let workspace = Workspace::new();
+    let (app, state) = application(&[]);
+    let api = upload(&app, "text/plain", b"API file").await;
+    let form = "--user\r\nContent-Disposition: form-data; name=\"file\"; filename=\"user.txt\"\r\nContent-Type: text/plain\r\n\r\nUser file\r\n--user--\r\n";
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .header("host", "localhost:4590")
+                .header("content-type", "multipart/form-data; boundary=user")
+                .uri("/_palomar/media?phone_number_id=1000000000000201")
+                .body(Body::from(form))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let user: Value =
+        serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let user = user["id"].as_str().unwrap();
+    state.save_checkpoint(&workspace.file()).unwrap();
+    let valid: Value = serde_json::from_slice(&std::fs::read(workspace.file()).unwrap()).unwrap();
+    let start = 1_700_000_000;
+    assert_eq!(
+        valid["data"]["media"][&api]["expires_at"],
+        start + 30 * 86_400
+    );
+    assert_eq!(
+        valid["data"]["media"][user]["expires_at"],
+        start + 7 * 86_400
+    );
+    let time = Arc::new(MediaClock(AtomicU64::new(start + 7 * 86_400 - 1)));
+    let args = Config::command()
+        .mut_args(|arg| arg.env(None::<&str>))
+        .get_matches_from(["palomar"]);
+    let restored = AppState::with_clock(Config::from_arg_matches(&args).unwrap(), time.clone());
+    restored.restore_checkpoint(&workspace.file()).unwrap();
+    let restored_app = router(restored.clone());
+    assert_eq!(
+        call(&restored_app, Method::GET, &format!("/v26.0/{user}"), None)
+            .await
+            .0,
+        StatusCode::OK
+    );
+    time.0.store(start + 7 * 86_400, Ordering::SeqCst);
+    assert_eq!(
+        call(&restored_app, Method::GET, &format!("/v26.0/{user}"), None)
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        call(&restored_app, Method::GET, &format!("/v26.0/{api}"), None)
+            .await
+            .0,
+        StatusCode::OK
+    );
+    let mut invalid = valid.clone();
+    invalid["data"]["media"][&api]["expires_at"] = json!(start + 31 * 86_400);
+    std::fs::write(workspace.file(), invalid.to_string()).unwrap();
+    assert!(restored.restore_checkpoint(&workspace.file()).is_err());
+    // Legacy snapshots have no source/deadline; preserve readability with the API lifetime.
+    let mut legacy = valid;
+    for media in legacy["data"]["media"]
+        .as_object_mut()
+        .unwrap()
+        .values_mut()
+    {
+        media.as_object_mut().unwrap().remove("expires_at");
+    }
+    std::fs::write(workspace.file(), legacy.to_string()).unwrap();
+    restored.restore_checkpoint(&workspace.file()).unwrap();
+    assert_eq!(
+        call(&restored_app, Method::GET, &format!("/v26.0/{user}"), None)
+            .await
+            .0,
+        StatusCode::OK
+    );
+    time.0.store(start + 30 * 86_400, Ordering::SeqCst);
+    assert_eq!(
+        call(&restored_app, Method::GET, &format!("/v26.0/{api}"), None)
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+}

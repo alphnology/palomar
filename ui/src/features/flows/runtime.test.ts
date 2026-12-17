@@ -2,12 +2,13 @@ import { createElement } from "react";
 import { describe, it, expect } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { FlowPlayer } from "./FlowPlayer";
+import { OptionList } from "./FlowFields";
 import { endpointSample, sample } from "./sample";
 import { readDefinition, initialForm, advance, resolve } from "./runtime";
 import { createFlowDraftStore } from "./drafts";
 import { isSentFlow } from "../../lib/protocol/flows";
 import choiceFlow from "../../../../tests/fixtures/choice-flow.json";
-import { checkForm, examples, options } from "./runtime";
+import { checkForm, examples, label, options, type Option } from "./runtime";
 
 describe("rich Flow choices", () => {
   const screen = readDefinition(JSON.stringify(choiceFlow)).screens[0]!;
@@ -40,7 +41,18 @@ describe("rich Flow choices", () => {
     );
     expect(html).toContain("Next business day");
     expect(html).toContain("Free");
-    expect(html).toContain('value="sold-out" disabled=""');
+    expect(html).toContain('<input type="radio" disabled="" required=""');
+    expect(html).toContain('<input type="checkbox" disabled=""');
+    // A Dropdown lists its options on their own page; a disabled one says so.
+    const page = renderToStaticMarkup(
+      createElement(OptionList, {
+        title: "Delivery",
+        choices: data.options as Option[],
+        value: "",
+        choose: () => {},
+      }),
+    );
+    expect(page).toMatch(/aria-disabled="true"[^>]*>.*Unavailable/);
     const malicious = {
       options: [
         {
@@ -263,4 +275,15 @@ describe("optional text answers", () => {
     expect(checkForm(screen, {}, { note: "      " })).toMatch(/length/);
     expect(checkForm(screen, {}, { note: "ab" })).toMatch(/length/);
   });
+});
+
+it("text bound to empty data shows nothing, as on WhatsApp", () => {
+  const caption = { type: "TextCaption", text: "${data.email}" };
+  expect(label(caption, { email: "" }, {})).toBe("");
+  expect(() =>
+    label({ type: "TextCaption", text: "" }, { email: "" }, {}),
+  ).toThrow();
+  expect(() =>
+    label({ type: "TextInput", label: "${data.email}" }, { email: "" }, {}),
+  ).toThrow();
 });

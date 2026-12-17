@@ -1610,6 +1610,85 @@ test("sends a location from a simulated user", async ({ page }) => {
     .click();
 });
 
+test("a list message opens WhatsApp's picker and sends the chosen row", async ({
+  page,
+}) => {
+  const state: Snapshot = {
+    ...snapshot,
+    data: {
+      ...snapshot.data,
+      messages: [
+        {
+          id: "wamid.list",
+          phone_number_id: "1000000000000201",
+          wa_id: "15551230001",
+          direction: "outbound",
+          body: "Pick a flow",
+          status: "delivered",
+          timestamp: "1700000000",
+          error: null,
+          callback_data: null,
+          reply_to: null,
+          rich: {
+            type: "interactive",
+            data: {
+              type: "list",
+              body: { text: "Pick a flow" },
+              action: {
+                button: "Options",
+                sections: [
+                  {
+                    title: "Flows",
+                    rows: [
+                      { id: "survey", title: "Survey", description: "Static" },
+                      { id: "booking", title: "Booking" },
+                    ],
+                  },
+                ],
+              },
+            },
+          },
+        },
+      ],
+    },
+  };
+  await useSnapshot(page, state);
+  let sent: unknown;
+  await page.route(
+    "**/_palomar/sessions/15551230001/messages",
+    async (route) => {
+      sent = route.request().postDataJSON();
+      await route.fulfill({ status: 200, json: { data: {} } });
+    },
+  );
+  await page.goto("/simulator");
+  const phone = page.getByRole("article", { name: "Ana's simulated phone" });
+  await phone.getByRole("button", { name: "Options", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Options" });
+  // Nothing is sent until a row is picked and the send button pressed.
+  await expect(dialog.getByRole("button", { name: /^Send/ })).toHaveCount(0);
+  await dialog.getByRole("radio", { name: /Survey/ }).check();
+  await dialog
+    .getByRole("button", { name: "Send Survey", exact: true })
+    .click();
+  await expect(dialog).toHaveCount(0);
+  expect(sent).toEqual({
+    type: "interactive",
+    context: { message_id: "wamid.list" },
+    phone_number_id: "1000000000000201",
+    interactive: {
+      type: "list_reply",
+      list_reply: { id: "survey", title: "Survey", description: "Static" },
+    },
+  });
+  // Escape closes the picker without sending.
+  sent = undefined;
+  await phone.getByRole("button", { name: "Options", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Options" })).toHaveCount(0);
+  expect(sent).toBeUndefined();
+});
+
 test("selects a delivered interactive button and emits reply context", async ({
   page,
 }) => {
@@ -1720,15 +1799,22 @@ test("answers a location request with a location quoting the request", async ({
   );
   await page.goto("/simulator");
   const phone = page.getByRole("article", { name: "Ana's simulated phone" });
-  await phone.getByLabel("Your latitude", { exact: true }).fill("40.78291");
-  await phone.getByLabel("Your longitude", { exact: true }).fill("-73.959075");
-  await phone
-    .getByLabel("Your place name (optional)", { exact: true })
-    .fill("Guggenheim");
+  // WhatsApp shows a Send location row; the picker opens on tap.
   await phone
     .getByRole("button", { name: "Send location", exact: true })
     .click();
+  const picker = page.getByRole("dialog", { name: "Send location" });
+  await picker.getByLabel("Your latitude", { exact: true }).fill("40.78291");
+  await picker.getByLabel("Your longitude", { exact: true }).fill("-73.959075");
+  await expect(
+    picker.getByRole("button", { name: /^Send your current location/ }),
+  ).toContainText("40.78291, -73.959075");
+  await picker
+    .getByLabel("Your place name", { exact: true })
+    .fill("Guggenheim");
+  await picker.getByRole("button", { name: "Send this place" }).click();
   await expect.poll(() => shared).toBe(true);
+  await expect(picker).toBeHidden();
 });
 
 test("shares the user's number from a contact request and shows a carousel", async ({
@@ -1807,14 +1893,143 @@ test("shares the user's number from a contact request and shows a carousel", asy
   );
   await page.goto("/simulator");
   const phone = page.getByRole("article", { name: "Ana's simulated phone" });
-  await expect(phone.locator(".interactive-card")).toHaveCount(2);
-  await expect(phone.locator(".interactive-card").first()).toContainText(
-    "Plant 1",
-  );
-  await phone
-    .getByRole("button", { name: "Share phone number", exact: true })
+  // Carousel cards hang under the bubble, one per card, in a sideways row.
+  const cards = phone.getByRole("list", { name: "Carousel cards" });
+  await expect(cards.getByRole("listitem")).toHaveCount(2);
+  await expect(cards.getByRole("listitem").first()).toContainText("Plant 1");
+  // The button opens WhatsApp's choice of details; closing it sends nothing.
+  const askButton = phone.getByRole("button", {
+    name: "Send contact info",
+    exact: true,
+  });
+  await askButton.click();
+  const sheet = page.getByRole("dialog", { name: "Send contact info" });
+  await expect(sheet).toContainText("+15551230001");
+  await sheet.getByRole("button", { name: "Close Send contact info" }).click();
+  await expect(sheet).toBeHidden();
+  expect(shared).toBe(false);
+  await askButton.click();
+  await sheet
+    .getByRole("button", { name: "Send contact info", exact: true })
     .click();
   await expect.poll(() => shared).toBe(true);
+});
+
+test("a carousel card's quick reply is sent as WhatsApp's button reply", async ({
+  page,
+}) => {
+  const carousel: Message = {
+    id: "wamid.carousel",
+    phone_number_id: "1000000000000201",
+    wa_id: "15551230001",
+    direction: "outbound",
+    body: "Today's drinks",
+    status: "delivered",
+    timestamp: "1700000000",
+    error: null,
+    callback_data: null,
+    reply_to: null,
+    rich: {
+      type: "interactive",
+      data: {
+        type: "carousel",
+        body: { text: "Today's drinks" },
+        action: {
+          cards: ["Espresso", "Latte"].map((name, index) => ({
+            card_index: index,
+            type: "cta_url" as const,
+            header: {
+              type: "image" as const,
+              image: { link: `https://shop.test/${index}.png` },
+            },
+            body: { text: `*${name}*` },
+            action: {
+              buttons: [
+                {
+                  type: "quick_reply" as const,
+                  quick_reply: {
+                    id: `${name.toLowerCase()}-add`,
+                    title: "Add to order",
+                  },
+                },
+              ],
+            },
+          })),
+        },
+      },
+    },
+  };
+  await useSnapshot(page, {
+    ...snapshot,
+    data: { ...snapshot.data, messages: [carousel] },
+  });
+  let sent: unknown = null;
+  await page.route(
+    "**/_palomar/sessions/15551230001/messages",
+    async (route) => {
+      sent = route.request().postDataJSON();
+      await route.fulfill({ status: 200, json: { data: {} } });
+    },
+  );
+  await page.goto("/simulator");
+  const phone = page.getByRole("article", { name: "Ana's simulated phone" });
+  const latte = phone
+    .getByRole("list", { name: "Carousel cards" })
+    .getByRole("listitem")
+    .filter({ hasText: "Latte" });
+  await latte.getByRole("button", { name: "Add to order" }).click();
+  await expect
+    .poll(() => sent)
+    .toEqual({
+      type: "button",
+      context: { message_id: "wamid.carousel" },
+      button: { payload: "latte-add", text: "Add to order" },
+      phone_number_id: "1000000000000201",
+    });
+});
+
+test("reply buttons hang under the bubble as WhatsApp's pills", async ({
+  page,
+}) => {
+  await useSnapshot(page, {
+    ...snapshot,
+    data: {
+      ...snapshot.data,
+      messages: [
+        {
+          id: "wamid.buttons",
+          phone_number_id: "1000000000000201",
+          wa_id: "15551230001",
+          direction: "outbound",
+          body: "Ready?",
+          status: "delivered",
+          timestamp: "1700000000",
+          error: null,
+          callback_data: null,
+          reply_to: null,
+          rich: {
+            type: "interactive",
+            data: {
+              type: "button",
+              body: { text: "Ready?" },
+              action: {
+                buttons: [
+                  { type: "reply", reply: { id: "yes", title: "Yes" } },
+                ],
+              },
+            },
+          },
+        },
+      ],
+    },
+  });
+  await page.goto("/simulator");
+  const phone = page.getByRole("article", { name: "Ana's simulated phone" });
+  const yes = phone.getByRole("button", { name: "Yes", exact: true });
+  await expect(yes).toBeVisible();
+  // The pill is outside the bubble, so it does not count toward the bubble's text.
+  await expect(phone.locator(".message-bubble")).not.toContainText("Yes");
+  await expect(phone.locator(".wa-reply-buttons")).toContainText("Yes");
 });
 
 test("taps a template quick reply and reports Meta's button payload", async ({
@@ -3379,9 +3594,16 @@ test("Flow choices show details and prevent disabled selections on mobile", asyn
   await page.getByLabel("Flow JSON definition").fill(definition);
   await page.getByText("Local static preview", { exact: true }).click();
   const player = page.locator(".flow-player");
+  // A Dropdown opens its options as a page, like WhatsApp.
+  await player.getByRole("button", { name: "Delivery", exact: true }).click();
+  const deliveries = player.getByRole("listbox", { name: "Delivery" });
   await expect(
-    player.getByRole("option", { name: /Unavailable/ }),
-  ).toHaveJSProperty("disabled", true);
+    deliveries.getByRole("option", { name: /Unavailable/ }),
+  ).toHaveAttribute("aria-disabled", "true");
+  await deliveries.getByRole("option", { name: /Standard/ }).click();
+  await expect(
+    player.getByRole("button", { name: "Delivery Standard", exact: true }),
+  ).toBeVisible();
   const radios = player.getByRole("group", { name: "Service", exact: false });
   const extras = player.getByRole("group", { name: "Extras", exact: false });
   await expect(
@@ -3392,9 +3614,6 @@ test("Flow choices show details and prevent disabled selections on mobile", asyn
   ).toBeDisabled();
   await expect(radios).toContainText("Next business day");
   await expect(radios).toContainText("$10");
-  await player
-    .getByRole("combobox", { name: "Delivery", exact: true })
-    .selectOption("standard");
   await radios.getByRole("radio", { name: /Express/ }).focus();
   await page.keyboard.press("Space");
   await expect(radios.getByRole("radio", { name: /Express/ })).toBeChecked();
@@ -3524,7 +3743,7 @@ test("simulator completes a Flow with immutable context and supports Escape", as
   );
   const card = phone.locator(".flow-response");
   await expect(card).toContainText("Response sent");
-  await expect(card).toContainText("Customer survey");
+  await expect(card).toContainText("Open survey");
   await expect(phone.getByText("Sent", { exact: true })).toHaveCount(0);
   await card.getByText("View response", { exact: true }).click();
   await expect(card).toContainText("Ana");
@@ -3766,8 +3985,9 @@ test("endpoint Flow dialog uses server revisions for INIT, BACK and completion",
   });
   await dialog.getByRole("button", { name: "Submit", exact: true }).click();
   await expect(dialog).toHaveCount(0);
+  // WhatsApp keeps the button's label and greys it once answered.
   await expect(
-    phone.getByRole("button", { name: "Flow completed", exact: true }),
+    phone.getByRole("button", { name: "Open endpoint form", exact: true }),
   ).toBeDisabled();
   expect(index).toBe(5);
 });
@@ -4640,4 +4860,52 @@ test("Flow preview links render a standalone form and report expired links", asy
   await page.reload();
   await expect(page.getByRole("alert")).toContainText("invalid or has expired");
   await expect(page.getByLabel("Your name")).toHaveCount(0);
+});
+
+test("a simulator call button keeps its message context after the UI refresh", async ({
+  page,
+}) => {
+  const message: Message = {
+    id: "wamid.call-button",
+    phone_number_id: "1000000000000201",
+    wa_id: "15551230001",
+    direction: "outbound",
+    body: "Call us",
+    status: "delivered",
+    timestamp: "1700000000",
+    error: null,
+    callback_data: null,
+    reply_to: null,
+    rich: {
+      type: "interactive",
+      data: {
+        type: "voice_call",
+        body: { text: "Call us" },
+        action: {
+          name: "voice_call",
+          parameters: {
+            display_text: "Call our team",
+            ttl_minutes: 10080,
+            payload: "support",
+          },
+        },
+      },
+    },
+  };
+  await useSnapshot(page, {
+    ...snapshot,
+    data: { ...snapshot.data, messages: [message] },
+  });
+  let sent: unknown;
+  await page.route("**/_palomar/sessions/15551230001/calls", async (route) => {
+    sent = route.request().postDataJSON();
+    await route.fulfill({ status: 200, json: { data: { id: "call.test" } } });
+  });
+  await page.goto("/simulator");
+  await page
+    .getByRole("button", { name: "Call our team", exact: true })
+    .click();
+  await expect
+    .poll(() => sent)
+    .toEqual({ phone_number_id: "1000000000000201", message_id: message.id });
 });

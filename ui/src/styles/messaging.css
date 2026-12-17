@@ -436,21 +436,8 @@
 /* A completed Flow: "Response sent", the Flow's name, and its answers on demand. */
 .flow-response {
   display: grid;
-  gap: 2px;
+  gap: 4px;
   min-width: 180px;
-}
-.flow-response-title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  font-weight: 600;
-}
-.flow-response-title svg {
-  color: var(--wa-tick-read);
-}
-.flow-response-name {
-  color: var(--wa-text-soft);
 }
 .flow-response details {
   margin-top: 4px;

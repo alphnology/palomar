@@ -86,9 +86,10 @@
   --wa-panel: light-dark(#ffffff, #111b21);
   --wa-panel-muted: light-dark(#f0f2f5, #202c33);
   --wa-divider: light-dark(#e9edef, #222d34);
-  --wa-header: light-dark(#075e54, #202c33);
-  --wa-on-header: light-dark(#ffffff, #e9edef);
-  --wa-on-header-soft: light-dark(#d5e8e1, #aebac1);
+  /* Current WhatsApp: a white header on light, slate on dark. */
+  --wa-header: light-dark(#ffffff, #202c33);
+  --wa-on-header: light-dark(#111b21, #e9edef);
+  --wa-on-header-soft: light-dark(#667781, #aebac1);
   --wa-avatar-bg: light-dark(#d5e8e1, #103529);
   --wa-avatar-text: light-dark(#075e54, #7ae3c3);
   --wa-wallpaper: light-dark(#efeae2, #0b141a);

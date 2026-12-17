@@ -3,7 +3,7 @@ export interface Choice {
   title: string;
   description?: string;
 }
-// Meta documents a public link for CTA URL media headers; SDKs also send an uploaded id.
+// Meta documents an uploaded id or a link for media headers.
 export interface HeaderMedia {
   id?: string;
   link?: string;
@@ -110,7 +110,11 @@ function header(value: unknown, type: unknown): boolean {
   if (!record(value)) return false;
   if (value.type === "text") return typeof value.text === "string";
   const kind = String(value.type);
-  if (type !== "cta_url" || !["image", "video", "document"].includes(kind))
+  // Reply buttons and CTA URL messages take a media header; lists take text only.
+  if (
+    (type !== "cta_url" && type !== "button") ||
+    !["image", "video", "document"].includes(kind)
+  )
     return false;
   const media = value[kind];
   return (

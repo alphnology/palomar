@@ -41,6 +41,7 @@ fn samples() -> Vec<EventKind> {
         sha256: "a".repeat(64),
         file_size: 5,
         created_at: "1700000000".into(),
+        expires_at: Some(1_702_592_000),
         use_case: None,
     };
     let qr = crate::qr::QrCode {

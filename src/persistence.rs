@@ -385,6 +385,7 @@ impl Checkpoint {
             })
             || db.media.iter().any(|(id, media)| {
                 id != &media.id
+                    || !media.valid_expiry()
                     || !hash(&media.sha256)
                     || !db.phone_numbers.contains_key(&media.phone_number_id)
             })

@@ -1,24 +1,25 @@
 import { Button } from "../../components/ui/Primitives";
-import { useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import type { Message } from "../../protocol";
-import type {
-  CarouselCard,
-  Choice,
-  InteractiveHeader,
-} from "../../lib/protocol/interactive";
-import { Form } from "../../components/ui/Form";
+import type { Choice } from "../../lib/protocol/interactive";
 import { isDelivered } from "../../lib/protocol/messages";
+import { Form } from "../../components/ui/Form";
+import { ActionIcon, HeaderMediaView, webLink } from "./ChatCards";
+import { WhatsAppText } from "./WhatsAppText";
 
 export function InteractiveMessage({
   message,
   disabled,
   reply,
+  token,
   call,
 }: {
   message: Message;
   disabled: boolean;
   reply: (body: object) => Promise<unknown>;
-  // The user taps a call button: Palomar starts a call carrying its payload.
+  /** Loads uploaded header media; without it, headers show a placeholder. */
+  token?: string;
   call?: (messageId: string) => Promise<unknown>;
 }) {
   if (message.rich?.type !== "interactive") return null;
@@ -35,40 +36,32 @@ export function InteractiveMessage({
   const action = content.action;
   return (
     <div className="interactive-message">
-      {content.header && <InteractiveHeaderView header={content.header} />}
-      {content.body && <p>{content.body.text}</p>}
-      {"buttons" in action ? (
-        action.buttons.map((button) => (
-          <button
-            key={button.reply.id}
-            disabled={disabled}
-            onClick={() => choose(button.reply)}
-          >
-            {button.reply.title}
-          </button>
-        ))
-      ) : "button" in action ? (
-        <details>
-          <summary>{action.button}</summary>
-          {action.sections.map((section, index) => (
-            <div key={index}>
-              {section.title && <strong>{section.title}</strong>}
-              {section.rows.map((row) => (
-                <button
-                  key={row.id}
-                  disabled={disabled}
-                  onClick={() => choose(row)}
-                >
-                  {row.title}
-                  {row.description && <small>{row.description}</small>}
-                </button>
-              ))}
-            </div>
-          ))}
-        </details>
-      ) : "cards" in action ? (
-        <Carousel cards={action.cards} />
-      ) : "product_retailer_id" in action ? (
+      {content.header &&
+        (content.header.type === "text" ? (
+          <strong className="wa-header-text">{content.header.text}</strong>
+        ) : (
+          <HeaderMediaView
+            kind={content.header.type}
+            media={
+              content.header.type === "image"
+                ? content.header.image
+                : content.header.type === "video"
+                  ? content.header.video
+                  : content.header.document
+            }
+            token={token ?? ""}
+            checked={message.status !== "accepted"}
+          />
+        ))}
+      {content.body && <WhatsAppText text={content.body.text} />}
+      {"buttons" in action ? null : "button" in action ? ( // Reply buttons sit under the bubble: see PartsBelow.
+        <ListChoice
+          button={action.button}
+          sections={action.sections}
+          disabled={disabled}
+          choose={choose}
+        />
+      ) : "cards" in action ? null : "product_retailer_id" in action ? ( // Carousel cards sit under the bubble: see PartsBelow.
         // Palomar keeps no inventory, so products are named by their retailer ID.
         <div className="interactive-card">
           <strong>Product {action.product_retailer_id}</strong>
@@ -89,7 +82,10 @@ export function InteractiveMessage({
           ))}
         </details>
       ) : action.name === "catalog_message" ? (
-        <span className="interactive-call">View catalog</span>
+        <span className="wa-action">
+          <ActionIcon kind="list" />
+          View catalog
+        </span>
       ) : action.name === "voice_call" ? (
         // WhatsApp's default label is "Call Now" and the button lasts 7 days.
         <CallButton
@@ -102,36 +98,35 @@ export function InteractiveMessage({
       ) : action.name === "address_message" ? (
         <AddressRequest parameters={action.parameters} />
       ) : action.name === "request_contact_info" ? (
-        // Meta's fixed button: the tap shares the user's own number.
-        <button
+        <ContactInfoRequest
+          number={message.wa_id}
           disabled={disabled}
-          onClick={() =>
-            void reply({
+          share={() =>
+            reply({
               type: "share_contact_info",
               context: { message_id: message.id },
             })
           }
-        >
-          Share phone number
-        </button>
+        />
       ) : action.name === "call_permission_request" ? (
         <PermissionPrompt message={message} disabled={disabled} reply={reply} />
       ) : action.name === "cta_url" ? (
         // A CTA URL tap opens the browser; Meta documents no webhook for it.
         webLink(action.parameters.url) ? (
           <a
-            className="interactive-link"
+            className="interactive-link wa-action"
             href={webLink(action.parameters.url) ?? undefined}
             target="_blank"
             rel="noreferrer noopener"
           >
+            <ActionIcon kind="link" />
             {action.parameters.display_text}
           </a>
         ) : (
           <span>{action.parameters.display_text}</span>
         )
       ) : (
-        <ShareLocation
+        <LocationRequest
           disabled={disabled}
           share={(location) =>
             reply({
@@ -142,8 +137,159 @@ export function InteractiveMessage({
           }
         />
       )}
-      {content.footer && <small>{content.footer.text}</small>}
+      {content.footer && (
+        <small className="wa-footer">{content.footer.text}</small>
+      )}
     </div>
+  );
+}
+
+type ListSection = { title?: string | null; rows: Choice[] };
+
+/**
+ * A list message: WhatsApp shows its button under the text and opens the rows in
+ * a dialog, each with a radio, and a send button once one is picked.
+ */
+function ListChoice({
+  button,
+  sections,
+  disabled,
+  choose,
+}: {
+  button: string;
+  sections: ListSection[];
+  disabled: boolean;
+  choose: (choice: Choice) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        className="wa-action"
+        aria-haspopup="dialog"
+        disabled={disabled}
+        onClick={() => setOpen(true)}
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 5h2v2H3V5Zm4 0h14v2H7V5ZM3 11h2v2H3v-2Zm4 0h14v2H7v-2Zm-4 6h2v2H3v-2Zm4 0h14v2H7v-2Z" />
+        </svg>
+        {button}
+      </button>
+      {/* Outside the bubble, so the bubble's button styles stay off it. */}
+      {open &&
+        createPortal(
+          <ListDialog
+            title={button}
+            sections={sections}
+            close={() => setOpen(false)}
+            send={(choice) => {
+              setOpen(false);
+              choose(choice);
+            }}
+          />,
+          document.body,
+        )}
+    </>
+  );
+}
+
+/** WhatsApp's modal sheet: a close button and title over its content. */
+function ModalSheet({
+  title,
+  close,
+  children,
+}: {
+  title: string;
+  close: () => void;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    dialog?.showModal();
+    return () => dialog?.close();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className="wa-list-dialog"
+      aria-label={title}
+      onCancel={(event) => {
+        event.preventDefault();
+        close();
+      }}
+      onClick={(event) => {
+        // A click on the backdrop lands on the dialog itself.
+        if (event.target === event.currentTarget) close();
+      }}
+    >
+      <header>
+        <button
+          type="button"
+          className="wa-list-close"
+          aria-label={`Close ${title}`}
+          onClick={close}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4Z" />
+          </svg>
+        </button>
+        <h2>{title}</h2>
+      </header>
+      {children}
+    </dialog>
+  );
+}
+
+function ListDialog({
+  title,
+  sections,
+  close,
+  send,
+}: {
+  title: string;
+  sections: ListSection[];
+  close: () => void;
+  send: (choice: Choice) => void;
+}) {
+  const [picked, setPicked] = useState<Choice | null>(null);
+  return (
+    <ModalSheet title={title} close={close}>
+      <div className="wa-list-rows">
+        {sections.map((section, index) => (
+          <fieldset key={index}>
+            {section.title && <legend>{section.title}</legend>}
+            {section.rows.map((row) => (
+              <label key={row.id}>
+                <span>
+                  <span>{row.title}</span>
+                  {row.description && <small>{row.description}</small>}
+                </span>
+                <input
+                  type="radio"
+                  name="list-choice"
+                  checked={picked?.id === row.id}
+                  onChange={() => setPicked(row)}
+                />
+              </label>
+            ))}
+          </fieldset>
+        ))}
+      </div>
+      {picked && (
+        <button
+          type="button"
+          className="wa-list-send"
+          aria-label={`Send ${picked.title}`}
+          onClick={() => send(picked)}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3.4 20.4 21 12 3.4 3.6 3.4 10.1 15 12 3.4 13.9Z" />
+          </svg>
+        </button>
+      )}
+    </ModalSheet>
   );
 }
 
@@ -201,10 +347,11 @@ export function CallButton({
   return (
     <div>
       <button
-        className="interactive-call"
+        className="interactive-call wa-action"
         disabled={disabled || !call || !isDelivered(message.status)}
         onClick={() => void call?.(message.id)}
       >
+        <ActionIcon kind="call" />
         {label}
       </button>
       <small>WhatsApp call button · expires {expires.toLocaleString()}</small>
@@ -220,52 +367,6 @@ const PERMISSION_CHOICES = [
   { label: "Always allow", reply: { response: "accept", is_permanent: true } },
   { label: "Don't allow", reply: { response: "reject" } },
 ] as const;
-
-// Card media is named, not loaded; quick-reply taps on a card have no documented webhook.
-function Carousel({ cards }: { cards: CarouselCard[] }) {
-  return (
-    <div className="interactive-carousel">
-      {[...cards]
-        .sort((left, right) => left.card_index - right.card_index)
-        .map((card) => (
-          <div key={card.card_index} className="interactive-card">
-            {card.type === "product" ? (
-              <>
-                <strong>Product {card.action.product_retailer_id}</strong>
-                <small>Catalog {card.action.catalog_id}</small>
-              </>
-            ) : (
-              <>
-                <InteractiveHeaderView header={card.header} />
-                {card.body && <p>{card.body.text}</p>}
-                {"buttons" in card.action ? (
-                  card.action.buttons.map((button) => (
-                    <span
-                      key={button.quick_reply.id}
-                      className="interactive-call"
-                    >
-                      {button.quick_reply.title}
-                    </span>
-                  ))
-                ) : webLink(card.action.parameters.url) ? (
-                  <a
-                    className="interactive-link"
-                    href={webLink(card.action.parameters.url) ?? undefined}
-                    target="_blank"
-                    rel="noreferrer noopener"
-                  >
-                    {card.action.parameters.display_text}
-                  </a>
-                ) : (
-                  <span>{card.action.parameters.display_text}</span>
-                )}
-              </>
-            )}
-          </div>
-        ))}
-    </div>
-  );
-}
 
 // The address form is shown read-only: what the business prefilled or flagged.
 function AddressRequest({
@@ -299,39 +400,97 @@ function AddressRequest({
   );
 }
 
-// Business-supplied URLs open only as plain web links, never as script URLs.
-function webLink(url: string): string | null {
-  try {
-    const parsed = new URL(url);
-    return ["http:", "https:"].includes(parsed.protocol) ? parsed.href : null;
-  } catch {
-    return null;
-  }
-}
-
-// Media headers are named, not loaded: links are never fetched by the simulator.
-function InteractiveHeaderView({ header }: { header: InteractiveHeader }) {
-  if (header.type === "text") return <strong>{header.text}</strong>;
-  const media =
-    header.type === "image"
-      ? header.image
-      : header.type === "video"
-        ? header.video
-        : header.document;
+/**
+ * A contact-info request. WhatsApp fixes the button's label; tapping it asks which
+ * details to send (phone number, username or both) before anything is shared, and
+ * closing that sheet sends nothing. Simulated users have no username, so only the
+ * number can be picked.
+ */
+function ContactInfoRequest({
+  number,
+  disabled,
+  share,
+}: {
+  number: string;
+  disabled: boolean;
+  share: () => Promise<unknown>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [phone, setPhone] = useState(true);
   return (
-    <div className="template-header-attachment">
-      <strong>{header.type} header</strong>
-      <small>
-        {media.id
-          ? `Uploaded media ${media.id}`
-          : `Sent by link; the simulator does not load it: ${media.link ?? ""}`}
-      </small>
-    </div>
+    <>
+      <button
+        type="button"
+        className="wa-action"
+        aria-haspopup="dialog"
+        disabled={disabled}
+        onClick={() => {
+          setPhone(true);
+          setOpen(true);
+        }}
+      >
+        <ActionIcon kind="contact" />
+        Send contact info
+      </button>
+      {open &&
+        createPortal(
+          <ModalSheet title="Send contact info" close={() => setOpen(false)}>
+            <div className="wa-list-rows wa-contact-info">
+              <fieldset>
+                <legend>Choose what to send</legend>
+                <label>
+                  <span>
+                    <span>Phone number</span>
+                    <small>{formatNumber(number)}</small>
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={phone}
+                    onChange={(event) => setPhone(event.target.checked)}
+                  />
+                </label>
+                <label className="wa-contact-info-off">
+                  <span>
+                    <span>Username</span>
+                    <small>This simulated user has no username</small>
+                  </span>
+                  <input type="checkbox" checked={false} disabled />
+                </label>
+              </fieldset>
+            </div>
+            {phone && (
+              <button
+                type="button"
+                className="wa-list-send"
+                aria-label="Send contact info"
+                disabled={disabled}
+                onClick={() => {
+                  void share();
+                  setOpen(false);
+                }}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3.4 20.4 21 12 3.4 3.6 3.4 10.1 15 12 3.4 13.9Z" />
+                </svg>
+              </button>
+            )}
+          </ModalSheet>,
+          document.body,
+        )}
+    </>
   );
 }
 
-// Answers a location request with a location message that quotes the request.
-function ShareLocation({
+/** A wa_id shown the way WhatsApp writes a number: with its plus sign. */
+export function formatNumber(waId: string) {
+  return `+${waId}`;
+}
+
+/**
+ * A location request: WhatsApp shows a "Send location" row; tapping it opens a picker,
+ * here a small form for the coordinates.
+ */
+function LocationRequest({
   disabled,
   share,
 }: {
@@ -343,8 +502,59 @@ function ShareLocation({
     address?: string;
   }) => Promise<unknown>;
 }) {
-  const [latitude, setLatitude] = useState("");
-  const [longitude, setLongitude] = useState("");
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        className="wa-action"
+        aria-haspopup="dialog"
+        disabled={disabled}
+        onClick={() => setOpen(true)}
+      >
+        <ActionIcon kind="location" />
+        Send location
+      </button>
+      {open &&
+        createPortal(
+          <ModalSheet title="Send location" close={() => setOpen(false)}>
+            <ShareLocation
+              disabled={disabled}
+              share={async (location) => {
+                await share(location);
+                setOpen(false);
+              }}
+            />
+          </ModalSheet>,
+          document.body,
+        )}
+    </>
+  );
+}
+
+type SharedLocation = {
+  latitude: number;
+  longitude: number;
+  name?: string;
+  address?: string;
+};
+
+/**
+ * WhatsApp's location picker: a map of where the phone is, "Send your current
+ * location" (a plain pin, no name or address), or a named place. Live location is
+ * left out: the Cloud API does not deliver it. The simulated phone's position is
+ * typed in, since the simulator has no GPS.
+ */
+function ShareLocation({
+  disabled,
+  share,
+}: {
+  disabled: boolean;
+  share: (location: SharedLocation) => Promise<unknown>;
+}) {
+  // The phone starts at the position of Meta's location webhook sample.
+  const [latitude, setLatitude] = useState("40.78291");
+  const [longitude, setLongitude] = useState("-73.95908");
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
   const lat = Number(latitude);
@@ -352,62 +562,114 @@ function ShareLocation({
   const valid =
     latitude.trim() !== "" &&
     longitude.trim() !== "" &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lon) &&
     Math.abs(lat) <= 90 &&
     Math.abs(lon) <= 180;
   return (
-    <Form
-      className="share-location"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!valid) return;
-        void share({
-          latitude: lat,
-          longitude: lon,
-          ...(name ? { name } : {}),
-          ...(address ? { address } : {}),
-        });
-      }}
-    >
-      <label>
-        Your latitude
-        <input
-          inputMode="decimal"
-          value={latitude}
-          disabled={disabled}
-          onChange={(event) => setLatitude(event.target.value)}
-        />
-      </label>
-      <label>
-        Your longitude
-        <input
-          inputMode="decimal"
-          value={longitude}
-          disabled={disabled}
-          onChange={(event) => setLongitude(event.target.value)}
-        />
-      </label>
-      <label>
-        Your place name (optional)
-        <input
-          maxLength={256}
-          value={name}
-          disabled={disabled}
-          onChange={(event) => setName(event.target.value)}
-        />
-      </label>
-      <label>
-        Your address (optional)
-        <input
-          maxLength={256}
-          value={address}
-          disabled={disabled}
-          onChange={(event) => setAddress(event.target.value)}
-        />
-      </label>
-      <button type="submit" disabled={disabled || !valid}>
-        Send location
+    <div className="wa-location-picker">
+      <MapPreview />
+      <fieldset className="wa-location-position">
+        <legend>Your phone's position</legend>
+        <label>
+          Your latitude
+          <input
+            inputMode="decimal"
+            value={latitude}
+            disabled={disabled}
+            onChange={(event) => setLatitude(event.target.value)}
+          />
+        </label>
+        <label>
+          Your longitude
+          <input
+            inputMode="decimal"
+            value={longitude}
+            disabled={disabled}
+            onChange={(event) => setLongitude(event.target.value)}
+          />
+        </label>
+      </fieldset>
+      <button
+        type="button"
+        className="wa-location-row"
+        disabled={disabled || !valid}
+        onClick={() => void share({ latitude: lat, longitude: lon })}
+      >
+        <span className="wa-location-icon" aria-hidden="true">
+          <ActionIcon kind="location" />
+        </span>
+        <span>
+          Send your current location
+          <small>
+            {valid ? `${lat}, ${lon}` : "Enter the phone's position first"}
+          </small>
+        </span>
       </button>
-    </Form>
+      <Form
+        className="wa-location-place"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!valid || !name.trim()) return;
+          void share({
+            latitude: lat,
+            longitude: lon,
+            name: name.trim(),
+            ...(address.trim() ? { address: address.trim() } : {}),
+          });
+        }}
+      >
+        <h3>Or send a place</h3>
+        <label>
+          Your place name
+          <input
+            maxLength={256}
+            value={name}
+            disabled={disabled}
+            onChange={(event) => setName(event.target.value)}
+          />
+        </label>
+        <label>
+          Your address (optional)
+          <input
+            maxLength={256}
+            value={address}
+            disabled={disabled}
+            onChange={(event) => setAddress(event.target.value)}
+          />
+        </label>
+        <button
+          type="submit"
+          className="wa-location-send"
+          disabled={disabled || !valid || !name.trim()}
+        >
+          Send this place
+        </button>
+      </Form>
+    </div>
+  );
+}
+
+/** A drawn street map with a pin: the simulator loads no map tiles. */
+export function MapPreview() {
+  return (
+    <svg
+      className="wa-map"
+      viewBox="0 0 240 120"
+      preserveAspectRatio="xMidYMid slice"
+      aria-hidden="true"
+    >
+      <rect width="240" height="120" className="wa-map-land" />
+      <path
+        className="wa-map-road"
+        d="M-10 34 L250 18 M-10 86 L250 98 M60 -10 L44 130 M150 -10 L170 130 M210 -10 L196 130"
+      />
+      <path className="wa-map-minor" d="M-10 60 L250 58 M104 -10 L110 130" />
+      <path
+        className="wa-map-pin"
+        d="M120 30a14 14 0 0 0-14 14c0 10.5 14 26 14 26s14-15.5 14-26a14 14 0 0 0-14-14Zm0 19a5 5 0 1 1 0-10 5 5 0 0 1 0 10Z"
+      />
+    </svg>
   );
 }
 

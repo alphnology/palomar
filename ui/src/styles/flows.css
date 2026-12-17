@@ -1,0 +1,572 @@
+/* An open Flow, drawn like WhatsApp's Flow screen: a panel beside the conversation on
+   WhatsApp Web, the whole screen on a phone. Measured against WhatsApp Web (Dec 2026). */
+
+:root {
+  --flow-green: light-dark(#1daa61, #21c063);
+  --flow-on-green: light-dark(#ffffff, #0b141a);
+  --flow-track: light-dark(#e9edef, #2a3942);
+  --flow-disabled-bg: light-dark(#f0f2f5, #202c33);
+  --flow-disabled-text: light-dark(#a5aeb4, #667781);
+  --flow-field-border: light-dark(#c7ced2, #3b4a54);
+  --flow-row-hover: light-dark(#f5f6f6, #202c33);
+}
+
+/* Where the panel goes. Empty until a Flow is open. */
+.web-flow-panel:empty,
+.flow-layer:empty {
+  display: none;
+}
+.whatsapp-web:has(> .web-flow-panel:not(:empty)) {
+  grid-template-columns: minmax(280px, 380px) minmax(0, 1fr) minmax(0, 454px);
+}
+.web-flow-panel {
+  display: flex;
+  min-height: 0;
+  min-width: 0;
+  border-left: 1px solid var(--wa-divider);
+  background: var(--wa-panel);
+}
+.phone {
+  position: relative;
+}
+.flow-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  background: var(--wa-panel);
+}
+
+.flow-panel {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  outline: none;
+}
+
+/* The sheet: header, progress, scrolling body, footer pinned to the bottom. */
+.flow-panel .flow-player,
+.flow-editor .flow-player {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  color: var(--wa-text);
+  background: var(--wa-panel);
+  /* WhatsApp Web's own font stack. */
+  font-family:
+    "Segoe UI", "Helvetica Neue", Helvetica, "Lucida Grande", Arial, Ubuntu,
+    Cantarell, "Fira Sans", sans-serif;
+  font-size: 16px;
+  line-height: 1.4;
+}
+.flow-editor .flow-player {
+  max-width: 454px;
+  height: 640px;
+  margin: 1rem auto;
+  border: 1px solid var(--wa-divider);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.flow-sheet-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 64px;
+  padding: 0 8px 0 16px;
+}
+.flow-sheet-header:has(> button[aria-label="Back"]) {
+  padding-left: 8px;
+}
+.flow-sheet-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--wa-text);
+}
+.flow-icon-button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--wa-text-soft);
+}
+button.flow-icon-button:hover:not(:disabled) {
+  background: var(--flow-row-hover);
+}
+.flow-icon-button svg {
+  width: 24px;
+  height: 24px;
+  fill: currentColor;
+}
+.flow-spinner {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+}
+.flow-spinner::before {
+  content: "";
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--wa-text-muted);
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: flow-spin 0.8s linear infinite;
+}
+@keyframes flow-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+.flow-progress {
+  flex: none;
+  appearance: none;
+  display: block;
+  width: calc(100% - 32px);
+  height: 4px;
+  margin: 0 16px;
+  border: 0;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--flow-track);
+}
+.flow-progress::-webkit-progress-bar {
+  background: var(--flow-track);
+}
+.flow-progress::-webkit-progress-value {
+  background: var(--flow-green);
+  border-radius: 2px;
+  transition: inline-size 0.2s;
+}
+.flow-progress::-moz-progress-bar {
+  background: var(--flow-green);
+}
+
+.flow-sheet-form {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.flow-sheet-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px 16px 16px;
+}
+.flow-player[aria-busy="true"] .flow-sheet-body {
+  opacity: 0.55;
+}
+.flow-sheet-body h3 {
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+.flow-sheet-body h4 {
+  font-size: 18px;
+  font-weight: 500;
+}
+.flow-sheet-body p {
+  font-size: 16px;
+}
+.flow-sheet-body small {
+  font-size: 14px;
+  color: var(--wa-text-soft);
+}
+
+.flow-sheet-footer {
+  flex: none;
+  display: grid;
+  gap: 12px;
+  padding: 12px 16px 14px;
+}
+.flow-sheet-footer .ui-button {
+  width: 100%;
+  height: 40px;
+  border: 0;
+  border-radius: 20px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--flow-on-green);
+  background: var(--flow-green);
+}
+.workspace-app .flow-sheet-footer .ui-button:hover:not(:disabled) {
+  color: var(--flow-on-green);
+  background: var(--flow-green);
+  filter: brightness(0.94);
+}
+.flow-sheet-footer .ui-button:disabled {
+  color: var(--flow-disabled-text);
+  background: var(--flow-disabled-bg);
+  opacity: 1;
+}
+.flow-managed {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--wa-text-soft);
+}
+.flow-managed-avatar {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  font-size: 9px;
+  font-weight: 600;
+  color: var(--wa-avatar-text);
+  background: var(--wa-avatar-bg);
+}
+.flow-managed-link {
+  color: var(--wa-send);
+  font-weight: 500;
+}
+
+/* Fields. The portal's form baseline (forms.css) also matches .flow-player, so these
+   rules restate what WhatsApp draws. */
+.flow-player {
+  position: relative;
+}
+.flow-player :is(.flow-choices, .flow-field-wrap) {
+  margin: 0;
+}
+
+/* Radio and checkbox groups: one row per option, the control on the right. */
+.flow-player .flow-choices {
+  display: grid;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+.flow-player .flow-choices legend {
+  display: grid;
+  gap: 2px;
+  padding: 0 0 8px;
+  font-size: 16px;
+  font-weight: 400;
+  color: var(--wa-text);
+}
+.flow-player .flow-choices legend small {
+  font-size: 14px;
+  color: var(--wa-text-soft);
+}
+.flow-player .flow-choice {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 48px;
+  padding: 6px 0;
+  font-size: 16px;
+  color: var(--wa-text);
+  cursor: pointer;
+}
+.flow-player .flow-choice:has(input:disabled) {
+  color: var(--flow-disabled-text);
+  cursor: default;
+}
+.flow-choice-copy {
+  flex: 1;
+}
+.flow-player .flow-choice-copy small {
+  font-size: 14px;
+  color: var(--wa-text-soft);
+}
+.flow-player .flow-choice:has(input:disabled) small {
+  color: var(--flow-disabled-text);
+}
+.flow-player :is(.flow-choice, .flow-optin) input {
+  appearance: none;
+  flex: none;
+  display: grid;
+  place-content: center;
+  width: 20px;
+  height: 20px;
+  margin: 0 2px;
+  border: 2px solid var(--wa-text-muted);
+  background: var(--wa-panel);
+  cursor: inherit;
+}
+.flow-player :is(.flow-choice, .flow-optin) input[type="radio"] {
+  border-radius: 50%;
+}
+.flow-player :is(.flow-choice, .flow-optin) input[type="checkbox"] {
+  border-radius: 3px;
+}
+.flow-player :is(.flow-choice, .flow-optin) input:checked {
+  border-color: var(--flow-green);
+}
+.flow-player
+  :is(.flow-choice, .flow-optin)
+  input[type="radio"]:checked::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--flow-green);
+}
+.flow-player :is(.flow-choice, .flow-optin) input[type="checkbox"]:checked {
+  background: var(--flow-green)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='white' d='M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2Z'/%3E%3C/svg%3E")
+    center / 16px no-repeat;
+}
+.flow-player :is(.flow-choice, .flow-optin) input:disabled {
+  border-color: var(--flow-track);
+}
+.flow-player :is(.flow-choice, .flow-optin) input:focus-visible {
+  outline: 2px solid var(--wa-focus);
+  outline-offset: 2px;
+}
+
+.flow-player .flow-optin {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 14px;
+  color: var(--wa-text);
+  cursor: pointer;
+}
+
+/* Outlined fields whose label sits inside until there is a value, then rides the border. */
+.flow-player .flow-field {
+  position: relative;
+  display: block;
+  min-width: 0;
+  font-size: 16px;
+  color: var(--wa-text);
+}
+.flow-player .flow-field :is(input, textarea),
+.flow-player .flow-picker-field {
+  width: 100%;
+  min-height: 48px;
+  padding: 12px 14px;
+  border: 1px solid var(--flow-field-border);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 16px;
+  color: var(--wa-text);
+  background: var(--wa-panel);
+}
+.flow-player .flow-field textarea {
+  min-height: 96px;
+  resize: none;
+}
+.flow-player .flow-field :is(input, textarea):focus {
+  outline: none;
+  border: 2px solid var(--flow-green);
+  padding: 11px 13px;
+}
+.flow-field-label {
+  position: absolute;
+  left: 14px;
+  top: 13px;
+  max-width: calc(100% - 28px);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--wa-text-soft);
+  pointer-events: none;
+  transition:
+    top 0.12s,
+    font-size 0.12s;
+}
+.flow-player
+  .flow-field
+  :is(input, textarea):is(:focus, :not(:placeholder-shown))
+  + .flow-field-label,
+.flow-picker-field[data-filled="true"] .flow-field-label {
+  top: -8px;
+  left: 10px;
+  padding: 0 4px;
+  font-size: 12px;
+  background: var(--wa-panel);
+}
+.flow-player .flow-field :is(input, textarea):focus + .flow-field-label {
+  color: var(--flow-green);
+}
+.flow-field-wrap {
+  display: grid;
+  gap: 4px;
+}
+.flow-counter {
+  justify-self: end;
+  font-size: 12px;
+  color: var(--wa-text-soft);
+}
+
+/* Dropdown and date fields: a button that opens a page or a dialog. */
+.flow-player .flow-picker-field {
+  display: flex;
+  align-items: center;
+  padding: 0;
+}
+.flow-picker-field > button:first-child {
+  flex: 1;
+  min-width: 0;
+  min-height: 46px;
+  padding: 12px 14px;
+  border: 0;
+  text-align: left;
+  font: inherit;
+  font-size: 16px;
+  color: var(--wa-text);
+  background: none;
+  cursor: pointer;
+}
+.flow-picker-field > button:first-child:disabled {
+  cursor: default;
+}
+.flow-field-value {
+  display: block;
+  min-height: 1lh;
+}
+.flow-field-clear {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--wa-text-soft);
+}
+.flow-field-clear svg,
+.flow-field-chevron {
+  width: 20px;
+  height: 20px;
+  fill: currentColor;
+}
+.flow-field-chevron {
+  margin-right: 12px;
+  color: var(--wa-text-soft);
+}
+
+/* The Dropdown's page. */
+.flow-sheet-body.flow-picker-page {
+  padding: 16px 0;
+}
+.flow-option-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.flow-option-list li {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 48px;
+  padding: 8px 16px;
+  font-size: 16px;
+  cursor: pointer;
+}
+.flow-option-list li:hover:not([aria-disabled="true"]),
+.flow-option-list li:focus-visible {
+  outline: none;
+  background: var(--flow-row-hover);
+}
+.flow-option-list li[aria-selected="true"] {
+  color: var(--flow-green);
+}
+.flow-option-list li[aria-disabled="true"] {
+  color: var(--flow-disabled-text);
+  cursor: default;
+}
+.flow-option-list li[aria-disabled="true"] small {
+  color: var(--flow-disabled-text);
+}
+.flow-option-list svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  fill: var(--flow-green);
+}
+
+/* The "Select date" dialog over the Flow. */
+.flow-date-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: #0b141a66;
+}
+.flow-date-dialog {
+  width: min(100%, 392px);
+  padding: 20px 20px 12px;
+  border-radius: 24px;
+  background: var(--wa-panel);
+  box-shadow: 0 8px 28px #0b141a40;
+}
+.flow-date-title {
+  font-size: 14px;
+  color: var(--wa-text);
+}
+.flow-wheels {
+  display: grid;
+  grid-template-columns: repeat(3, 72px);
+  justify-content: center;
+  gap: 8px;
+  margin: 12px 0;
+}
+.flow-wheel {
+  display: grid;
+  grid-template-rows: repeat(3, 58px);
+  text-align: center;
+  outline: none;
+}
+.flow-wheel button {
+  border: 0;
+  background: none;
+  font-size: 16px;
+  color: var(--wa-text-muted);
+  cursor: pointer;
+}
+.flow-wheel-current {
+  display: grid;
+  place-items: center;
+  border-block: 1px solid var(--wa-divider);
+  font-size: 18px;
+  color: var(--wa-text);
+}
+.flow-wheel:focus-visible .flow-wheel-current {
+  color: var(--flow-green);
+}
+.flow-date-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.flow-date-actions button {
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 20px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--flow-green);
+  background: none;
+  cursor: pointer;
+}
+.flow-date-actions button:hover {
+  background: var(--flow-row-hover);
+}

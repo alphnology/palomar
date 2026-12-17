@@ -1,9 +1,13 @@
 import { Button } from "../../components/ui/Primitives";
-import { useState } from "react";
-import type { FlowDefinition, FlowNode } from "../../lib/protocol/flows";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type {
+  FlowDefinition,
+  FlowNode,
+  FlowScreen,
+} from "../../lib/protocol/flows";
 import {
   advance,
-  answerLimit,
+  checkForm,
   fields,
   initialForm,
   isInput,
@@ -12,6 +16,8 @@ import {
 } from "./runtime";
 import type { FlowStep, Values } from "./runtime";
 import { Form } from "../../components/ui/Form";
+import { FlowSheet, ManagedBy } from "./FlowSheet";
+import { FlowInput, OptionList } from "./FlowFields";
 interface Frame {
   screen: string;
   data: Values;
@@ -23,6 +29,8 @@ type Props = {
   data?: Values;
   disabled?: boolean;
   complete: (steps: FlowStep[], response: Values) => Promise<boolean> | boolean;
+  close?: () => void;
+  business?: string;
 };
 export function FlowPlayer(props: Props) {
   try {
@@ -46,6 +54,8 @@ function Player({
   data = {},
   disabled = false,
   complete,
+  close,
+  business,
 }: Props) {
   const makeFrame = (id: string, data: Values): Frame => {
     const screen = definition.screens.find((s) => s.id === id);
@@ -115,7 +125,9 @@ function Player({
       data={frame.data}
       form={frame.form}
       step={frames.length}
+      total={definition.screens.length}
       locked={locked}
+      busy={pending}
       error={error}
       update={update}
       next={next}
@@ -127,6 +139,8 @@ function Player({
             }
           : undefined
       }
+      close={close}
+      business={business}
     />
   );
 }
@@ -135,33 +149,72 @@ export function FlowScreenForm({
   data,
   form,
   step,
+  total,
   locked,
+  busy = false,
   error,
   update,
   next,
   back,
+  close,
+  business,
 }: {
-  screen: import("../../lib/protocol/flows").FlowScreen;
+  screen: FlowScreen;
   data: Values;
   form: Values;
   step: number;
+  /** Screens in the Flow, for the progress bar. */
+  total: number;
   locked: boolean;
+  busy?: boolean;
   error: string | null;
   update: (name: string, value: unknown) => void;
   next: () => Promise<void>;
   back?: () => void;
+  close?: () => void;
+  business?: string;
 }) {
+  // A Dropdown opens its options as a page of their own, like WhatsApp.
+  const [picking, setPicking] = useState<FlowNode | null>(null);
+  useEffect(() => setPicking(null), [screen.id]);
+  // Coming back from the option page returns to where the Dropdown was.
+  const body = useRef<HTMLDivElement>(null);
+  const scrolled = useRef(0);
+  useLayoutEffect(() => {
+    if (!picking && body.current) body.current.scrollTop = scrolled.current;
+  }, [picking]);
   const frame = { data, form };
+  if (picking)
+    return (
+      <FlowSheet
+        title={label(picking, frame.data, frame.form)}
+        back={() => setPicking(null)}
+        close={close}
+      >
+        <div className="flow-sheet-body flow-picker-page">
+          <OptionList
+            title={label(picking, frame.data, frame.form)}
+            choices={options(picking, frame.data)}
+            value={frame.form[picking.name!]}
+            choose={(id) => {
+              update(picking.name!, id);
+              setPicking(null);
+            }}
+          />
+        </div>
+      </FlowSheet>
+    );
   let content;
+  let footer: string | undefined;
+  let problem: string | null;
   try {
     content = fields(screen).map((node, index) => {
       const title = label(node, frame.data, frame.form);
-      if (node.type === "Footer")
-        return (
-          <Button key={index} variant="primary" type="submit" disabled={locked}>
-            {title}
-          </Button>
-        );
+      if (node.type === "Footer") {
+        footer = title;
+        return null;
+      }
+      if (!isInput(node) && title === "") return null;
       if (!isInput(node))
         return node.type === "TextHeading" ? (
           <h3 key={index}>{title}</h3>
@@ -181,9 +234,15 @@ export function FlowScreenForm({
           value={frame.form[node.name!]}
           disabled={locked}
           change={(v) => update(node.name!, v)}
+          pick={() => {
+            scrolled.current = body.current?.scrollTop ?? 0;
+            setPicking(node);
+          }}
         />
       );
     });
+    // WhatsApp keeps the footer button disabled until the screen's answers are valid.
+    problem = checkForm(screen, frame.data, frame.form);
   } catch (error) {
     return (
       <p className="notice error" role="alert">
@@ -194,159 +253,41 @@ export function FlowScreenForm({
     );
   }
   return (
-    <div className="flow-player">
-      <p className="flow-screen-title">
-        {screen.title ?? "Flow"} <span className="muted">· Step {step}</span>
-      </p>
+    <FlowSheet
+      title={screen.title ?? "Flow"}
+      progress={step / Math.max(total, 1)}
+      busy={busy}
+      back={back && !locked ? back : undefined}
+      close={close}
+    >
       <Form
+        className="flow-sheet-form"
         onSubmit={(e) => {
           e.preventDefault();
           void next();
         }}
       >
-        {content}
-      </Form>
-      {error && (
-        <p className="notice error" role="alert">
-          {error}
-        </p>
-      )}
-      {back && (
-        <Button type="button" disabled={locked} onClick={back}>
-          Back
-        </Button>
-      )}
-    </div>
-  );
-}
-function FlowInput({
-  node,
-  title,
-  data,
-  value,
-  disabled,
-  change,
-}: {
-  node: FlowNode;
-  title: string;
-  data: Values;
-  value: unknown;
-  disabled: boolean;
-  change: (value: unknown) => void;
-}) {
-  const common = { disabled, required: node.required === true };
-  if (node.type === "OptIn")
-    return (
-      <label className="checkbox">
-        <input
-          type="checkbox"
-          {...common}
-          checked={value === true}
-          onChange={(e) => change(e.target.checked)}
-        />
-        {title}
-      </label>
-    );
-  if (node.type === "RadioButtonsGroup" || node.type === "CheckboxGroup") {
-    const radio = node.type === "RadioButtonsGroup";
-    return (
-      <fieldset disabled={disabled}>
-        <legend>
-          {title}
-          {node.required ? " *" : ""}
-        </legend>
-        {options(node, data).map((option) => (
-          <label className="checkbox" key={option.id}>
-            <input
-              type={radio ? "radio" : "checkbox"}
-              name={node.name}
-              disabled={option.enabled === false}
-              required={radio && node.required}
-              checked={
-                radio
-                  ? value === option.id
-                  : Array.isArray(value) && value.includes(option.id)
-              }
-              onChange={(e) =>
-                change(
-                  radio
-                    ? option.id
-                    : e.target.checked
-                      ? [...(Array.isArray(value) ? value : []), option.id]
-                      : (Array.isArray(value) ? value : []).filter(
-                          (v) => v !== option.id,
-                        ),
-                )
-              }
-            />
-            <span className="flow-choice-copy">
-              <span>{option.title}</span>
-              {option.description && <small>{option.description}</small>}
-              {option.metadata && (
-                <small className="muted">{option.metadata}</small>
-              )}
-            </span>
-          </label>
-        ))}
-      </fieldset>
-    );
-  }
-  if (node.type === "Dropdown")
-    return (
-      <label>
-        {title}
-        <select
-          {...common}
-          value={typeof value === "string" ? value : ""}
-          onChange={(e) => change(e.target.value)}
-        >
-          <option value="">Choose an option</option>
-          {options(node, data).map((option) => (
-            <option
-              key={option.id}
-              value={option.id}
-              disabled={option.enabled === false}
+        <div className="flow-sheet-body" ref={body}>
+          {content}
+          {error && (
+            <p className="notice error" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+        {footer !== undefined && (
+          <div className="flow-sheet-footer">
+            <Button
+              variant="primary"
+              type="submit"
+              disabled={locked || problem !== null}
             >
-              {[option.title, option.description, option.metadata]
-                .filter(Boolean)
-                .join(" · ")}
-            </option>
-          ))}
-        </select>
-      </label>
-    );
-  const text = typeof value === "string" ? value : "";
-  if (node.type === "TextArea")
-    return (
-      <label>
-        {title}
-        <textarea
-          {...common}
-          maxLength={answerLimit(node)}
-          value={text}
-          onChange={(e) => change(e.target.value)}
-        />
-      </label>
-    );
-  const type =
-    node.type === "DatePicker"
-      ? "date"
-      : node["input-type"] === "phone"
-        ? "tel"
-        : (node["input-type"] ?? "text");
-  return (
-    <label>
-      {title}
-      <input
-        {...common}
-        type={type}
-        min={node["min-date"]}
-        max={node["max-date"]}
-        minLength={node["min-chars"]}
-        maxLength={answerLimit(node)}
-        value={text}
-        onChange={(e) => change(e.target.value)}
-      />
-    </label>
+              {footer}
+            </Button>
+            {business && <ManagedBy business={business} />}
+          </div>
+        )}
+      </Form>
+    </FlowSheet>
   );
 }

@@ -31,6 +31,8 @@ const MIB: usize = 1024 * 1024;
 pub(crate) const MAX_UPLOAD_BYTES: usize = 100 * MIB + 64 * 1024;
 const URL_LIFETIME: u64 = 300;
 const MAX_FILES: usize = 128;
+const API_LIFETIME: u64 = 30 * 86_400;
+const WEBHOOK_LIFETIME: u64 = 7 * 86_400;
 
 #[derive(Clone, Copy, Debug, thiserror::Error)]
 pub(crate) enum MediaError {
@@ -61,6 +63,10 @@ pub(crate) struct Media {
     pub sha256: String,
     pub file_size: u64,
     pub created_at: String,
+    /// Unix deadline. Legacy records derive 30 days from `created_at`; voicemail
+    /// announcements are exempt from expiry and leave this unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<u64>,
     /// Set for media uploaded for a single purpose, such as a voicemail announcement.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub use_case: Option<UseCase>,
@@ -73,6 +79,31 @@ pub(crate) struct Media {
 #[serde(rename_all = "snake_case")]
 pub(crate) enum UseCase {
     CallVoicemailAnnouncement,
+}
+
+impl Media {
+    pub(crate) fn available(&self, now: u64) -> bool {
+        self.use_case.is_some()
+            || self
+                .expires_at
+                .or_else(|| {
+                    self.created_at
+                        .parse::<u64>()
+                        .ok()
+                        .map(|created| created.saturating_add(API_LIFETIME))
+                })
+                .is_some_and(|expires| now < expires)
+    }
+
+    pub(crate) fn valid_expiry(&self) -> bool {
+        self.created_at.parse::<u64>().is_ok_and(|created| {
+            self.expires_at.is_none_or(|expires| {
+                self.use_case.is_none()
+                    && expires >= created
+                    && expires <= created.saturating_add(API_LIFETIME)
+            })
+        })
+    }
 }
 
 #[derive(Clone)]
@@ -222,7 +253,7 @@ pub(crate) async fn upload(
         require_whatsapp(&params, trace)?;
     }
     let record = state
-        .store_media(phone, prepared, &epoch)
+        .store_media(phone, prepared, &epoch, uploader)
         .map_err(|error| GraphError::media(trace, error))?;
     Ok(json!({"id":record.id}))
 }
@@ -428,6 +459,7 @@ impl AppState {
         phone: &str,
         prepared: Prepared,
         epoch: &CancellationToken,
+        uploader: Uploader,
     ) -> Result<Media, MediaError> {
         self.mutate(|db, events| {
             if self.inner.shutdown.is_cancelled() {
@@ -441,10 +473,12 @@ impl AppState {
             }
             let size =
                 u64::try_from(prepared.upload.data.len()).map_err(|_| MediaError::TooLarge)?;
+            self.expire_media(db, events);
             let used: u64 = db.media.values().map(|media| media.file_size).sum();
             if db.media.len() == MAX_FILES || size + used > self.inner.config.media_store_bytes {
                 return Err(MediaError::Capacity);
             }
+            let now = self.now();
             let media = Media {
                 // Meta media IDs are numeric; SDKs such as Pywa recognize them only so.
                 id: self.numeric_id().map_err(|_| MediaError::Capacity)?,
@@ -453,7 +487,13 @@ impl AppState {
                 mime_type: prepared.mime_type,
                 sha256: prepared.sha256,
                 file_size: size,
-                created_at: self.now().to_string(),
+                created_at: now.to_string(),
+                expires_at: prepared.use_case.is_none().then(|| {
+                    now.saturating_add(match uploader {
+                        Uploader::Graph => API_LIFETIME,
+                        Uploader::Simulator => WEBHOOK_LIFETIME,
+                    })
+                }),
                 use_case: prepared.use_case,
             };
             self.inner
@@ -477,6 +517,7 @@ impl AppState {
             .media
             .get(id)
             .filter(|media| owner.is_none_or(|owner| owner == media.phone_number_id))
+            .filter(|media| media.available(self.now()))
             .ok_or(MediaError::Missing)?;
         Ok(
             json!({"id":id,"url":self.media_url(id)?,"mime_type":media.mime_type,"sha256":media.sha256,"file_size":media.file_size,"messaging_product":"whatsapp"}),
@@ -499,11 +540,10 @@ impl AppState {
             if self.inner.shutdown.is_cancelled() {
                 return Err(MediaError::Shutdown);
             }
-            if db
-                .media
-                .get(id)
-                .is_none_or(|media| owner.is_some_and(|owner| owner != media.phone_number_id))
-            {
+            if db.media.get(id).is_none_or(|media| {
+                !media.available(self.now())
+                    || owner.is_some_and(|owner| owner != media.phone_number_id)
+            }) {
                 return Err(MediaError::Missing);
             }
             db.media.remove(id);
@@ -518,6 +558,30 @@ impl AppState {
             "{:x}",
             self.media_mac(id, expires)?.finalize().into_bytes()
         ))
+    }
+
+    /// Reclaim expired files at upload/send boundaries. Historical messages keep
+    /// their frozen metadata, as they do for explicitly deleted media.
+    pub(crate) fn expire_media(
+        &self,
+        db: &mut crate::model::Db,
+        events: &mut crate::events::EventBus,
+    ) {
+        let expired: Vec<_> = db
+            .media
+            .values()
+            .filter(|media| !media.available(self.now()))
+            .map(|media| media.id.clone())
+            .collect();
+        if expired.is_empty() {
+            return;
+        }
+        let mut files = self.inner.media.files.lock();
+        for id in expired {
+            db.media.remove(&id);
+            files.remove(&id);
+            events.publish(EventKind::MediaDeleted(id));
+        }
     }
     fn media_mac(&self, id: &str, expires: u64) -> Result<Hmac<Sha256>, MediaError> {
         let mut signer = Hmac::<Sha256>::new_from_slice(self.inner.config.app_secret().as_bytes())
@@ -567,6 +631,7 @@ pub(crate) async fn download(
     let metadata = db
         .media
         .get(&id)
+        .filter(|media| media.available(state.now()))
         .ok_or_else(|| GraphError::media(&trace, MediaError::Missing))?;
     let blob = state
         .inner

@@ -736,3 +736,149 @@ async fn simulator_uploads_inbound_media_without_a_graph_token() {
     .await;
     assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
 }
+
+const START: u64 = 1_700_000_000;
+const DAY: u64 = 86_400;
+fn timed_app() -> (Router, AppState, Arc<Time>) {
+    let time = Arc::new(Time(AtomicU64::new(START)));
+    let state = AppState::with_clock(config(&["--media-store-bytes", "16"]), time.clone());
+    (router(state.clone()), state, time)
+}
+async fn media_message(app: &Router, id: &str, inbound: bool) -> Response {
+    let uri = if inbound {
+        "/_palomar/sessions/15551230001/messages"
+    } else {
+        "/v26.0/1000000000000201/messages"
+    };
+    let body = serde_json::json!({"messaging_product":"whatsapp","to":"15551230001",
+        "phone_number_id":"1000000000000201","type":"document","document":{"id":id}});
+    send(
+        app,
+        Request::builder()
+            .method(Method::POST)
+            .uri(uri)
+            .header("host", "localhost:4590")
+            .header("authorization", "Bearer EMULATOR_TOKEN")
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap(),
+    )
+    .await
+}
+
+#[tokio::test(start_paused = true)]
+async fn api_media_expires_at_thirty_days_even_when_its_download_url_is_fresh() {
+    let (app, _, time) = timed_app();
+    let id = json(send(&app, upload(b"first file", "text/plain")).await).await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    time.0.store(START + 30 * DAY - 1, Ordering::SeqCst);
+    let fresh_url = path(&app, &id).await;
+    assert_eq!(
+        send(&app, resource(Method::GET, &fresh_url, true))
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        media_message(&app, &id, false).await.status(),
+        StatusCode::OK
+    );
+    time.0.store(START + 30 * DAY, Ordering::SeqCst);
+    let expired = send(&app, resource(Method::GET, &format!("/v26.0/{id}"), true)).await;
+    assert_eq!(expired.status(), StatusCode::NOT_FOUND);
+    assert_eq!(json(expired).await["error"]["code"], 100);
+    assert_eq!(
+        send(&app, resource(Method::GET, &fresh_url, true))
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        media_message(&app, &id, false).await.status(),
+        StatusCode::BAD_REQUEST
+    );
+    // Send/upload cleanup releases the expired bytes without deleting message history.
+    let state = json(send(&app, resource(Method::GET, "/_palomar/state", false)).await).await;
+    assert!(state["data"]["media"].get(&id).is_none());
+    assert_eq!(state["data"]["messages"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        send(&app, upload(b"replacement file", "text/plain"))
+            .await
+            .status(),
+        StatusCode::OK
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn simulator_media_uses_seven_days_and_cannot_be_reused_after_expiry() {
+    let (app, _, time) = timed_app();
+    let mut request = upload(b"user file", "text/plain");
+    *request.uri_mut() = "/_palomar/media?phone_number_id=1000000000000201"
+        .parse()
+        .unwrap();
+    let id = json(send(&app, request).await).await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        media_message(&app, &id, true).await.status(),
+        StatusCode::OK
+    );
+    let state = json(send(&app, resource(Method::GET, "/_palomar/state", false)).await).await;
+    assert_eq!(state["data"]["media"][&id]["expires_at"], START + 7 * DAY);
+    time.0.store(START + 7 * DAY - 1, Ordering::SeqCst);
+    let url = path(&app, &id).await;
+    assert_eq!(
+        send(&app, resource(Method::GET, &url, true)).await.status(),
+        StatusCode::OK
+    );
+    time.0.store(START + 7 * DAY, Ordering::SeqCst);
+    assert_eq!(
+        send(&app, resource(Method::GET, &url, true)).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        media_message(&app, &id, true).await.status(),
+        StatusCode::BAD_REQUEST
+    );
+}
+
+#[tokio::test]
+async fn voicemail_announcements_keep_their_documented_lifetime_exemption() {
+    let time = Arc::new(Time(AtomicU64::new(START)));
+    let app = router(AppState::with_clock(config(&[]), time.clone()));
+    let response = send(
+        &app,
+        upload_with(
+            b"OggS\0\x02\0\0OpusHead\x01\x01",
+            "audio/ogg",
+            &[
+                ("messaging_product", "whatsapp"),
+                ("use_case", "call_voicemail_announcement"),
+            ],
+            Some("Bearer EMULATOR_TOKEN"),
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let id = json(response).await["id"].as_str().unwrap().to_owned();
+    time.0.store(START + 365 * DAY, Ordering::SeqCst);
+    let url = path(&app, &id).await;
+    assert_eq!(
+        send(&app, resource(Method::GET, &url, true)).await.status(),
+        StatusCode::OK
+    );
+    // An unrelated upload performs expiry cleanup; the announcement must remain.
+    assert_eq!(
+        send(&app, upload(b"x", "text/plain")).await.status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        send(&app, resource(Method::GET, &format!("/v26.0/{id}"), true))
+            .await
+            .status(),
+        StatusCode::OK
+    );
+}

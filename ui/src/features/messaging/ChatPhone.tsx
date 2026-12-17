@@ -17,6 +17,8 @@ import {
   indexReactions,
 } from "./ConversationActions";
 import { InteractiveMessage } from "./InteractiveMessage";
+import { WhatsAppText } from "./WhatsAppText";
+import { PartsBelow, hasPartsBelow } from "./ChatCards";
 import { CommandMenu, IceBreakers } from "./Automation";
 import {
   HeaderLink,
@@ -119,6 +121,8 @@ export function ChatPhone({
   const phone = chosen ?? pool[0];
   // The browser view shows the list beside the chat and opens no chat until one is chosen.
   const conversationOpen = variant === "web" ? !!chosen : !showChats;
+  // The element an open Flow renders into (see FlowMessage).
+  const [flowSurface, setFlowSurface] = useState<HTMLElement | null>(null);
   const [attachmentToken] = useCredential(phone?.waba_id, mediaToken);
   const messages = state.data.messages
     .filter(
@@ -220,11 +224,13 @@ export function ChatPhone({
   // Nothing moves while the reader points at a message or has its menu open,
   // so the menu stays under the pointer; a jump button offers what arrived.
   const pinned = useRef(true);
+  const acted = useRef(false);
   const followed = useRef<string | undefined>(undefined);
   const [unseen, setUnseen] = useState(false);
   const lastShown = visible.at(-1);
   useEffect(() => {
     pinned.current = true;
+    acted.current = false;
     setUnseen(false);
   }, [showChats, phone?.id]);
   useEffect(() => {
@@ -232,9 +238,12 @@ export function ChatPhone({
     if (!body) return;
     const ownSend =
       last?.direction === "inbound" && last.rich?.type !== "reaction";
-    const holding = !!body.querySelector(
-      ".message-actions[open], .message-bubble:hover",
-    );
+    // After the user acts, the answers that follow come into view as on
+    // WhatsApp, even under a resting pointer; an open menu still holds.
+    if (ownSend) acted.current = true;
+    const holding = acted.current
+      ? !!body.querySelector(".message-actions[open]")
+      : !!body.querySelector(".message-actions[open], .message-bubble:hover");
     if ((pinned.current || ownSend) && !holding) {
       body.scrollTop = body.scrollHeight;
       followed.current = lastShown?.id;
@@ -450,6 +459,7 @@ export function ChatPhone({
           const body = event.currentTarget;
           pinned.current =
             body.scrollHeight - body.scrollTop - body.clientHeight < 48;
+          if (!pinned.current) acted.current = false;
           if (pinned.current) {
             followed.current = lastShown?.id;
             setUnseen(false);
@@ -486,167 +496,200 @@ export function ChatPhone({
                 dayKey(message.timestamp)) && (
               <MessageDay timestamp={message.timestamp} />
             )}
+            {/* Reply buttons and carousel cards hang under the bubble; the group
+                gives them the bubble's width. Without them it lays nothing out. */}
             <div
-              className={`message-bubble ${message.direction === "inbound" ? "from-user" : "from-business"}`}
+              className={
+                hasPartsBelow(message) ? "wa-message-group" : "wa-message-solo"
+              }
             >
-              <ReplyQuote
-                message={message}
-                parent={quotedMessage(message, messageIndex)}
-              />
-              {message.template && (
-                <>
-                  <small className="template-message-label">
-                    Template · {message.template.name} ·{" "}
-                    {message.template.language}
-                  </small>
-                  {message.template.header !== null && (
-                    <strong className="template-message-header">
-                      {message.template.header}
-                    </strong>
-                  )}
-                  {message.template.header_attachment?.type === "media" && (
-                    <MediaAttachment
-                      media={message.template.header_attachment.media}
-                      token={attachmentToken}
-                      available={
-                        !!state.data.media[
-                          message.template.header_attachment.media.id
-                        ]
-                      }
-                      active={previewMessage === message.id}
-                      disabled={!connected}
-                      activate={() => onPreview(message.id)}
-                      deactivate={() => onPreview(null)}
-                    />
-                  )}
-                  <HeaderLink message={message} />
-                  <OfferDetails message={message} />
-                </>
-              )}
-              {message.media && (
-                <MediaAttachment
-                  onPlaying={
-                    canReportPlayback(message)
-                      ? () => {
-                          void playback.report(message);
-                        }
-                      : undefined
-                  }
-                  playbackError={
-                    message.status === "played"
-                      ? undefined
-                      : playback.error(message.id)
-                  }
-                  retryPlayback={
-                    ready && session.online && canReportPlayback(message)
-                      ? () => {
-                          void playback.report(message, true);
-                        }
-                      : undefined
-                  }
-                  media={message.media}
-                  token={attachmentToken}
-                  available={!!state.data.media[message.media.id]}
-                  active={previewMessage === message.id}
-                  disabled={!connected}
-                  activate={() => onPreview(message.id)}
-                  deactivate={() => onPreview(null)}
+              <div
+                className={`message-bubble ${message.direction === "inbound" ? "from-user" : "from-business"}`}
+              >
+                <ReplyQuote
+                  business={phone?.verified_name}
+                  message={message}
+                  parent={quotedMessage(message, messageIndex)}
                 />
-              )}
-              {message.body &&
-                message.rich?.type !== "interactive" &&
-                // A Flow response's body is Meta's fixed "Sent"; its card says it better.
-                message.rich?.type !== "nfm_reply" && <p>{message.body}</p>}
-              <StructuredDetails
-                message={message}
-                parent={quotedMessage(message, messageIndex)}
-              />
-              <FlowMessage
-                message={message}
-                disabled={!ready || !session.online}
-                // Throw instead of setting the phone error: the Flow
-                // dialog is modal, so it must show the failure itself.
-                reply={async (payload) => {
-                  try {
-                    await sendJson(
+                {message.template && (
+                  <>
+                    <small className="template-message-label">
+                      Template · {message.template.name} ·{" "}
+                      {message.template.language}
+                    </small>
+                    {message.template.header !== null && (
+                      <strong className="template-message-header">
+                        {message.template.header}
+                      </strong>
+                    )}
+                    {message.template.header_attachment?.type === "media" && (
+                      <MediaAttachment
+                        media={message.template.header_attachment.media}
+                        token={attachmentToken}
+                        available={
+                          !!state.data.media[
+                            message.template.header_attachment.media.id
+                          ]
+                        }
+                        active={previewMessage === message.id}
+                        disabled={!connected}
+                        activate={() => onPreview(message.id)}
+                        deactivate={() => onPreview(null)}
+                      />
+                    )}
+                    <HeaderLink message={message} />
+                    <OfferDetails message={message} />
+                  </>
+                )}
+                {message.media && (
+                  <MediaAttachment
+                    onPlaying={
+                      canReportPlayback(message)
+                        ? () => {
+                            void playback.report(message);
+                          }
+                        : undefined
+                    }
+                    playbackError={
+                      message.status === "played"
+                        ? undefined
+                        : playback.error(message.id)
+                    }
+                    retryPlayback={
+                      ready && session.online && canReportPlayback(message)
+                        ? () => {
+                            void playback.report(message, true);
+                          }
+                        : undefined
+                    }
+                    media={message.media}
+                    token={attachmentToken}
+                    available={!!state.data.media[message.media.id]}
+                    active={previewMessage === message.id}
+                    disabled={!connected}
+                    activate={() => onPreview(message.id)}
+                    deactivate={() => onPreview(null)}
+                  />
+                )}
+                {message.body &&
+                  message.rich?.type !== "interactive" &&
+                  // Locations and contacts draw cards; their body is only a summary.
+                  message.rich?.type !== "location" &&
+                  message.rich?.type !== "contacts" &&
+                  message.rich?.type !== "contact_share" &&
+                  // A Flow response's body is Meta's fixed "Sent"; its card says it better.
+                  message.rich?.type !== "nfm_reply" && (
+                    <WhatsAppText text={message.body} />
+                  )}
+                <StructuredDetails
+                  userName={session.name}
+                  message={message}
+                  parent={quotedMessage(message, messageIndex)}
+                />
+                <FlowMessage
+                  message={message}
+                  disabled={!ready || !session.online}
+                  business={phone?.verified_name}
+                  surface={flowSurface}
+                  // Throw instead of setting the phone error: the Flow
+                  // dialog is modal, so it must show the failure itself.
+                  reply={async (payload) => {
+                    try {
+                      await sendJson(
+                        `/_palomar/sessions/${session.wa_id}/messages`,
+                        "POST",
+                        { ...payload, phone_number_id: phone?.id },
+                      );
+                      return true;
+                    } catch (error) {
+                      throw new Error(failure(error));
+                    }
+                  }}
+                />
+                <InteractiveMessage
+                  call={callFrom}
+                  token={attachmentToken}
+                  message={message}
+                  disabled={!enabled || !session.online}
+                  reply={(payload) =>
+                    action(
                       `/_palomar/sessions/${session.wa_id}/messages`,
                       "POST",
                       { ...payload, phone_number_id: phone?.id },
-                    );
-                    return true;
-                  } catch (error) {
-                    throw new Error(failure(error));
+                    )
                   }
-                }}
-              />
-              <InteractiveMessage
-                message={message}
-                disabled={!enabled || !session.online}
-                reply={(payload) =>
-                  action(
-                    `/_palomar/sessions/${session.wa_id}/messages`,
-                    "POST",
-                    { ...payload, phone_number_id: phone?.id },
-                  )
-                }
-                call={callFrom}
-              />
-              <TemplateCarousel
-                message={message}
-                disabled={!enabled || !session.online}
-                reply={(payload) =>
-                  action(
-                    `/_palomar/sessions/${session.wa_id}/messages`,
-                    "POST",
-                    { ...payload, phone_number_id: phone?.id },
-                  )
-                }
-              />
-              <TapTargets message={message} />
-              {message.template?.footer != null && (
-                <small className="template-message-footer">
-                  {message.template.footer}
-                </small>
-              )}
-              <TemplateButtons
-                message={message}
-                call={callFrom}
-                disabled={!enabled || !session.online}
-                reply={(payload) =>
-                  action(
-                    `/_palomar/sessions/${session.wa_id}/messages`,
-                    "POST",
-                    { ...payload, phone_number_id: phone?.id },
-                  )
-                }
-              />
-              <MessageMeta message={message} label={statusLabel(message)} />
-              <MessageActions
-                message={message}
-                reactions={reactions.get(message.id) ?? new Map()}
-                disabled={!ready || !session.online}
-                onReply={() => {
-                  if (phone)
-                    setReplySelection({
-                      phone: phone.id,
-                      id: message.id,
-                    });
-                  composer.current?.focus();
-                }}
-                onReaction={(emoji) => {
-                  void action(
-                    `/_palomar/sessions/${session.wa_id}/messages`,
-                    "POST",
-                    {
-                      phone_number_id: phone?.id,
-                      type: "reaction",
-                      reaction: { message_id: message.id, emoji },
-                    },
-                  );
-                }}
-              />
-              {message.error && (
-                <small className="action-error">{message.error.title}</small>
+                />
+                <TemplateCarousel
+                  message={message}
+                  disabled={!enabled || !session.online}
+                  reply={(payload) =>
+                    action(
+                      `/_palomar/sessions/${session.wa_id}/messages`,
+                      "POST",
+                      { ...payload, phone_number_id: phone?.id },
+                    )
+                  }
+                />
+                <TapTargets message={message} />
+                {message.template?.footer != null && (
+                  <small className="template-message-footer">
+                    {message.template.footer}
+                  </small>
+                )}
+                <TemplateButtons
+                  call={callFrom}
+                  message={message}
+                  disabled={!enabled || !session.online}
+                  reply={(payload) =>
+                    action(
+                      `/_palomar/sessions/${session.wa_id}/messages`,
+                      "POST",
+                      { ...payload, phone_number_id: phone?.id },
+                    )
+                  }
+                />
+                <MessageMeta message={message} label={statusLabel(message)} />
+                <MessageActions
+                  message={message}
+                  reactions={reactions.get(message.id) ?? new Map()}
+                  disabled={!ready || !session.online}
+                  onReply={() => {
+                    if (phone)
+                      setReplySelection({
+                        phone: phone.id,
+                        id: message.id,
+                      });
+                    composer.current?.focus();
+                  }}
+                  onReaction={(emoji) => {
+                    void action(
+                      `/_palomar/sessions/${session.wa_id}/messages`,
+                      "POST",
+                      {
+                        phone_number_id: phone?.id,
+                        type: "reaction",
+                        reaction: { message_id: message.id, emoji },
+                      },
+                    );
+                  }}
+                />
+                {message.error && (
+                  <small className="action-error">{message.error.title}</small>
+                )}
+              </div>
+              {hasPartsBelow(message) && (
+                <PartsBelow
+                  message={message}
+                  token={attachmentToken}
+                  disabled={!enabled || !session.online}
+                  reply={(payload) =>
+                    action(
+                      `/_palomar/sessions/${session.wa_id}/messages`,
+                      "POST",
+                      { ...payload, phone_number_id: phone?.id },
+                    )
+                  }
+                />
               )}
             </div>
           </Fragment>
@@ -814,6 +857,7 @@ export function ChatPhone({
             </div>
           )}
         </section>
+        <aside className="web-flow-panel" ref={setFlowSurface} />
       </article>
     );
   if (variant === "mobile")
@@ -831,7 +875,10 @@ export function ChatPhone({
         >
           {announcement}
         </p>
-        <div className="phone">{showChats ? chatList : conversation}</div>
+        <div className="phone">
+          {showChats ? chatList : conversation}
+          <div className="flow-layer" ref={setFlowSurface} />
+        </div>
       </article>
     );
   return (
@@ -911,7 +958,10 @@ export function ChatPhone({
           }))}
         />
       </label>
-      <div className="phone">{showChats ? chatList : conversation}</div>
+      <div className="phone">
+        {showChats ? chatList : conversation}
+        <div className="flow-layer" ref={setFlowSurface} />
+      </div>
       <div className="simulator-message-tools">
         {phone && (
           <StructuredComposer

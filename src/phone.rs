@@ -56,6 +56,7 @@ impl AppState {
             if self.inner.shutdown.is_cancelled() {
                 return Err(EngineError::ShuttingDown);
             }
+            self.expire_media(db, events);
             let phone = db
                 .phone_settings
                 .get_mut(id)

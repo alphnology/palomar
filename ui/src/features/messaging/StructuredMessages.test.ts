@@ -62,12 +62,12 @@ it("reads a Flow response's answers without its token", () => {
   expect(flowAnswers("[1]")).toBeNull();
 });
 
-it("shows a completed Flow as a sent response naming its Flow", () => {
+it("shows a completed Flow as a sent response with its button text", () => {
   const html = renderToStaticMarkup(
     createElement(StructuredDetails, { message: response, parent: invitation }),
   );
   expect(html).toContain("Response sent");
-  expect(html).toContain("Customer survey");
+  expect(html).toContain("Open survey");
   expect(html).toContain("View response");
   expect(html).toContain("<dt>Full name</dt><dd>Ana</dd>");
   expect(html).not.toContain("flow_token");

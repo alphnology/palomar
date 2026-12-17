@@ -297,6 +297,7 @@ function media(value: unknown): value is Media {
     /^[a-f0-9]{64}$/.test(value.sha256) &&
     integer(value.file_size) &&
     typeof value.created_at === "string" &&
+    (value.expires_at === undefined || integer(value.expires_at)) &&
     (value.use_case === undefined ||
       value.use_case === "call_voicemail_announcement")
   );
