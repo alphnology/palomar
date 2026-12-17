@@ -32,6 +32,12 @@ pub struct Config {
     /// Restore local state, checkpoint shortly after changes, and save during graceful shutdown.
     #[arg(long, env = "PALOMAR_PERSIST")]
     pub persist: Option<std::path::PathBuf>,
+    /// Freeze business time for explicit local advance/drain controls; excludes persistence.
+    #[arg(long, env = "PALOMAR_MANUAL_TIME")]
+    pub manual_time: bool,
+    /// Initial Unix seconds for manual business time; defaults to the startup wall clock.
+    #[arg(long, env = "PALOMAR_MANUAL_TIME_START", requires = "manual_time", value_parser = clap::value_parser!(u64).range(..=253_402_300_799))]
+    pub manual_time_start: Option<u64>,
     /// Accept any nonreserved token, or require the admin token / active scoped credentials.
     #[arg(long, env = "PALOMAR_AUTH_MODE", value_enum, default_value_t = AuthMode::Lenient)]
     pub auth_mode: AuthMode,

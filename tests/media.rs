@@ -882,3 +882,55 @@ async fn voicemail_announcements_keep_their_documented_lifetime_exemption() {
         StatusCode::OK
     );
 }
+
+#[tokio::test]
+async fn manual_business_time_expires_signed_urls_and_retained_media() {
+    let state = AppState::with_clock(
+        config(&["--manual-time", "--manual-time-start", "1000"]),
+        Arc::new(Time(AtomicU64::new(1000))),
+    );
+    let app = router(state.clone());
+    let id = json(send(&app, upload(b"hello", "text/plain")).await).await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let url = path(&app, &id).await;
+    for (millis, expected) in [(299_000, StatusCode::OK), (300_000, StatusCode::FORBIDDEN)] {
+        let response = send(
+            &app,
+            Request::builder()
+                .method(Method::POST)
+                .uri("/_palomar/time/advance")
+                .header("host", "localhost:4590")
+                .header("content-type", "application/json")
+                .body(Body::from(format!("{{\"to_ms\":{millis}}}")))
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(json(response).await["completed"], true);
+        assert_eq!(
+            send(&app, resource(Method::GET, &url, true)).await.status(),
+            expected
+        );
+    }
+    let response = send(
+        &app,
+        Request::builder()
+            .method(Method::POST)
+            .uri("/_palomar/time/advance")
+            .header("host", "localhost:4590")
+            .header("content-type", "application/json")
+            .body(Body::from("{\"to_ms\":2592000000}"))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(json(response).await["completed"], true);
+    assert_eq!(
+        send(&app, resource(Method::GET, &format!("/v26.0/{id}"), true))
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    state.shutdown();
+    state.wait_for_shutdown().await;
+}

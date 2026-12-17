@@ -15,6 +15,8 @@ const MAX_FINDINGS: usize = 256;
 #[derive(Debug, Serialize)]
 pub(crate) struct Report {
     observed_at: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    callback_scenario: Option<crate::scenarios::View>,
     callback_reachability: &'static str,
     coverage: Coverage,
     findings: Vec<Finding>,
@@ -107,6 +109,7 @@ impl Report {
 fn inspect(db: &Db, observed_at: u64) -> Report {
     let mut report = Report {
         observed_at,
+        callback_scenario: None,
         callback_reachability: "unknown",
         coverage: Coverage {
             retained_messages: db.messages.len(),
@@ -194,6 +197,11 @@ fn inspect_captures(report: &mut Report, db: &Db) {
                 Severity::Warning,
                 "This retained capture lacked a WABA or app-field subscription at its last delivery preparation.",
             ),
+            CaptureStatus::Dropped => (
+                "callback_scenario_dropped",
+                Severity::Info,
+                "A local scenario suppressed this callback without rejecting its message.",
+            ),
             CaptureStatus::Failed => (
                 "callback_delivery_failed",
                 Severity::Error,
@@ -228,7 +236,9 @@ fn inspect_captures(report: &mut Report, db: &Db) {
 }
 
 pub(crate) async fn probe(State(state): State<AppState>) -> Json<Report> {
-    Json(inspect(&state.inner.db.read(), state.now()))
+    let mut report = inspect(&state.inner.db.read(), state.now());
+    report.callback_scenario = Some(state.inner.scenarios.view());
+    Json(report)
 }
 
 #[cfg(test)]
@@ -262,10 +272,12 @@ mod tests {
                 endpoint: "private-attempt".into(),
                 number: 1,
                 timestamp: "1".into(),
+                scenario_copy: None,
                 duration_ms: 2,
                 status_code: Some(503),
                 error: Some(TransportError::Timeout),
             }],
+            scenario: None,
             total_attempts: 1,
             test: None,
             missing_subscription: None,

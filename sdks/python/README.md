@@ -45,3 +45,5 @@ can miss intermediate transitions or evicted/reset history. No complete-history,
 SSE replay or virtual-time behavior is implied. Use owner-specific predicates on
 shared attached instances. A `threading.Event` cancels expectation polling;
 an in-flight request remains bounded by its own deadline.
+
+Owned processes support manual business time; see [testing controls](../../docs/testing.md#manual-business-time). Advance or drain explicitly through `request`; polling does not advance time.

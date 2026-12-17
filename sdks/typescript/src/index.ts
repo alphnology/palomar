@@ -341,8 +341,19 @@ export class Server {
       startupTimeoutMs?: number;
       token?: string;
       appSecret?: string;
+      manualTime?: boolean;
+      timeOriginSeconds?: number;
     } = {},
   ): Promise<Server> {
+    if (
+      options.timeOriginSeconds !== undefined &&
+      (!options.manualTime ||
+        !Number.isSafeInteger(options.timeOriginSeconds) ||
+        options.timeOriginSeconds < 0 ||
+        options.timeOriginSeconds > 253402300799)
+    ) {
+      throw new ControlError("A valid time origin requires manual time");
+    }
     const deadline =
       performance.now() + duration(options.startupTimeoutMs ?? 10000, 30000);
     const token = options.token ?? randomUUID();
@@ -362,11 +373,21 @@ export class Server {
     ]) {
       if (process.env[key] !== undefined) environment[key] = process.env[key];
     }
-    const child = spawn(
-      resolve(binary),
-      ["--host", "127.0.0.1", "--port", "0", "--auth-mode", "strict"],
-      { env: environment, stdio: ["ignore", "ignore", "pipe"] },
-    );
+    const args = [
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "0",
+      "--auth-mode",
+      "strict",
+    ];
+    if (options.manualTime) args.push("--manual-time");
+    if (options.timeOriginSeconds !== undefined)
+      args.push("--manual-time-start", String(options.timeOriginSeconds));
+    const child = spawn(resolve(binary), args, {
+      env: environment,
+      stdio: ["ignore", "ignore", "pipe"],
+    });
     let failed = false;
     let port: string | undefined;
     let tail = "";

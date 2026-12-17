@@ -160,6 +160,7 @@ pub(crate) struct Runtime {
     pub epoch: Mutex<CancellationToken>,
     pub activity_started: std::sync::atomic::AtomicBool,
     pub activity_changed: tokio::sync::Notify,
+    pub activity_epoch: Mutex<CancellationToken>,
 }
 
 impl Runtime {
@@ -170,12 +171,16 @@ impl Runtime {
             epoch: Mutex::new(shutdown.child_token()),
             activity_started: std::sync::atomic::AtomicBool::new(false),
             activity_changed: tokio::sync::Notify::new(),
+            activity_epoch: Mutex::new(shutdown.child_token()),
         }
     }
     pub fn reset(&self, shutdown: &CancellationToken) {
         let mut epoch = self.epoch.lock();
         epoch.cancel();
         *epoch = shutdown.child_token();
+        let mut activity = self.activity_epoch.lock();
+        activity.cancel();
+        *activity = shutdown.child_token();
         self.activity_changed.notify_one();
     }
 }
@@ -356,8 +361,11 @@ impl AppState {
         let links = crate::media_links::pending(&message.content);
         // Set the deadline before spawning; scheduling latency must not add an extra delay.
         let sent_at =
-            tokio::time::Instant::now() + Duration::from_millis(self.settings().sent_delay_ms);
+            self.inner.scheduler.now() + Duration::from_millis(self.settings().sent_delay_ms);
+        let job = self.inner.scheduler.job();
+        let sleeping = self.inner.scheduler.cancellable(sent_at, &epoch);
         self.inner.engine.tasks.spawn(async move {
+            let _job = job;
             let _permit = permit;
             // Linked media downloads during the send delay, as Meta fetches it before sending.
             let downloads = async {
@@ -367,10 +375,13 @@ impl AppState {
                 }
                 results
             };
-            let results = tokio::select! {
+            let (results, tick) = tokio::select! {
                 biased;
                 () = epoch.cancelled() => return,
-                (results, ()) = async { tokio::join!(downloads, tokio::time::sleep_until(sent_at)) } => results,
+                result = async { tokio::join!(downloads, sleeping) } => result,
+            };
+            let Ok(sent_tick) = tick else {
+                return;
             };
             if !results.is_empty() {
                 match state.apply_downloads(&message_id, &epoch, results) {
@@ -401,11 +412,13 @@ impl AppState {
             let Some(deliver_at) = deliver_at else {
                 return;
             };
-            tokio::select! {
+            let sleeping = state.inner.scheduler.cancellable(deliver_at, &epoch);
+            drop(sent_tick);
+            let _delivery_tick = tokio::select! {
                 biased;
                 () = epoch.cancelled() => return,
-                () = tokio::time::sleep_until(deliver_at) => {}
-            }
+                tick = sleeping => match tick { Ok(tick) => tick, Err(_) => return },
+            };
             if let Err(error) = state.finish_delivery(&message_id, &epoch) {
                 tracing::error!(%error, "message lifecycle failed");
             }
@@ -527,9 +540,8 @@ impl AppState {
                 for id in queued {
                     deliver_if_ready(self, db, events, &id)?;
                 }
-                // Coming online can make pending reads due; going offline only defers them.
-                self.wake_activity();
             }
+            self.wake_activity();
             Ok(session)
         })
     }
@@ -731,6 +743,7 @@ impl AppState {
             for id in &unread {
                 self.transition(db, events, id, MessageStatus::Read, None)?;
             }
+            self.wake_activity();
             Ok(unread.len())
         })
     }
@@ -785,13 +798,13 @@ impl AppState {
         message.error = error;
         if next == MessageStatus::Sent {
             message.delivery_due = Some(
-                tokio::time::Instant::now()
+                self.inner.scheduler.now()
                     + Duration::from_millis(self.settings().delivered_delay_ms),
             );
         }
         if next == MessageStatus::Delivered {
             if let Some(delay) = self.settings().auto_read_delay() {
-                message.read_due = Some(tokio::time::Instant::now() + delay);
+                message.read_due = Some(self.inner.scheduler.now() + delay);
                 self.wake_activity();
             }
         } else if matches!(
@@ -886,7 +899,7 @@ fn deliver_if_ready(
                 && !ttl_exceeded(message, state.now())
                 && message
                     .delivery_due
-                    .is_some_and(|due| tokio::time::Instant::now() >= due)
+                    .is_some_and(|due| state.inner.scheduler.now() >= due)
                 && db
                     .sessions
                     .get(&message.wa_id)

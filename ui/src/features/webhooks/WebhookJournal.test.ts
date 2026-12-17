@@ -156,3 +156,28 @@ it("names the subscription a held capture lacks with a link to the setup steps",
   expect(field).toContain("messages field");
   expect(notice({ waba: true })).not.toContain("field (POST");
 });
+
+it("labels dropped local scenarios separately from signed payloads", () => {
+  const dropped: Webhook = {
+    ...inbound,
+    status: "dropped",
+    scenario: {
+      seed: 42,
+      sequence: 1,
+      copies: 0,
+      delay_ms: 25,
+      dropped: true,
+    },
+    attempts: [],
+    total_attempts: 0,
+  };
+  const html = renderToStaticMarkup(
+    createElement(WebhookJournal, {
+      state: { ...snapshot, data: { ...snapshot.data, webhooks: [dropped] } },
+      connected: true,
+    }),
+  );
+  expect(html).toContain("Local scenario");
+  expect(html).toContain("dropped");
+  expect(html).toContain("seed 42");
+});

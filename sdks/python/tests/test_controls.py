@@ -127,3 +127,17 @@ def test_fixture_runs_and_teardown_survives_a_failed_assertion(pytester, tmp_pat
     result.assert_outcomes(passed=1, failed=1)
     with pytest.raises(ProcessLookupError):
         os.kill(int(pidfile.read_text()), 0)
+
+
+def test_owned_manual_time_drains_domain_work():
+    with Server(BINARY, manual_time=True, time_origin_seconds=1000) as owned:
+        client = owned.client
+        assert client.request("GET", "/_palomar/time")["wall_seconds"] == 1000
+        client.request("POST", "/v26.0/1000000000000201/messages", {
+            "messaging_product": "whatsapp", "to": "15551230001", "type": "text", "text": {"body": "manual"}})
+        drained = client.request("POST", "/_palomar/time/drain", {})
+        assert drained["completed"] is True
+        assert drained["elapsed_ms"] == 200
+        assert client.messages()[0]["status"] == "delivered"
+    with pytest.raises(ControlError):
+        Server(BINARY, time_origin_seconds=1000)

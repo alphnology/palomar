@@ -158,3 +158,31 @@ test("startup failures and unready children are cleaned up", async (t) => {
   const pid = Number(await readFile(pidfile, "utf8"));
   assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
 });
+
+test("owned manual time advances domain work without wall-clock waits", async () => {
+  const owned = await Server.start(binary, {
+    manualTime: true,
+    timeOriginSeconds: 1000,
+  });
+  try {
+    const client = owned.client;
+    const initial = await client.request("GET", "/_palomar/time");
+    assert.equal(initial.wall_seconds, 1000);
+    await client.request("POST", "/v26.0/1000000000000201/messages", {
+      messaging_product: "whatsapp",
+      to: "15551230001",
+      type: "text",
+      text: { body: "manual" },
+    });
+    const drained = await client.request("POST", "/_palomar/time/drain", {});
+    assert.equal(drained.completed, true);
+    assert.equal((await client.messages())[0].status, "delivered");
+    assert.equal(drained.elapsed_ms, 200);
+  } finally {
+    await owned.stop();
+  }
+  await assert.rejects(
+    Server.start(binary, { timeOriginSeconds: 1000 }),
+    ControlError,
+  );
+});

@@ -9,6 +9,8 @@ Flags override their corresponding environment variables. Defaults are determini
 |---|---|---|
 | `--host` | `PALOMAR_HOST` | `127.0.0.1` |
 | `--port` | `PALOMAR_PORT` | `4590` (use `0` for an assigned port) |
+| `--manual-time` | `PALOMAR_MANUAL_TIME` | `false` |
+| `--manual-time-start` | `PALOMAR_MANUAL_TIME_START` | Startup Unix seconds; requires manual time |
 | `--persist` | `PALOMAR_PERSIST` | Disabled |
 | `--auth-mode` | `PALOMAR_AUTH_MODE` | `lenient` |
 | Environment only | `PALOMAR_TOKEN` | `EMULATOR_TOKEN` |

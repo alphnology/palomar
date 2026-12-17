@@ -716,3 +716,75 @@ async fn business_call_and_permission_samples_follow_the_calling_reference() {
     let sent: u64 = message["timestamp"].as_str().unwrap().parse().unwrap();
     assert_eq!(expires - sent, 7 * 24 * 60 * 60);
 }
+
+#[tokio::test]
+async fn system_change_samples_obey_privacy_without_migrating_live_users() {
+    let (app, state, receiver) = app();
+    configure(&app).await;
+    let before = snapshot(&app).await;
+    for scenario in ["user_changed_number", "user_changed_user_id"] {
+        let (status, preview) = call(
+            &app,
+            "POST",
+            "/_palomar/webhook-tests/preview",
+            command("messages", scenario),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{preview}");
+        let body: Value = serde_json::from_str(preview["body"].as_str().unwrap()).unwrap();
+        let value = &body["entry"][0]["changes"][0]["value"];
+        assert!(value.get("contacts").is_none());
+        let message = &value["messages"][0];
+        assert_eq!(message["type"], "system");
+        assert_eq!(message["system"]["type"], scenario);
+        assert!(
+            message["system"]["user_id"]
+                .as_str()
+                .unwrap()
+                .starts_with("US.")
+        );
+        assert!(
+            message["system"]["previous_user_id"]
+                .as_str()
+                .unwrap()
+                .starts_with("US.")
+        );
+        if scenario == "user_changed_user_id" {
+            assert!(message.get("from").is_none());
+            assert!(message["system"].get("wa_id").is_none());
+        } else {
+            assert_eq!(message["from"], "15551230001");
+            assert_eq!(message["system"]["wa_id"], "15551239999");
+        }
+        let (status, result) = call(
+            &app,
+            "POST",
+            "/_palomar/webhook-tests",
+            command("messages", scenario),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{result}");
+    }
+    tokio::task::yield_now().await;
+    let after = snapshot(&app).await;
+    assert_eq!(before["data"]["sessions"], after["data"]["sessions"]);
+    assert_eq!(before["data"]["messages"], after["data"]["messages"]);
+    for request in receiver
+        .0
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|request| request.method == Method::Post)
+    {
+        assert!(
+            request
+                .headers
+                .get("X-Hub-Signature-256")
+                .unwrap()
+                .starts_with("sha256=")
+        );
+        assert!(!request.body.contains("\"test\""));
+    }
+    state.shutdown();
+    state.wait_for_shutdown().await;
+}

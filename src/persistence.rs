@@ -719,11 +719,21 @@ impl Checkpoint {
 }
 
 impl AppState {
+    fn ensure_checkpoint_clock(&self) -> io::Result<()> {
+        if self.inner.scheduler.manual() {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "Manual business time is incompatible with checkpoints.",
+            ));
+        }
+        Ok(())
+    }
     /// Write a private, versioned checkpoint. Media bytes never enter the public state JSON.
     ///
     /// # Errors
     /// Returns an I/O error without replacing the previous manifest if staging fails.
     pub fn save_checkpoint(&self, path: &Path) -> io::Result<()> {
+        self.ensure_checkpoint_clock()?;
         let mut saved = self.inner.checkpoint.lock();
         let (checkpoint, blobs) = Checkpoint::capture(self);
         let bytes =
@@ -779,6 +789,7 @@ impl AppState {
     /// # Errors
     /// Rejects corrupt, oversized, inconsistent, or unsupported checkpoints before mutation.
     pub fn restore_checkpoint(&self, path: &Path) -> io::Result<()> {
+        self.ensure_checkpoint_clock()?;
         let _guard = self.inner.checkpoint.lock();
         let bytes = match read_bounded(path, MAX_MANIFEST) {
             Ok(bytes) => bytes,

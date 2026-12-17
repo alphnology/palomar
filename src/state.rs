@@ -32,6 +32,7 @@ pub struct AppState {
 pub(crate) struct Inner {
     pub config: Config,
     pub http_faults: crate::http_faults::Runtime,
+    pub scenarios: crate::scenarios::Runtime,
     pub credentials: Mutex<crate::credentials::Store>,
     pub settings: RwLock<Settings>,
     pub db: RwLock<Db>,
@@ -46,6 +47,7 @@ pub(crate) struct Inner {
     pub connections: crate::live::Connections,
     pub engine: crate::engine::Runtime,
     pub clock: Arc<dyn Clock>,
+    pub scheduler: Arc<crate::scheduler::Scheduler>,
     pub transport: Arc<dyn crate::transport::WebhookTransport>,
     pub delivery: crate::delivery::Runtime,
     pub(crate) resource_sequence: AtomicU64,
@@ -156,11 +158,18 @@ impl AppState {
     ) -> Self {
         let shutdown = CancellationToken::new();
         let engine = crate::engine::Runtime::new(&shutdown);
+        let scheduler = crate::scheduler::Scheduler::new(
+            config.manual_time,
+            config
+                .manual_time_start
+                .unwrap_or_else(|| clock.now_seconds()),
+        );
         Self {
             inner: Arc::new(Inner {
                 settings: RwLock::new(Settings::from_config(&config)),
                 config,
                 http_faults: crate::http_faults::Runtime::default(),
+                scenarios: crate::scenarios::Runtime::default(),
                 credentials: Mutex::new(crate::credentials::Store::default()),
                 db: RwLock::new(Db::seeded()),
                 media: crate::media::Store::new(),
@@ -173,6 +182,7 @@ impl AppState {
                 connections: crate::live::Connections::new(),
                 engine,
                 clock,
+                scheduler,
                 transport,
                 delivery: crate::delivery::Runtime::new(),
                 resource_sequence: AtomicU64::new(1),
@@ -248,7 +258,7 @@ impl AppState {
     }
 
     pub(crate) fn now(&self) -> u64 {
-        self.inner.clock.now_seconds()
+        self.inner.scheduler.seconds(&*self.inner.clock)
     }
 
     pub(crate) fn numeric_id(&self) -> Result<String, crate::engine::EngineError> {
@@ -322,6 +332,7 @@ impl AppState {
     pub(crate) fn reset(&self) {
         let mut events = self.inner.events.lock();
         self.inner.engine.reset(&self.inner.shutdown);
+        self.inner.scheduler.clear_failures();
         {
             let mut db = self.inner.db.write();
             self.inner.media.clear();
@@ -329,6 +340,7 @@ impl AppState {
             *db = Db::seeded();
             self.inner.credentials.lock().clear();
             self.inner.http_faults.clear();
+            self.inner.scenarios.clear();
         }
         events.publish(EventKind::StateReset(self.snapshot()));
         self.inner.changed.notify_one();

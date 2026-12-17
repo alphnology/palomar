@@ -36,6 +36,8 @@ mod qr;
 mod reactions;
 mod request_policy;
 mod rich_messages;
+mod scenarios;
+mod scheduler;
 mod sessions;
 mod settings;
 pub mod state;
@@ -78,6 +80,9 @@ pub fn router(state: AppState) -> Router {
         .route("/health", get(control::health))
         .route("/_palomar/health", get(control::health))
         .route("/_palomar/diagnostics", get(diagnostics::probe))
+        .route("/_palomar/time", get(scheduler::get))
+        .route("/_palomar/time/advance", post(scheduler::advance))
+        .route("/_palomar/time/drain", post(scheduler::drain))
         .route("/_palomar/state", get(control::state))
         .route(
             "/_palomar/credentials",
@@ -116,6 +121,12 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/_palomar/http-faults/{id}",
             axum::routing::delete(http_faults::delete),
+        )
+        .route(
+            "/_palomar/scenarios",
+            get(scenarios::get)
+                .put(scenarios::put)
+                .delete(scenarios::clear),
         )
         .route("/_palomar/reset", post(control::reset))
         .route("/_palomar/requests", get(control::requests))

@@ -213,7 +213,14 @@ class Server:
     """A dedicated subprocess with fresh settings and bounded, idempotent cleanup."""
 
     def __init__(self, binary: str | Path, *, startup_timeout: float = 10,
-                 token: str | None = None, app_secret: str | None = None):
+                 token: str | None = None, app_secret: str | None = None,
+                 manual_time: bool = False, time_origin_seconds: int | None = None):
+        if time_origin_seconds is not None and (not manual_time or type(time_origin_seconds) is not int
+                                                or not 0 <= time_origin_seconds <= 253402300799):
+            raise ControlError("A valid time origin requires manual time")
+        self._time_args = ["--manual-time"] if manual_time else []
+        if time_origin_seconds is not None:
+            self._time_args += ["--manual-time-start", str(time_origin_seconds)]
         self._binary = str(Path(binary).resolve())
         self._startup_timeout = _duration(startup_timeout, 30)
         self._token, self._app_secret = token, app_secret
@@ -233,7 +240,7 @@ class Server:
         environment.update(RUST_LOG="info", NO_COLOR="1", PALOMAR_TOKEN=token,
                            PALOMAR_APP_SECRET=self._app_secret if self._app_secret is not None else str(uuid4()))
         try:
-            self._process = subprocess.Popen([self._binary, "--host", "127.0.0.1", "--port", "0", "--auth-mode", "strict"],
+            self._process = subprocess.Popen([self._binary, "--host", "127.0.0.1", "--port", "0", "--auth-mode", "strict", *self._time_args],
                                              env=environment, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         except OSError:
             raise ControlError("Owned Palomar process could not start") from None

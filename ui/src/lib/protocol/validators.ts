@@ -631,8 +631,24 @@ function webhook(value: unknown): value is Webhook {
       "delivered",
       "failed",
       "queue_full",
+      "dropped",
     ].includes(String(value.status)) &&
     typeof value.body === "string" &&
+    (value.scenario === undefined ||
+      (record(value.scenario) &&
+        integer(value.scenario.seed) &&
+        value.scenario.seed <= 4294967295 &&
+        integer(value.scenario.sequence) &&
+        value.scenario.sequence >= 1 &&
+        value.scenario.sequence <= 1000 &&
+        integer(value.scenario.delay_ms) &&
+        value.scenario.delay_ms <= 60000 &&
+        integer(value.scenario.copies) &&
+        value.scenario.copies <= 2 &&
+        typeof value.scenario.dropped === "boolean" &&
+        (value.scenario.dropped
+          ? value.scenario.copies === 0
+          : value.scenario.copies >= 1))) &&
     (value.test === undefined ||
       (record(value.test) &&
         typeof value.test.field === "string" &&
@@ -724,6 +740,8 @@ function fault(value: unknown): value is Fault {
 function attempt(value: unknown): value is Attempt {
   return (
     record(value) &&
+    (value.scenario_copy === undefined ||
+      (integer(value.scenario_copy) && value.scenario_copy <= 1)) &&
     integer(value.number) &&
     typeof value.timestamp === "string" &&
     integer(value.duration_ms) &&
