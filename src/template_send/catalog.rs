@@ -154,6 +154,7 @@ pub(super) fn thumbnail(
         None => Ok(None),
         Some([ButtonParameter::Action { action }])
             if action.flow_token.is_none()
+                && action.booking_status.is_none()
                 && action.flow_action_data.is_none()
                 && action.sections.is_none()
                 && action
@@ -184,11 +185,12 @@ pub(super) fn multi_product(
         }
         .into());
     };
-    let (Some(thumbnail), Some(sections), None, None) = (
+    let (Some(thumbnail), Some(sections), None, None, None) = (
         &action.thumbnail_product_retailer_id,
         &action.sections,
         &action.flow_token,
         &action.flow_action_data,
+        &action.booking_status,
     ) else {
         return Err(SendError::ParameterFormat(SHAPE).into());
     };

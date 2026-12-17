@@ -1,5 +1,6 @@
 //! Validate positional or named text parameters and render an immutable template snapshot at acceptance.
 
+use palomar_domain::templates::components::booking;
 use serde::{Deserialize, Serialize};
 
 mod catalog;
@@ -89,9 +90,15 @@ struct Language {
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum SendComponent {
     #[serde(alias = "HEADER")]
-    Header { parameters: Vec<HeaderParameter> },
+    Header {
+        #[serde(default)]
+        parameters: Vec<HeaderParameter>,
+    },
     #[serde(alias = "BODY")]
-    Body { parameters: Vec<TextParameter> },
+    Body {
+        #[serde(default)]
+        parameters: Vec<TextParameter>,
+    },
     #[serde(alias = "BUTTON")]
     Button {
         sub_type: ButtonSubType,
@@ -206,6 +213,8 @@ enum ButtonSubType {
     Catalog,
     #[serde(alias = "MPM")]
     Mpm,
+    #[serde(alias = "BOOKING_STATUS")]
+    BookingStatus,
 }
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
@@ -237,6 +246,8 @@ enum ButtonParameter {
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ActionParameters {
+    #[serde(default)]
+    booking_status: Option<Box<booking::Request>>,
     #[serde(default)]
     flow_token: Option<String>,
     #[serde(default)]
@@ -416,6 +427,10 @@ pub(crate) enum HeaderAttachment {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub(crate) enum RenderedButton {
+    BookingStatus {
+        text: String,
+        booking: Box<booking::Details>,
+    },
     QuickReply {
         text: String,
         payload: String,
@@ -973,6 +988,9 @@ fn render_buttons(
                 },
                 Button::Mpm { text } => catalog::multi_product(text, parameters)?,
                 Button::Spm { text } => RenderedButton::Spm { text: text.clone() },
+                Button::BookingStatus { booking_url, booking_management_url, notes } => {
+                    booking_button(parameters, booking_url.as_ref(), booking_management_url.as_ref(), notes.as_ref())?
+                },
             })
         })
         .collect::<Result<Vec<_>, EngineError>>()?;
@@ -1006,6 +1024,7 @@ fn resolve_indexes<'a>(
             Some(Button::VoiceCall { .. }) => button.sub_type == ButtonSubType::VoiceCall,
             Some(Button::Catalog { .. }) => button.sub_type == ButtonSubType::Catalog,
             Some(Button::Mpm { .. }) => button.sub_type == ButtonSubType::Mpm,
+            Some(Button::BookingStatus { .. }) => button.sub_type == ButtonSubType::BookingStatus,
             Some(
                 Button::PhoneNumber { .. } | Button::RequestContactInfo {} | Button::Spm { .. },
             )
@@ -1022,6 +1041,38 @@ fn resolve_indexes<'a>(
         resolved.push((index, button.parameters.as_slice()));
     }
     Ok(resolved)
+}
+
+/// Resolve the mandatory booking action into an immutable details button.
+fn booking_button(
+    parameters: Option<&[ButtonParameter]>,
+    url: Option<&booking::Url>,
+    management: Option<&booking::Url>,
+    notes: Option<&booking::Notes>,
+) -> Result<RenderedButton, EngineError> {
+    const SHAPE: &str =
+        "A booking_status button requires one action.booking_status with appointment details only.";
+    let Some([ButtonParameter::Action { action }]) = parameters else {
+        return Err(SendError::ParameterCount(SHAPE).into());
+    };
+    if action.flow_token.is_some()
+        || action.flow_action_data.is_some()
+        || action.thumbnail_product_retailer_id.is_some()
+        || action.sections.is_some()
+    {
+        return Err(SendError::ParameterFormat(SHAPE).into());
+    }
+    let request = action
+        .booking_status
+        .as_ref()
+        .ok_or(SendError::ParameterFormat(SHAPE))?;
+    let details = request
+        .resolve(url, management, notes)
+        .map_err(|error| SendError::ParameterFormat(error.0))?;
+    Ok(RenderedButton::BookingStatus {
+        text: "View details".into(),
+        booking: Box::new(details),
+    })
 }
 
 /// The Flow a FLOW button opens, with the send's optional `action` parameter.
@@ -1044,7 +1095,9 @@ fn flow_button(
     let action = match parameters {
         None => ActionParameters::default(),
         Some([ButtonParameter::Action { action }])
-            if action.thumbnail_product_retailer_id.is_none() && action.sections.is_none() =>
+            if action.thumbnail_product_retailer_id.is_none()
+                && action.sections.is_none()
+                && action.booking_status.is_none() =>
         {
             ActionParameters {
                 flow_token: action.flow_token.clone(),

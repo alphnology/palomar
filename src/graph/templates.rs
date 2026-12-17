@@ -20,6 +20,13 @@ pub(super) fn dispatch(
     method: &Method,
     params: &Params,
 ) -> Result<Value, EngineError> {
+    // An accepted optimization_spec schedules delivery on Meta. Dropping it would
+    // acknowledge work that this emulator cannot perform, including on action edges.
+    if *method == Method::POST && params.contains("optimization_spec") {
+        return Err(EngineError::Parameter(
+            "Optimized template delivery is not emulated; optimization_spec cannot be applied.",
+        ));
+    }
     match (is_node, method) {
         (true, &Method::POST) if action == Some("unpause") => {
             state.unpause_template(id)?;
@@ -308,7 +315,7 @@ pub(super) fn selected(template: &Template, fields: Option<&str>) -> Result<Valu
         }
     }
     if let Some(fields) = fields {
-        let fields = fields.split(',').map(str::trim).collect::<Vec<_>>();
+        let fields = super::fields::split(fields)?;
         let object = value
             .as_object_mut()
             .ok_or(EngineError::Invalid("Template fields unavailable."))?;

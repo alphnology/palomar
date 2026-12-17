@@ -76,7 +76,7 @@ fn read(state: &AppState, id: &str, params: &Params) -> Result<Value, EngineErro
         item["customer_care_details"] = json!(info.customer_care_details);
     }
     if let Some(fields) = params.fields() {
-        let selected: Vec<_> = fields.split(',').map(str::trim).collect();
+        let selected = super::fields::split(fields)?;
         if selected.iter().any(|field| !FIELDS.contains(field)) {
             return Err(EngineError::Parameter("An unknown field was requested."));
         }

@@ -418,3 +418,21 @@ ignored. Usernames remain outside snapshots/SSE and the UI. Reserved-name alloca
 its 10-change limit, eligibility checks, moderation/revocation, and API-triggered
 `business_username_updates` webhooks are outside this subset. Business usernames do
 not give simulated users usernames or change phone-number sharing.
+
+### Disabling SIP
+
+Palomar never enables SIP. A settings update containing only
+`calling.sip: {"status":"DISABLED"}` succeeds without changing Graph calling
+settings or creating a stored SIP configuration. It can accompany other supported
+calling settings in the same object. Enabling SIP, supplying servers, credentials
+or webhook-delivery options remains unsupported and fails before any update.
+See [Meta SIP settings](https://developers.facebook.com/documentation/business-messaging/whatsapp/calling/sip).
+
+### Field-expression parsing
+
+Graph reads separate top-level `fields` entries without splitting commas inside
+modifier arguments, quoted strings, or nested arrays/objects. Existing Flow and QR
+modifiers retain their resource-specific validation. Malformed expressions return
+code 100 before selection. Parsing an expression does not implement its field:
+WABA analytics and call analytics remain unsupported and no metrics are invented.
+See [Meta analytics field syntax](https://developers.facebook.com/documentation/business-messaging/whatsapp/analytics).

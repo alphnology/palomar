@@ -127,9 +127,9 @@ fn view(state: &AppState, qr: &crate::qr::QrCode, format: Option<Format>) -> Val
 fn image_field(fields: Option<&str>) -> Result<Option<Format>, EngineError> {
     let mut format = None;
     for field in fields
-        .into_iter()
-        .flat_map(|fields| fields.split(','))
-        .map(str::trim)
+        .map(super::fields::split)
+        .transpose()?
+        .unwrap_or_default()
     {
         let selected = match field {
             "code" | "prefilled_message" | "deep_link_url" => continue,

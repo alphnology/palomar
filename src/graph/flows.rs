@@ -181,9 +181,10 @@ fn selected_flow(
 /// Reject invalid field modifiers before a read can invalidate a shared link.
 fn requested_fields(fields: Option<&str>) -> Result<Vec<&str>, EngineError> {
     let requested: Vec<_> = fields
+        .map(super::fields::split)
+        .transpose()?
+        .unwrap_or_default()
         .into_iter()
-        .flat_map(|fields| fields.split(','))
-        .map(str::trim)
         .filter(|field| !field.is_empty())
         .collect();
     for field in &requested {
@@ -314,7 +315,10 @@ fn selected(value: Value, fields: Option<&str>) -> Result<Value, EngineError> {
         return Ok(value);
     };
     let mut result = json!({"id":value["id"]});
-    for field in fields.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+    for field in super::fields::split(fields)?
+        .into_iter()
+        .filter(|s| !s.is_empty())
+    {
         let field = match field {
             "preview.invalidate(true)" | "preview.invalidate(false)" => "preview",
             field if field.starts_with("health_status.phone_number(") && field.ends_with(')') => {

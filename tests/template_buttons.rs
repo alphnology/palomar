@@ -769,3 +769,206 @@ async fn a_template_flow_survives_a_checkpoint() {
     let (status, value) = call(&restored_app, Method::POST, INBOUND, Some(completion)).await;
     assert_eq!(status, StatusCode::OK, "{value}");
 }
+
+fn booking_definition(name: &str) -> Value {
+    template(
+        name,
+        "UTILITY",
+        json!([
+            {"type":"header","format":"TEXT","text":"Appointment confirmed"},
+            {"type":"body","text":"We look forward to seeing you."},
+            {"type":"buttons","buttons":[{"type":"booking_status",
+                "booking_url":{"url":"https://example.com/booking/{{1}}","example":["ABC"]},
+                "booking_management_url":{"url":"https://example.com/manage"},
+                "notes":{"text":"Please arrive early."}}]}
+        ]),
+    )
+}
+fn booking_components(details: &Value) -> Value {
+    json!([{"type":"header"},{"type":"body"},
+        {"type":"button","sub_type":"booking_status","index":0,
+         "parameters":[{"type":"action","action":{"booking_status":details}}]}])
+}
+
+#[tokio::test(start_paused = true)]
+async fn booking_details_are_frozen_and_survive_template_deletion_and_restart() {
+    let (app, state, _) = application();
+    approved(&app, booking_definition("appointment")).await;
+    let id = delivered(
+        &app,
+        "appointment",
+        &booking_components(&json!({
+            "start_datetime":"2026-03-15T09:00:00-07:00",
+            "end_datetime":"2026-03-15T10:00:00-07:00", "booking_url":"ABC",
+            "location":"123 Main St", "phone_number":"+15551230000", "email":"support@example.com"
+        })),
+    )
+    .await;
+    let before = stored(&app, &id).await;
+    assert_eq!(before["template"]["header"], "Appointment confirmed");
+    assert_eq!(
+        before["template"]["buttons"],
+        json!([{"type":"booking_status", "text":"View details", "booking":{
+            "start_datetime":"2026-03-15T09:00:00-07:00", "end_datetime":"2026-03-15T10:00:00-07:00",
+            "location":"123 Main St", "phone_number":"+15551230000", "email":"support@example.com",
+            "booking_url":"https://example.com/booking/ABC", "booking_management_url":"https://example.com/manage", "notes":"Please arrive early."
+        }}])
+    );
+    let (status, body) = call(
+        &app,
+        Method::DELETE,
+        &format!("{WABA}?name=appointment"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(stored(&app, &id).await["template"], before["template"]);
+    let file = std::env::temp_dir().join(format!("palomar-booking-{}.json", std::process::id()));
+    state.save_checkpoint(&file).unwrap();
+    let (restored_app, restored, _) = application();
+    restored.restore_checkpoint(&file).unwrap();
+    std::fs::remove_file(&file).unwrap();
+    let _ = std::fs::remove_dir(file.with_extension("json.media"));
+    assert_eq!(
+        stored(&restored_app, &id).await["template"],
+        before["template"]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn booking_definitions_reject_unsupported_combinations_and_parameterized_notes() {
+    let (app, _, _) = application();
+    let base = booking_definition("appointment");
+    let mut cases = Vec::new();
+    let mut value = base.clone();
+    value["category"] = json!("MARKETING");
+    cases.push(value);
+    let mut value = base.clone();
+    value["components"].as_array_mut().unwrap().remove(0);
+    cases.push(value);
+    let mut value = base.clone();
+    value["components"][2]["buttons"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"type":"QUICK_REPLY","text":"Yes"}));
+    cases.push(value);
+    let mut value = base.clone();
+    value["components"][2]["buttons"][0]["text"] = json!("Custom label");
+    cases.push(value);
+    let mut value = base.clone();
+    value["components"][2]["buttons"][0]["notes"]["text"] = json!("Bring {{document}}");
+    cases.push(value);
+    let mut value = base.clone();
+    value["components"][2]["buttons"][0]["booking_url"]["url"] = json!("javascript:alert(1)");
+    cases.push(value);
+    let mut value = base.clone();
+    value["components"][2]["buttons"][0]["booking_url"]["url"] =
+        json!("https://example.com/{{1}}/{{1}}");
+    cases.push(value);
+    let mut value = base;
+    value["components"][2]["buttons"][0]["booking_url"]["url"] =
+        json!("https://example.com/{{1}}/after");
+    cases.push(value);
+    for definition in cases {
+        refused(&app, definition).await;
+    }
+    assert!(
+        call(&app, Method::GET, WABA, None).await.1["data"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn booking_send_requires_valid_dates_contact_and_matching_action_without_side_effects() {
+    let (app, _, _) = application();
+    approved(&app, booking_definition("appointment")).await;
+    for details in [
+        json!({"booking_url":"ABC"}),
+        json!({"start_datetime":"2026-02-29T09:00:00Z","booking_url":"ABC"}),
+        json!({"start_datetime":"2026-03-15T09:00:00","booking_url":"ABC"}),
+        json!({"start_datetime":"2026-03-15T09:00:00Z"}),
+        json!({"start_datetime":"2026-03-15T09:00:00Z","location":""}),
+        json!({"start_datetime":"2026-03-15T09:00:00Z","location":"office"}),
+        json!({"start_datetime":"2026-03-15T09:00:00Z","booking_url":"ABC","notes":{"param_name":"document","text":"ID"}}),
+    ] {
+        send_error(&app, "appointment", &booking_components(&details)).await;
+    }
+    let mut mixed =
+        booking_components(&json!({"start_datetime":"2026-03-15T09:00:00Z","booking_url":"ABC"}));
+    mixed[2]["parameters"][0]["action"]["flow_token"] = json!("not-a-flow");
+    send_error(&app, "appointment", &mixed).await;
+    let mut wrong = mixed.clone();
+    wrong[2]["sub_type"] = json!("quick_reply");
+    send_error(&app, "appointment", &wrong).await;
+    let mut wrong = mixed;
+    wrong[2]["index"] = json!(1);
+    send_error(&app, "appointment", &wrong).await;
+    assert!(
+        call(&app, Method::GET, "/_palomar/conversations", None)
+            .await
+            .1["data"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_minimal_booking_uses_named_body_parameters_and_stays_in_its_waba() {
+    let (app, _, _) = application();
+    let mut definition = booking_definition("appointment");
+    definition["parameter_format"] = json!("NAMED");
+    definition["components"][1] = json!({"type":"body","text":"See you, {{guest}}.","example":{"body_text_named_params":[{"param_name":"guest","example":"Ana"}]}});
+    definition["components"][2]["buttons"][0] = json!({"type":"booking_status"});
+    approved(&app, definition).await;
+    let mut components = booking_components(
+        &json!({"start_datetime":"2024-02-29T09:00:00Z","phone_number":"+15551230000"}),
+    );
+    components[1]["parameters"] = json!([{"type":"text","parameter_name":"guest","text":"Ana"}]);
+    let id = delivered(&app, "appointment", &components).await;
+    let message = stored(&app, &id).await;
+    assert_eq!(message["body"], "See you, Ana.");
+    assert_eq!(
+        message["template"]["buttons"][0]["booking"],
+        json!({"start_datetime":"2024-02-29T09:00:00Z","phone_number":"+15551230000"})
+    );
+    let waba = call(
+        &app,
+        Method::POST,
+        "/_palomar/wabas",
+        Some(json!({"name":"Other"})),
+    )
+    .await
+    .1["data"]["id"]
+        .clone();
+    let phone = call(
+        &app,
+        Method::POST,
+        "/_palomar/phone_numbers",
+        Some(json!({"waba_id":waba,"display_phone_number":"15559900001","verified_name":"Other"})),
+    )
+    .await
+    .1["data"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (status, result) = call(
+        &app,
+        Method::POST,
+        &format!("/v26.0/{phone}/register"),
+        Some(json!({"messaging_product":"whatsapp","pin":"123456"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    let (status, result) = call(
+        &app,
+        Method::POST,
+        &format!("/v26.0/{phone}/messages"),
+        Some(send("appointment", &components)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{result}");
+    assert_eq!(result["error"]["code"], 132_001);
+}

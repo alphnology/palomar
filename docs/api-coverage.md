@@ -95,7 +95,7 @@ Local administration and SSE use `/_palomar/*`.
 - `GET/POST /{version}/{phone}/settings`: read and update the Calling API settings
   (`calling.status`, `call_icon_visibility`, `call_hours`, `callback_permission_status`,
   `call_permission_mode`), validated as Meta documents. In-country `storage_configuration` is also supported
-  on deregistered numbers (see [Accounts](accounts.md#in-country-storage-settings)); SIP is rejected, and `timezone_id` is checked for shape only. `call_permission_mode` is
+  on deregistered numbers (see [Accounts](accounts.md#in-country-storage-settings)); SIP signaling/configuration is rejected except a bare `sip: {"status":"DISABLED"}` no-op, and `timezone_id` is checked for shape only. `call_permission_mode` is
   kept when omitted; enabling calling without one sets `ALLOW_APPROVED_PERMISSION_ONLY`,
   Meta's default for numbers outside quality-based business-initiated calling. That
   model (eligibility, calling tiers, calls without prior permission) is not emulated,
@@ -143,7 +143,9 @@ Local administration and SSE use `/_palomar/*`.
 - `GET/POST/DELETE /{version}/{waba}/message_templates`: list/create/delete templates,
   including Flow, call and contact information buttons, call permission request and
   limited-time offer components, catalog, single- and multi-product templates, and
-  media and product card carousels. Template sends also take `tap_target_configuration`.
+  media and product card carousels. Booking appointment templates support literal notes
+  and fixed or suffix-based booking links; parameterized notes remain unsupported.
+  Template sends also take `tap_target_configuration`.
 - `POST /{version}/{waba}/message_templates/archive` and `/unarchive`: archive or
   restore up to 100 templates.
 - `POST /{version}/{waba}/upsert_message_templates`: create or update a copy code

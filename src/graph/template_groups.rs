@@ -144,7 +144,7 @@ fn read(state: &AppState, id: &str, params: &Params) -> Result<Value, EngineErro
         value["description"] = json!(description);
     }
     if let Some(fields) = params.fields() {
-        let fields = fields.split(',').map(str::trim).collect::<Vec<_>>();
+        let fields = super::fields::split(fields)?;
         if fields.iter().any(|field| !FIELDS.contains(field)) {
             return Err(EngineError::Invalid(
                 "Unknown template group field requested.",

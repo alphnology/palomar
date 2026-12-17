@@ -100,6 +100,48 @@
   },
   {
     "id": 4,
+    "type": "template_changed",
+    "data": {
+      "waba_id": "1000000000000101",
+      "id": "2000000000000033",
+      "name": "appointment",
+      "language": "en_US",
+      "category": "UTILITY",
+      "parameter_format": "POSITIONAL",
+      "status": "APPROVED",
+      "components": [
+        {
+          "type": "HEADER",
+          "format": "TEXT",
+          "text": "Appointment"
+        },
+        {
+          "type": "BODY",
+          "text": "Your appointment is confirmed."
+        },
+        {
+          "type": "BUTTONS",
+          "buttons": [
+            {
+              "type": "BOOKING_STATUS",
+              "booking_url": {
+                "url": "https://example.com/booking/{{1}}",
+                "example": [
+                  "ABC"
+                ]
+              },
+              "notes": {
+                "text": "Please arrive early."
+              }
+            }
+          ]
+        }
+      ],
+      "rejected_reason": null
+    }
+  },
+  {
+    "id": 5,
     "type": "message_changed",
     "data": {
       "waba_id": "1000000000000101",
@@ -177,7 +219,7 @@
     }
   },
   {
-    "id": 5,
+    "id": 6,
     "type": "message_changed",
     "data": {
       "waba_id": "1000000000000101",
@@ -203,7 +245,7 @@
     }
   },
   {
-    "id": 6,
+    "id": 7,
     "type": "message_changed",
     "data": {
       "waba_id": "1000000000000101",
@@ -245,7 +287,44 @@
     }
   },
   {
-    "id": 7,
+    "id": 8,
+    "type": "message_changed",
+    "data": {
+      "waba_id": "1000000000000101",
+      "id": "wamid.template-buttons-3",
+      "phone_number_id": "1000000000000201",
+      "wa_id": "15551230001",
+      "direction": "outbound",
+      "body": "Your appointment is confirmed.",
+      "template": {
+        "id": "2000000000000033",
+        "name": "appointment",
+        "language": "en_US",
+        "category": "UTILITY",
+        "header": "Appointment",
+        "footer": null,
+        "buttons": [
+          {
+            "type": "booking_status",
+            "text": "View details",
+            "booking": {
+              "start_datetime": "2026-03-15T09:00:00-07:00",
+              "location": "123 Main St",
+              "booking_url": "https://example.com/booking/ABC",
+              "notes": "Please arrive early."
+            }
+          }
+        ]
+      },
+      "status": "delivered",
+      "timestamp": "1700000000",
+      "error": null,
+      "callback_data": null,
+      "reply_to": null
+    }
+  },
+  {
+    "id": 9,
     "type": "call_changed",
     "data": {
       "id": "wacid.template-buttons",
