@@ -52,6 +52,39 @@ async fn call(
     )
 }
 
+#[tokio::test]
+async fn field_expressions_are_validated_without_fabricating_analytics() {
+    let (app, _) = application(&[]);
+    for fields in [
+        "id,analytics.start(1).country_codes([\"US\",\"IN\"])",
+        "id,analytics.start(1",
+        "id,analytics.country_codes([\"US\",\"IN\"))",
+    ] {
+        let query = serde_urlencoded::to_string([("fields", fields)]).unwrap();
+        let (status, body) = call(
+            &app,
+            Method::GET,
+            &format!("/v26.0/1000000000000101?{query}"),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(body["error"]["code"], 100);
+        assert!(body.get("analytics").is_none());
+    }
+    let (status, body) = call(
+        &app,
+        Method::GET,
+        "/v26.0/1000000000000101?fields=id,name",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["id"], "1000000000000101");
+    assert!(body["name"].is_string());
+    assert_eq!(body.as_object().unwrap().len(), 2);
+}
+
 #[derive(Debug, Default)]
 struct Receiver {
     posts: std::sync::Mutex<Vec<(String, String)>>,

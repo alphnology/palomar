@@ -60,7 +60,27 @@ export type TemplateComponent =
     }
   // Media or product cards; each card holds a header, a body and buttons.
   | { type: "CAROUSEL"; cards: { components: TemplateComponent[] }[] };
+export interface BookingUrl {
+  url: string;
+  example?: string[];
+}
+export interface BookingDetails {
+  start_datetime: string;
+  end_datetime?: string;
+  location?: string;
+  phone_number?: string;
+  email?: string;
+  booking_url?: string;
+  booking_management_url?: string;
+  notes?: string;
+}
 export type TemplateButton =
+  | {
+      type: "BOOKING_STATUS";
+      booking_url?: BookingUrl;
+      booking_management_url?: BookingUrl;
+      notes?: { text: string };
+    }
   | { type: "QUICK_REPLY"; text: string }
   | { type: "URL"; text: string; url: string; example?: string[] }
   | { type: "PHONE_NUMBER"; text: string; phone_number: string }
@@ -250,6 +270,7 @@ export type HeaderAttachment =
       product: { product_retailer_id: string; catalog_id: string };
     };
 export type RenderedButton =
+  | { type: "booking_status"; text: string; booking: BookingDetails }
   | { type: "quick_reply"; text: string; payload: string }
   | { type: "url"; text: string; url: string }
   | { type: "phone_number"; text: string; phone_number: string }

@@ -182,3 +182,19 @@ it("draws carousel cards with their headers, bodies and tappable quick replies",
   expect(html).toContain(">More</button>");
   expect(html).not.toContain("disabled");
 });
+
+it("makes booking details available only after delivery", () => {
+  const value = message({
+    buttons: [
+      {
+        type: "booking_status",
+        text: "View details",
+        booking: { start_datetime: "2026-03-15T09:00:00Z", location: "Office" },
+      },
+    ],
+  });
+  expect(render(value)).toContain("View details");
+  expect(render(value)).not.toContain("disabled");
+  value.status = "sent";
+  expect(render(value)).toContain("disabled");
+});

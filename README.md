@@ -163,7 +163,7 @@ verification, real template review and pricing happen only there.
 |---|---|---|
 | Messages | Text, media, location, contacts, reactions, quoted replies, typing, read receipts | [Messaging](docs/messaging.md) |
 | Interactive | Reply buttons, lists, CTA URL buttons, location requests | [Messaging](docs/messaging.md#reply-buttons-and-lists) |
-| Templates | Management, review, positional and named parameters, media headers, buttons, Marketing Messages API sends | [Templates](docs/templates.md) |
+| Templates | Management, review, positional and named parameters, media headers, buttons, booking appointment details, Marketing Messages API sends | [Templates](docs/templates.md) |
 | Flows | Management, assets, publish and deprecate, static and endpoint Flows with encrypted data exchange | [Flows](docs/flows.md) |
 | Media | Upload, retrieve, delete, send by ID or link, resumable uploads | [Media](docs/media.md) |
 | Webhooks | Verification, app, WABA and phone callbacks, signatures, retries, journal, synthetic test events | [Webhooks](docs/webhooks.md) |

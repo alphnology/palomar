@@ -8,7 +8,8 @@
 //! `HHMM` in its tables and as `HH:MM` in one example, so both are accepted and stored
 //! as `HHMM`. Palomar has no time zone database: `timezone_id` is checked for shape
 //! only, and "past" holidays are judged against the UTC date with one day of slack.
-//! SIP signaling is not emulated, so a `sip` setting is rejected.
+//! SIP signaling is not emulated; only a bare `sip.status: DISABLED` is accepted,
+//! leaving the number's Graph calling configuration unchanged.
 //!
 //! `call_permission_mode` is stored once set. Enabling the Calling API without a
 //! configured mode sets `ALLOW_APPROVED_PERMISSION_ONLY`, the default Meta gives numbers
@@ -20,7 +21,7 @@
 
 pub mod audio;
 
-use serde::{Deserialize, Serialize, de::IgnoredAny};
+use serde::{Deserialize, Serialize};
 
 use crate::validation::ValidationError;
 use audio::{Audio, AudioRequest, CodecChange, Voicemail, VoicemailRequest};
@@ -194,7 +195,14 @@ pub struct CallingRequest {
     pub call_permission_mode: Option<String>,
     pub audio: Option<AudioRequest>,
     pub voicemail: Option<VoicemailRequest>,
-    pub sip: Option<IgnoredAny>,
+    pub sip: Option<SipRequest>,
+}
+
+/// Only disabling the already-unsupported SIP transport can be acknowledged.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SipRequest {
+    pub status: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -239,10 +247,14 @@ impl CallingPatch {
     /// Validate a settings update against Meta's documented rules, at Unix time `now`.
     ///
     /// # Errors
-    /// Rejects an empty update, SIP, unknown enum values, opting in to quality-based
+    /// Rejects an empty update, enabling SIP, unknown enum values, opting in to quality-based
     /// calling, and invalid call hours.
     pub fn new(request: CallingRequest, now: u64) -> Result<Self, ValidationError> {
-        if request.sip.is_some() {
+        if request
+            .sip
+            .as_ref()
+            .is_some_and(|sip| sip.status != "DISABLED")
+        {
             return Err(ValidationError("SIP calling is not emulated."));
         }
         if request.status.is_none()
@@ -252,6 +264,7 @@ impl CallingPatch {
             && request.call_permission_mode.is_none()
             && request.audio.is_none()
             && request.voicemail.is_none()
+            && request.sip.is_none()
         {
             return Err(ValidationError(
                 "Supply status, call_icon_visibility, call_hours, callback_permission_status, call_permission_mode, audio, or voicemail.",
@@ -286,6 +299,18 @@ impl CallingPatch {
             audio: request.audio.map(audio::codecs).transpose()?,
             voicemail: request.voicemail.map(audio::voicemail).transpose()?,
         })
+    }
+
+    /// Whether this validated request only disabled the already-disabled SIP transport.
+    #[must_use]
+    pub fn is_noop(&self) -> bool {
+        self.status.is_none()
+            && self.call_icon_visibility.is_none()
+            && self.call_hours.is_none()
+            && self.callback_permission_status.is_none()
+            && self.call_permission_mode.is_none()
+            && self.audio.is_none()
+            && self.voicemail.is_none()
     }
 
     /// The voicemail announcement media this update names, for the caller to check
@@ -757,11 +782,43 @@ mod tests {
         assert_eq!(
             error(CallingRequest {
                 status: Some("ENABLED".into()),
-                sip: Some(IgnoredAny),
+                sip: Some(SipRequest {
+                    status: "ENABLED".into()
+                }),
                 ..CallingRequest::default()
             }),
             "SIP calling is not emulated."
         );
+    }
+
+    #[test]
+    fn disabling_sip_preserves_graph_calling_and_rejects_server_configuration() {
+        let mut settings = CallingSettings::default();
+        patched(&mut settings, r#"{"status":"ENABLED"}"#);
+        let before = settings.clone();
+        let patch = CallingPatch::new(json(r#"{"sip":{"status":"DISABLED"}}"#), NOW).unwrap();
+        assert!(patch.is_noop());
+        patch.apply(&mut settings);
+        assert_eq!(settings, before);
+        let patch = CallingPatch::new(
+            json(r#"{"sip":{"status":"DISABLED"},"call_icon_visibility":"DISABLE_ALL"}"#),
+            NOW,
+        )
+        .unwrap();
+        assert!(!patch.is_noop());
+        patch.apply(&mut settings);
+        assert!(settings.enabled());
+        assert_eq!(settings.call_icon_visibility, IconVisibility::DisableAll);
+        for sip in [
+            r#"{"status":"DISABLED","servers":[]}"#,
+            r#"{"status":"DISABLED","webhook_delivery":"DISABLED"}"#,
+            r"{}",
+        ] {
+            assert!(
+                serde_json::from_str::<CallingRequest>(&format!(r#"{{"sip":{sip}}}"#)).is_err()
+            );
+        }
+        assert!(CallingPatch::new(json(r#"{"sip":{"status":"disabled"}}"#), NOW).is_err());
     }
 
     fn json(body: &str) -> CallingRequest {

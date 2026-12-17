@@ -73,6 +73,57 @@ async fn calling_is_disabled_until_enabled() {
 }
 
 #[tokio::test]
+async fn bare_sip_disable_is_idempotent_and_preserves_graph_calling() {
+    let app = app();
+    for status in ["DISABLED", "ENABLED"] {
+        assert_eq!(
+            update(&app, json!({"calling":{"status":status}})).await.0,
+            StatusCode::OK
+        );
+        let before = read(&app).await;
+        for _ in 0..2 {
+            assert_eq!(
+                update(&app, json!({"calling":{"sip":{"status":"DISABLED"}}})).await,
+                (StatusCode::OK, json!({"success":true}))
+            );
+            assert_eq!(read(&app).await, before);
+        }
+        for sip in [
+            json!({"status":"ENABLED"}),
+            json!({"status":"DISABLED","servers":[]}),
+            json!({"status":"DISABLED","webhook_delivery":"DISABLED"}),
+            json!({"status":"disabled"}),
+            json!({}),
+            json!(false),
+        ] {
+            assert_eq!(
+                update(
+                    &app,
+                    json!({"calling":{"sip":sip,"call_icon_visibility":"DISABLE_ALL"}})
+                )
+                .await
+                .0,
+                StatusCode::BAD_REQUEST
+            );
+            assert_eq!(read(&app).await, before);
+        }
+    }
+    assert_eq!(
+        update(
+            &app,
+            json!({"calling":{"sip":{"status":"DISABLED"},"call_icon_visibility":"DISABLE_ALL"}})
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    let after = read(&app).await;
+    assert_eq!(after["calling"]["status"], "ENABLED");
+    assert_eq!(after["calling"]["call_icon_visibility"], "DISABLE_ALL");
+    assert!(after["calling"].get("sip").is_none());
+}
+
+#[tokio::test]
 async fn chatwoot_enable_sequence_reads_back() {
     let app = app();
     for body in [

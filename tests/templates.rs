@@ -77,6 +77,84 @@ async fn webhooks(app: &Router) -> Value {
 }
 
 #[tokio::test]
+async fn optimization_writes_fail_before_creating_or_changing_templates() {
+    let app = manual();
+    for optimization in [
+        json!({"goal": "MAXIMIZE_CONVERSIONS"}),
+        json!(null),
+        json!(false),
+    ] {
+        let mut body = draft("not_scheduled", "en_US");
+        body["optimization_spec"] = optimization;
+        let (status, error) = call(&app, Method::POST, WABA, Some(body)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(error["error"]["code"], 100);
+        assert!(
+            error["error"]["error_data"]["details"]
+                .as_str()
+                .unwrap()
+                .contains("optimization_spec")
+        );
+    }
+    let id = create(&app, "not_scheduled", "en_US").await;
+    let before = get(&app, &id).await;
+    let captures = webhooks(&app).await;
+    for (uri, body) in [
+        (
+            format!("/v26.0/{id}"),
+            json!({"category":"MARKETING","optimization_spec":{}}),
+        ),
+        (
+            format!("/v26.0/{id}/unpause"),
+            json!({"optimization_spec":{}}),
+        ),
+        (
+            format!("{WABA}/archive"),
+            json!({"hsm_ids":[id],"optimization_spec":{}}),
+        ),
+    ] {
+        let (status, error) = call(&app, Method::POST, &uri, Some(body)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
+        assert_eq!(error["error"]["code"], 100);
+        assert!(
+            error["error"]["error_data"]["details"]
+                .as_str()
+                .unwrap()
+                .contains("optimization_spec")
+        );
+        assert_eq!(get(&app, &id).await, before);
+        assert_eq!(webhooks(&app).await, captures);
+    }
+}
+
+#[tokio::test]
+async fn form_optimization_writes_are_not_silently_discarded() {
+    let app = manual();
+    let response = app
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri(WABA)
+                .header("host", "localhost:4590")
+                .header("authorization", "Bearer EMULATOR_TOKEN")
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from("optimization_spec=%7B%7D"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let value: Value =
+        serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert!(
+        value["error"]["error_data"]["details"]
+            .as_str()
+            .unwrap()
+            .contains("optimization_spec")
+    );
+}
+
+#[tokio::test]
 async fn creates_reads_edits_and_deletes_specific_languages_or_all_translations() {
     let app = manual();
     let en = create(&app, "hello_world", "en_US").await;

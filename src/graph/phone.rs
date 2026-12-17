@@ -269,7 +269,7 @@ pub(super) const OPTIONAL_FIELDS: &[&str] =
     &["new_display_name", "new_name_status", "last_onboarded_time"];
 
 fn select(value: &mut Value, fields: &str) -> Result<(), EngineError> {
-    let selected: Vec<_> = fields.split(',').map(str::trim).collect();
+    let selected = super::fields::split(fields)?;
     let object = value
         .as_object_mut()
         .ok_or(EngineError::Invalid("Profile fields are unavailable."))?;

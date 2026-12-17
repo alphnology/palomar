@@ -5,6 +5,7 @@ use crate::validation::ValidationError;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
+pub mod booking;
 mod catalog;
 pub use catalog::CARD_BODY_LIMIT;
 
@@ -118,6 +119,15 @@ pub enum Button {
     /// Opens the product of a PRODUCT header or product card.
     #[serde(alias = "spm")]
     Spm { text: String },
+    #[serde(alias = "booking_status")]
+    BookingStatus {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        booking_url: Option<booking::Url>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        booking_management_url: Option<booking::Url>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        notes: Option<booking::Notes>,
+    },
 }
 /// Meta's Flow button actions; `navigate` is the default.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -302,7 +312,8 @@ pub fn validate(format: ParameterFormat, components: &[Component]) -> Result<(),
         return Err(invalid("A BODY component is required."));
     }
     combinations(components, &seen, offer)?;
-    catalog::combinations(components, &seen)
+    catalog::combinations(components, &seen)?;
+    booking::combinations(components)
 }
 
 /// Component text is not blank, fits its limit, and holds no control characters other
@@ -371,6 +382,9 @@ pub fn validate_category(
             "Catalog, product and carousel templates must be MARKETING.",
         ));
     }
+    if booking::present(components) && category != super::Category::Utility {
+        return Err(invalid("Booking appointment templates must be UTILITY."));
+    }
     Ok(())
 }
 
@@ -411,6 +425,15 @@ fn validate_buttons(
     offer: bool,
 ) -> Result<(), ValidationError> {
     let count = |kind: fn(&Button) -> bool| buttons.iter().filter(|button| kind(button)).count();
+    if buttons.len() != 1
+        && buttons
+            .iter()
+            .any(|button| matches!(button, Button::BookingStatus { .. }))
+    {
+        return Err(invalid(
+            "BOOKING_STATUS must be the template's only button; its label is View details.",
+        ));
+    }
     if buttons.len() > 1 && buttons.iter().any(Button::opens_catalog) {
         return Err(invalid(
             "A CATALOG, MPM or SPM button must be the template's only button.",
@@ -533,6 +556,17 @@ fn validate_button(
             }
         }
         Button::RequestContactInfo {} => {}
+        Button::BookingStatus {
+            booking_url,
+            booking_management_url,
+            notes,
+        } => {
+            booking::validate_options(
+                booking_url.as_ref(),
+                booking_management_url.as_ref(),
+                notes.as_ref(),
+            )?;
+        }
     }
     Ok(())
 }

@@ -166,13 +166,15 @@ it("accepts Rust-serialized template buttons, offers and tap targets", () => {
     "template_changed",
     "template_changed",
     "template_changed",
+    "template_changed",
+    "message_changed",
     "message_changed",
     "message_changed",
     "message_changed",
     "call_changed",
   ]);
   const [buttons, permission, offer] = events
-    .slice(3, 6)
+    .slice(4, 7)
     .map((event) =>
       event.type === "message_changed" ? event.data.template : undefined,
     );
@@ -196,10 +198,28 @@ it("accepts Rust-serialized template buttons, offers and tap targets", () => {
   expect(offer?.tap_target_configuration).toEqual([
     { url: "https://www.luckyshrubs.com/", title: "Offer Details" },
   ]);
-  const call = events[6];
+  const call = events[8];
   expect(call?.type === "call_changed" && call.data.cta_payload).toBe(
     "payload data",
   );
+  const booking = events[7];
+  expect(
+    booking?.type === "message_changed" && booking.data.template?.buttons?.[0],
+  ).toEqual({
+    type: "booking_status",
+    text: "View details",
+    booking: {
+      start_datetime: "2026-03-15T09:00:00-07:00",
+      location: "123 Main St",
+      booking_url: "https://example.com/booking/ABC",
+      notes: "Please arrive early.",
+    },
+  });
+  const malformed = structuredClone(samples[7]) as {
+    data: { template: { buttons: { booking: { start_datetime: unknown } }[] } };
+  };
+  malformed.data.template.buttons[0]!.booking.start_datetime = 42;
+  expect(() => parseEvent(JSON.stringify(malformed))).toThrow();
 });
 
 it("accepts Rust-serialized catalog, product and carousel templates", () => {

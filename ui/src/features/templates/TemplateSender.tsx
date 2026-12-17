@@ -112,6 +112,7 @@ function componentText(template: Template, kind: "HEADER" | "BODY") {
   return component && "text" in component ? (component.text ?? "") : "";
 }
 export function buttonLabel(button: TemplateButton): string {
+  if (button.type === "BOOKING_STATUS") return "View details";
   if (button.type === "COPY_CODE") return "Copy offer code";
   if (button.type === "REQUEST_CONTACT_INFO") return "Share phone number";
   if (button.type === "VOICE_CALL") return button.text ?? "Call Now";
@@ -491,7 +492,10 @@ function SendForm({
       ),
     );
   }
-  const unavailable = disabled || !registered;
+  const booking = templateButtons(template).some(
+    (button) => button.type === "BOOKING_STATUS",
+  );
+  const unavailable = disabled || !registered || booking;
   return (
     <Form onSubmit={(event) => void submit(event)}>
       <div className="send-fields">
@@ -642,6 +646,11 @@ function SendForm({
           </ul>
         )}
       </div>
+      {booking && (
+        <p className="muted">
+          Send booking templates with appointment details through the Graph API.
+        </p>
+      )}
       {!registered && (
         <p className="muted">Register a business number before sending.</p>
       )}

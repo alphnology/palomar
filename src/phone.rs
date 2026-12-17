@@ -56,6 +56,11 @@ impl AppState {
             if self.inner.shutdown.is_cancelled() {
                 return Err(EngineError::ShuttingDown);
             }
+            if patch.is_noop() {
+                return db.phone_settings.contains_key(id).then_some(()).ok_or(
+                    EngineError::Invalid("Unknown business phone number."),
+                );
+            }
             self.expire_media(db, events);
             let phone = db
                 .phone_settings

@@ -4909,3 +4909,77 @@ test("a simulator call button keeps its message context after the UI refresh", a
     .poll(() => sent)
     .toEqual({ phone_number_id: "1000000000000201", message_id: message.id });
 });
+
+test("booking details open by keyboard with frozen text and safe links", async ({
+  page,
+}) => {
+  const message: Message = {
+    id: "wamid.booking",
+    phone_number_id: "1000000000000201",
+    wa_id: "15551230001",
+    direction: "outbound",
+    body: "Your appointment is confirmed.",
+    status: "delivered",
+    timestamp: "1700000000",
+    error: null,
+    callback_data: null,
+    reply_to: null,
+    template: {
+      id: "booking",
+      name: "appointment",
+      language: "en_US",
+      category: "UTILITY",
+      header: "Appointment confirmed",
+      footer: null,
+      buttons: [
+        {
+          type: "booking_status",
+          text: "View details",
+          booking: {
+            start_datetime: "2026-03-15T09:00:00-07:00",
+            end_datetime: "2026-03-15T10:00:00-07:00",
+            location: "123 Main St",
+            notes: "Bring <passport> & arrive early.",
+            phone_number: "+15551230000",
+            email: "support@example.com",
+            booking_url: "https://example.com/booking/ABC",
+            booking_management_url: "javascript:alert(1)",
+          },
+        },
+      ],
+    },
+  };
+  await useSnapshot(page, {
+    ...snapshot,
+    data: { ...snapshot.data, messages: [message] },
+  });
+  const controls: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() !== "GET") controls.push(request.url());
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/simulator");
+  const open = page.getByRole("button", { name: "View details", exact: true });
+  await open.focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Booking details" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("2026-03-15T09:00:00-07:00");
+  await expect(dialog).toContainText("123 Main St");
+  await expect(dialog).toContainText("Bring <passport> & arrive early.");
+  await expect(dialog.locator("passport, script")).toHaveCount(0);
+  await expect(
+    dialog.getByRole("link", { name: "Booking", exact: true }),
+  ).toHaveAttribute("href", "https://example.com/booking/ABC");
+  await expect(
+    dialog.getByRole("link", { name: "Manage booking" }),
+  ).toHaveCount(0);
+  await page.screenshot({
+    path: "../local/booking-details-mobile.png",
+    fullPage: true,
+  });
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(open).toBeFocused();
+  expect(controls).toEqual([]);
+});

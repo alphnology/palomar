@@ -548,6 +548,12 @@ fn template_buttons_match_the_shared_fixture() {
                 {"type":"BODY","text":"Use the code"},
                 {"type":"BUTTONS","buttons":[{"type":"COPY_CODE","example":"CARIBE25"}]}]),
         ),
+        template(
+            "2000000000000033",
+            "appointment",
+            Category::Utility,
+            json!([{"type":"HEADER","format":"TEXT","text":"Appointment"},{"type":"BODY","text":"Your appointment is confirmed."},{"type":"BUTTONS","buttons":[{"type":"booking_status","booking_url":{"url":"https://example.com/booking/{{1}}","example":["ABC"]},"notes":{"text":"Please arrive early."}}]}]),
+        ),
     ];
     for template in &templates {
         db.templates.insert(template.id.clone(), template.clone());
@@ -562,6 +568,8 @@ fn template_buttons_match_the_shared_fixture() {
             {"type":"limited_time_offer","parameters":[{"type":"limited_time_offer","limited_time_offer":{"expiration_time_ms":1_698_562_800_000_i64}}]},
             {"type":"button","sub_type":"copy_code","index":0,"parameters":[{"type":"coupon_code","coupon_code":"CARIBE25"}]},
             {"type":"tap_target_configuration","parameters":[{"type":"tap_target_configuration","tap_target_configuration":[{"url":"https://www.luckyshrubs.com/","title":"Offer Details"}]}]}]}),
+        json!({"name":"appointment","language":{"code":"en_US"},"components":[
+            {"type":"header"},{"type":"body"},{"type":"button","sub_type":"booking_status","index":0,"parameters":[{"type":"action","action":{"booking_status":{"start_datetime":"2026-03-15T09:00:00-07:00","location":"123 Main St","booking_url":"ABC"}}}]}]}),
     ];
     let mut kinds: Vec<EventKind> = templates
         .into_iter()

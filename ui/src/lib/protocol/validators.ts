@@ -107,8 +107,23 @@ function namedExamples(value: unknown): boolean {
     )
   );
 }
+function bookingUrl(value: unknown): boolean {
+  return (
+    record(value) &&
+    typeof value.url === "string" &&
+    (value.example === undefined || strings(value.example))
+  );
+}
 function templateButton(value: unknown): boolean {
   if (!record(value)) return false;
+  if (value.type === "BOOKING_STATUS")
+    return (
+      (value.booking_url === undefined || bookingUrl(value.booking_url)) &&
+      (value.booking_management_url === undefined ||
+        bookingUrl(value.booking_management_url)) &&
+      (value.notes === undefined ||
+        (record(value.notes) && typeof value.notes.text === "string"))
+    );
   if (value.type === "COPY_CODE") return typeof value.example === "string";
   if (value.type === "REQUEST_CONTACT_INFO") return true;
   if (["CATALOG", "MPM", "SPM"].includes(String(value.type)))
@@ -442,6 +457,26 @@ function renderedButton(value: unknown): boolean {
     return typeof value.text === "string" && typeof value.code === "string";
   if (value.type === "request_contact_info") return true;
   if (typeof value.text !== "string") return false;
+  if (value.type === "booking_status")
+    return (
+      record(value.booking) &&
+      typeof value.booking.start_datetime === "string" &&
+      [
+        "end_datetime",
+        "location",
+        "phone_number",
+        "email",
+        "booking_url",
+        "booking_management_url",
+        "notes",
+      ].every(
+        (key) =>
+          value.booking !== null &&
+          record(value.booking) &&
+          (value.booking[key] === undefined ||
+            typeof value.booking[key] === "string"),
+      )
+    );
   if (value.type === "flow" || value.type === "spm") return true;
   if (value.type === "catalog")
     return (

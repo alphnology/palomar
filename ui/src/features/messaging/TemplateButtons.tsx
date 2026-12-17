@@ -2,6 +2,7 @@ import { isDelivered } from "../../lib/protocol/messages";
 import { CopyButton } from "../../components/ui/Primitives";
 import type { HeaderAttachment, Message, RenderedButton } from "../../protocol";
 import { CallButton, PermissionPrompt } from "./InteractiveMessage";
+import { BookingDetails } from "./BookingDetails";
 
 // Business-supplied URLs open only as plain web links, never as script URLs.
 function webLink(url: string): string | null {
@@ -77,6 +78,13 @@ function TemplateButton({
 }) {
   const received = isDelivered(message.status);
   switch (button.type) {
+    case "booking_status":
+      return (
+        <BookingDetails
+          booking={button.booking}
+          disabled={disabled || !received}
+        />
+      );
     case "voice_call":
       return (
         <CallButton

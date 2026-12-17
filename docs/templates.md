@@ -511,3 +511,67 @@ offline queue, signed `messages` status webhooks, unknown-recipient failures, an
 reset/shutdown cancellation as text. A template send does not create a template-status
 webhook. Use `message_type:"template"` when creating fault rules for template sends;
 text rules never consume template sends, and vice versa.
+
+## Optimized delivery scope
+
+Template POST operations reject `optimization_spec` with Graph code 100 before
+creation, edits, or lifecycle actions. Palomar cannot schedule optimized template
+delivery or construct Meta-managed audiences. It must not acknowledge a schedule
+by silently storing an ordinary template. Explicit Marketing Messages API sends
+remain supported; this guard does not emulate optimized audiences or auctions.
+
+Contract: [Meta optimized templates](https://developers.facebook.com/documentation/business-messaging/whatsapp/marketing-messages/optimization-features/create-optimized-templates).
+
+## Booking appointment templates
+
+Palomar supports the documented subset of Meta's [booking appointment templates](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/utility-templates/booking-appointment-templates):
+`UTILITY`, one `TEXT` header, one body, an optional footer, and a `BUTTONS` component
+containing only `{"type":"booking_status"}`. Its fixed label is **View details**.
+The button may define `booking_url` and `booking_management_url`, each with a `url`
+and, for a URL ending in `{{1}}`, a one-value `example` array. URLs use HTTP(S),
+contain at most 2000 characters, and accept only that final positional suffix.
+Optional `notes: {"text":"Please arrive early."}` holds literal text up to 1024
+characters and three web links. Named body/header parameters retain their ordinary
+validation. Parameterized notes and note examples are rejected: Meta's current guide
+uses `param_name` in its send syntax and `parameter_name` in its example, so that
+part remains unresolved.
+
+Send an approved booking template with a button component like:
+
+```json
+{
+  "type": "button",
+  "sub_type": "booking_status",
+  "index": 0,
+  "parameters": [{
+    "type": "action",
+    "action": {
+      "booking_status": {
+        "start_datetime": "2026-03-15T09:00:00-07:00",
+        "location": "123 Main St",
+        "booking_url": "ABC"
+      }
+    }
+  }]
+}
+```
+
+`start_datetime` is required; `end_datetime` is optional. Palomar accepts real
+calendar dates in the guide's extended ISO 8601 form, with seconds, optional
+fractional seconds, and `Z` or a signed `HH:MM` zone. Supply at least one of
+`location` (up to 100 characters), `booking_url`, or `phone_number`. Optional
+`email` accepts up to 254 characters. Send `booking_url` and
+`booking_management_url` only as suffix strings for parameterized URLs defined on
+the template; fixed URLs are retained automatically. Bare static header/body send
+components are accepted. Booking actions cannot contain Flow or catalog arguments.
+Meta documents no booking-specific errors; failures use Palomar's existing template
+validation errors.
+
+Each accepted message freezes its resolved links, dates, contact fields and notes.
+They survive edits/deletion of the template and checkpoint restoration. Once the
+message reaches the simulated user, **View details** opens a keyboard-accessible
+dialog showing those frozen values. Text is escaped and only HTTP(S) links are
+clickable. Viewing details emits no reply/webhook. The portal send form currently
+directs booking sends to the Graph API so callers can supply the appointment fields.
+
+[Simulator booking details preview](../assets/screenshots/booking-details-mobile.png).

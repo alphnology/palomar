@@ -3,6 +3,7 @@ import type { TemplateButton } from "../../lib/protocol";
 
 type Kind = TemplateButton["type"];
 const blank: Record<Kind, TemplateButton> = {
+  BOOKING_STATUS: { type: "BOOKING_STATUS" },
   QUICK_REPLY: { type: "QUICK_REPLY", text: "" },
   URL: { type: "URL", text: "", url: "" },
   PHONE_NUMBER: { type: "PHONE_NUMBER", text: "", phone_number: "" },
@@ -17,6 +18,7 @@ const blank: Record<Kind, TemplateButton> = {
   SPM: { type: "SPM", text: "View" },
 };
 const names: Record<Kind, string> = {
+  BOOKING_STATUS: "View details (booking appointment)",
   QUICK_REPLY: "Quick reply",
   URL: "Website link",
   PHONE_NUMBER: "Phone number",

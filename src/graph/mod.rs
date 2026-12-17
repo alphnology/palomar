@@ -7,6 +7,7 @@ mod calls;
 mod commerce;
 mod compliance;
 mod contact_book;
+mod fields;
 mod flows;
 mod media;
 mod messages;
@@ -430,7 +431,7 @@ fn pick(
     let object = value
         .as_object_mut()
         .ok_or_else(|| GraphError::invalid(trace, "Object fields are unavailable."))?;
-    let selected: Vec<_> = fields.split(',').map(str::trim).collect();
+    let selected = fields::split(fields).map_err(|error| GraphError::engine(trace, error))?;
     if selected
         .iter()
         .any(|key| !object.contains_key(*key) && !optional.contains(key))
