@@ -19,6 +19,8 @@ pub(crate) struct TestEvent {
     pub scenario: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phone_number_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flow_id: Option<String>,
 }
 impl TestEvent {
     pub fn valid(&self) -> bool {
@@ -27,6 +29,7 @@ impl TestEvent {
                 .phone_number_id
                 .as_ref()
                 .is_some_and(|id| !id.is_empty()))
+            && (self.field != "flows" || self.flow_id.as_ref().is_some_and(|id| !id.is_empty()))
             && WebhookField::parse(&self.field).is_some()
             && self.version == VERSION
             && definition(&self.field)
@@ -41,8 +44,30 @@ pub(super) struct TestCommand {
     scenario: String,
     pub(super) waba_id: String,
     phone_number_id: Option<String>,
+    flow_id: Option<String>,
 }
 impl TestCommand {
+    /// The chosen phone and Flow must belong to the test WABA.
+    fn check_owners(&self, db: &Db, flow: Option<&str>) -> Result<(), EngineError> {
+        if self.phone_number_id.as_ref().is_some_and(|phone| {
+            !db.phone_waba(phone)
+                .is_ok_and(|owner| owner == self.waba_id)
+        }) {
+            return Err(EngineError::Invalid(
+                "The selected phone must belong to the test WABA.",
+            ));
+        }
+        if flow.is_some_and(|flow| {
+            db.flows
+                .get(flow)
+                .is_none_or(|flow| flow.metadata.waba_id != self.waba_id)
+        }) {
+            return Err(EngineError::Invalid(
+                "The selected Flow must belong to the test WABA.",
+            ));
+        }
+        Ok(())
+    }
     pub(super) fn prepare(
         &self,
         db: &Db,
@@ -57,20 +82,16 @@ impl TestCommand {
             phone_number_id: (self.field == "phone_number_quality_update")
                 .then(|| self.phone_number_id.clone())
                 .flatten(),
+            flow_id: (self.field == "flows")
+                .then(|| self.flow_id.clone())
+                .flatten(),
         };
         if !test.valid() || !db.wabas.contains_key(&self.waba_id) {
             return Err(EngineError::Invalid(
                 "Choose an existing WABA and a supported field/version/test scenario.",
             ));
         }
-        if self.phone_number_id.as_ref().is_some_and(|phone| {
-            !db.phone_waba(phone)
-                .is_ok_and(|owner| owner == self.waba_id)
-        }) {
-            return Err(EngineError::Invalid(
-                "The selected phone must belong to the test WABA.",
-            ));
-        }
+        self.check_owners(db, test.flow_id.as_deref())?;
         let field = WebhookField::parse(&self.field).ok_or(EngineError::Invalid(
             "This webhook field has no verified payload builder yet.",
         ))?;
@@ -142,6 +163,9 @@ impl TestCommand {
                 ));
             }
             WebhookField::Calls => self.call_value(db, &id, &timestamp)?,
+            WebhookField::Flows => {
+                flow_alert(&self.scenario, test.flow_id.as_deref().unwrap_or_default())?
+            }
             WebhookField::TemplateStatus => {
                 let mut value = json!({"event":self.scenario.to_ascii_uppercase(),"message_template_id":900_000_000_000_001_u64,"message_template_name":"palomar_test_template","message_template_language":"en_US","message_template_category":"UTILITY","reason":"NONE"});
                 if self.scenario == "rejected" {
@@ -225,4 +249,32 @@ fn seconds(timestamp: &str) -> Result<u64, EngineError> {
 /// The business display number a reply's context names as its sender.
 fn metadata_number(db: &Db, phone: &str) -> Value {
     crate::webhook::metadata(db, phone)["display_phone_number"].clone()
+}
+
+/// Meta's documented example for each Flow endpoint, client and version alert, with the
+/// chosen Flow's ID. Palomar measures none of these, so they exist only as samples.
+fn flow_alert(scenario: &str, flow_id: &str) -> Result<Value, EngineError> {
+    const WARNING: &str = "Your current Flow version will freeze in 21 days. You won't be able to send the Flow after it expires. Please migrate to the recommended version as soon as possible. /documentation/business-messaging/whatsapp/flows/changelogs#currently-supported-versions";
+    Ok(match scenario {
+        "client_error_rate" => json!({"event":"CLIENT_ERROR_RATE",
+            "message":"The flow client request error rate has reached the 5% threshold in the last 60 minutes. A higher error rate will make it harder for users to complete the flow, resulting in drop-offs.",
+            "flow_id":flow_id,"error_rate":14.28,"threshold":10,"alert_state":"ACTIVATED",
+            "errors":[{"error_type":"INVALID_SCREEN_TRANSITION","error_rate":66.66,"error_count":2},
+                {"error_type":"PUBLIC_KEY_MISSING","error_rate":33.33,"error_count":1}]}),
+        "endpoint_error_rate" => json!({"event":"ENDPOINT_ERROR_RATE",
+            "message":"The flow endpoint request error rate has reached the 10% threshold in the last 30 minutes. A higher error rate will make it harder for users to complete the flow, resulting in drop-offs.",
+            "flow_id":flow_id,"error_rate":14.28,"threshold":10,"alert_state":"ACTIVATED",
+            "errors":[{"error_type":"CAPABILITY_ERROR","error_rate":66.66,"error_count":2},
+                {"error_type":"TIMEOUT","error_rate":33.33,"error_count":1}]}),
+        "endpoint_latency" => json!({"event":"ENDPOINT_LATENCY",
+            "message":"Flow endpoint latency has reached the p90 threshold in the last 30 minutes. High latency will increase the loading time between screens in the flow, impacting user experience.",
+            "flow_id":flow_id,"p90_latency":8000,"p50_latency":500,"requests_count":34,"threshold":7000,"alert_state":"ACTIVATED"}),
+        "endpoint_availability" => json!({"event":"ENDPOINT_AVAILABILITY",
+            "message":"The flow endpoint availability has breached the 90% threshold in the last 10 minutes. Users will be unable to open or use the flow.",
+            "flow_id":flow_id,"alert_state":"ACTIVATED","availability":75,"threshold":90}),
+        "version_expiry_warning" => {
+            json!({"event":"FLOW_VERSION_EXPIRY_WARNING","warning":WARNING,"flow_id":flow_id})
+        }
+        _ => return Err(EngineError::Invalid("Unsupported Flow test scenario.")),
+    })
 }

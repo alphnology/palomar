@@ -98,3 +98,22 @@ it("keeps a QR preview in standalone chat links", () => {
     invalid: false,
   });
 });
+
+it("opens a Flow preview link on its own surface", () => {
+  const token = "0123456789abcdef0123456789abcdef";
+  expect(
+    routeFor(`/portal/flows/1000000000000901/preview?token=${token}`),
+  ).toMatchObject({
+    surface: "flow-preview",
+    flow: "1000000000000901",
+    token,
+    invalid: false,
+  });
+  expect(
+    routeFor("/portal/flows/1000000000000901/preview?token=nope"),
+  ).toMatchObject({ surface: "flow-preview", invalid: true });
+  expect(routeFor("/portal/flows/abc/preview")).toMatchObject({
+    surface: "portal",
+    invalid: true,
+  });
+});

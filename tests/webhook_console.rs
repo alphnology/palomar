@@ -361,18 +361,25 @@ async fn every_catalogued_test_scenario_uses_the_selected_field_envelope() {
     ] {
         assert_eq!(call(&app,"PUT","/_palomar/webhook",json!({"scope":scope,"phone_number_id":"1000000000000201","callback_url":callback,"verify_token":"verify","preserve_fields":true})).await.0,StatusCode::OK);
     }
+    let flow = call(
+        &app,
+        "POST",
+        "/v26.0/1000000000000101/flows",
+        json!({"name":"Catalog test", "categories":["SURVEY"]}),
+    )
+    .await
+    .1["id"]
+        .clone();
     let catalog = call(&app, "GET", "/_palomar/webhook-fields", Value::Null)
         .await
         .1;
     for field in catalog["data"].as_array().unwrap() {
         for scenario in field["scenarios"].as_array().unwrap() {
-            let preview = call(
-                &app,
-                "POST",
-                "/_palomar/webhook-tests/preview",
-                command(field["name"].as_str().unwrap(), scenario.as_str().unwrap()),
-            )
-            .await;
+            let mut test = command(field["name"].as_str().unwrap(), scenario.as_str().unwrap());
+            if field["requires_flow"] == true {
+                test["flow_id"] = flow.clone();
+            }
+            let preview = call(&app, "POST", "/_palomar/webhook-tests/preview", test).await;
             assert_eq!(preview.0, StatusCode::OK);
             assert_eq!(
                 preview.1["endpoint"],

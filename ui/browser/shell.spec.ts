@@ -4583,3 +4583,61 @@ test("portal saves a number's ice breakers and commands", async ({ page }) => {
     ),
   ).toBe(true);
 });
+
+test("Flow preview links render a standalone form and report expired links", async ({
+  page,
+}) => {
+  const token = "a".repeat(32);
+  let expired = false;
+  await page.route(
+    "**/_palomar/flows/2000000000000001/preview?*",
+    async (route) => {
+      expect(new URL(route.request().url()).searchParams.get("token")).toBe(
+        token,
+      );
+      await route.fulfill(
+        expired
+          ? {
+              status: 400,
+              json: {
+                error: {
+                  message:
+                    "This preview link is invalid or has expired; request a new one with fields=preview.",
+                },
+              },
+            }
+          : {
+              status: 200,
+              json: {
+                name: "Survey preview",
+                asset: flowSample,
+                expires_at: 1800000000,
+              },
+            },
+      );
+    },
+  );
+  const link = `/portal/flows/2000000000000001/preview?token=${token}`;
+  await page.goto(link);
+  await expect(
+    page.getByRole("heading", { name: "Survey preview" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "User simulator", exact: true }),
+  ).toHaveCount(0);
+  await page.getByLabel("Your name").fill("Ana");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByLabel("These details are correct").check();
+  await page.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(
+    page.getByText("Flow completed.", { exact: true }),
+  ).toBeVisible();
+  await page.screenshot({
+    path: "../local/flow-review-preview.png",
+    fullPage: true,
+  });
+  expired = true;
+  await page.reload();
+  await expect(page.getByRole("alert")).toContainText("invalid or has expired");
+  await expect(page.getByLabel("Your name")).toHaveCount(0);
+});

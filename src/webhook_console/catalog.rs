@@ -12,6 +12,7 @@ pub(crate) struct Field {
     versions: [&'static str; 1],
     live: bool,
     requires_phone: bool,
+    requires_flow: bool,
     pub(super) scenarios: &'static [&'static str],
 }
 const fn field(
@@ -29,6 +30,7 @@ const fn field(
             name.as_bytes(),
             b"messages" | b"calls" | b"phone_number_quality_update"
         ),
+        requires_flow: matches!(name.as_bytes(), b"flows"),
         scenarios,
     }
 }
@@ -122,7 +124,18 @@ pub(super) const FIELDS: &[Field] = &[
         false,
         &["onboarding", "throughput_upgrade"],
     ),
-    field("flows", "Flow events (not implemented)", false, &[]),
+    field(
+        "flows",
+        "Flow status changes on create, publish and deprecate; endpoint and version alerts as samples only",
+        true,
+        &[
+            "client_error_rate",
+            "endpoint_error_rate",
+            "endpoint_latency",
+            "endpoint_availability",
+            "version_expiry_warning",
+        ],
+    ),
     field(
         "calls",
         "Call connect, terminate and status events for user- and business-initiated calls (signaling only, no media)",

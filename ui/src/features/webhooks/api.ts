@@ -5,6 +5,8 @@ export interface WebhookField {
   versions: string[];
   live: boolean;
   requires_phone: boolean;
+  /** Flow samples name one of the account's Flows. */
+  requires_flow?: boolean;
   scenarios: string[];
 }
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -25,6 +27,8 @@ export function fieldCatalog(value: unknown): WebhookField[] {
         field.versions.length > 0 &&
         typeof field.live === "boolean" &&
         typeof field.requires_phone === "boolean" &&
+        (field.requires_flow === undefined ||
+          typeof field.requires_flow === "boolean") &&
         strings(field.scenarios),
     )
   )
@@ -37,6 +41,7 @@ export interface TestCommand {
   scenario: string;
   waba_id: string;
   phone_number_id?: string;
+  flow_id?: string;
 }
 export interface TestPreview {
   body: string;

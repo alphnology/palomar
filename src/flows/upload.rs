@@ -134,3 +134,29 @@ pub(crate) async fn download(
     )
         .into_response())
 }
+
+/// `GET /_palomar/flows/{id}/preview?token=…`: what a Flow's preview link opens. The
+/// token is the credential, as in Meta's preview links, so no Graph token is needed.
+pub(crate) async fn preview(
+    State(state): State<AppState>,
+    Extension(trace): Extension<RequestId>,
+    path: Result<Path<String>, axum::extract::rejection::PathRejection>,
+    request: Request,
+) -> Result<Response, GraphError> {
+    let Path(id) = path.map_err(|_| GraphError::invalid(&trace, "Invalid route encoding."))?;
+    let params = Params::parse(request, &trace).await?;
+    let token = params
+        .string("token")
+        .map_err(|error| GraphError::engine(&trace, error))?
+        .unwrap_or_default();
+    let (name, asset, expires_at) = state
+        .previewed_flow(&id, token)
+        .map_err(|error| GraphError::engine(&trace, error))?;
+    Ok(axum::Json(serde_json::json!({
+        "id": id,
+        "name": name,
+        "asset": asset.as_deref(),
+        "expires_at": expires_at,
+    }))
+    .into_response())
+}

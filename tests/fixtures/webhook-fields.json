@@ -4,6 +4,7 @@
       "description": "Incoming messages and outgoing delivery statuses",
       "live": true,
       "name": "messages",
+      "requires_flow": false,
       "requires_phone": true,
       "scenarios": [
         "received",
@@ -21,6 +22,7 @@
       "description": "Template review and lifecycle decisions",
       "live": true,
       "name": "message_template_status_update",
+      "requires_flow": false,
       "requires_phone": false,
       "scenarios": [
         "approved",
@@ -36,6 +38,7 @@
       "description": "Account alerts (not implemented)",
       "live": false,
       "name": "account_alerts",
+      "requires_flow": false,
       "requires_phone": false,
       "scenarios": [],
       "versions": [
@@ -46,6 +49,7 @@
       "description": "Account review updates (not implemented)",
       "live": false,
       "name": "account_review_update",
+      "requires_flow": false,
       "requires_phone": false,
       "scenarios": [],
       "versions": [
@@ -56,6 +60,7 @@
       "description": "Account settings updates (not implemented)",
       "live": false,
       "name": "account_settings_update",
+      "requires_flow": false,
       "requires_phone": false,
       "scenarios": [],
       "versions": [
@@ -66,6 +71,7 @@
       "description": "Account lifecycle and policy samples; verified app callback required",
       "live": false,
       "name": "account_update",
+      "requires_flow": false,
       "requires_phone": false,
       "scenarios": [
         "account_deleted",
@@ -80,6 +86,7 @@
       "description": "Automatic events (not implemented)",
       "live": false,
       "name": "automatic_events",
+      "requires_flow": false,
       "requires_phone": false,
       "scenarios": [],
       "versions": [
@@ -90,6 +97,7 @@
       "description": "Business capability updates (not implemented)",
       "live": false,
       "name": "business_capability_update",
+      "requires_flow": false,
       "requires_phone": false,
       "scenarios": [],
       "versions": [
@@ -100,6 +108,7 @@
       "description": "Business status updates (not implemented)",
       "live": false,
       "name": "business_status_update",
+      "requires_flow": false,
       "requires_phone": false,
       "scenarios": [],
       "versions": [
@@ -110,6 +119,7 @@
       "description": "Template quality changes (not implemented)",
       "live": false,
       "name": "message_template_quality_update",
+      "requires_flow": false,
       "requires_phone": false,
       "scenarios": [],
       "versions": [
@@ -120,6 +130,7 @@
       "description": "Template category changes (not implemented)",
       "live": false,
       "name": "template_category_update",
+      "requires_flow": false,
       "requires_phone": false,
       "scenarios": [],
       "versions": [
@@ -130,6 +141,7 @@
       "description": "Display name review outcomes; verified app callback required",
       "live": true,
       "name": "phone_number_name_update",
+      "requires_flow": false,
       "requires_phone": false,
       "scenarios": [],
       "versions": [
@@ -140,6 +152,7 @@
       "description": "Phone onboarding and throughput samples; verified app callback required",
       "live": false,
       "name": "phone_number_quality_update",
+      "requires_flow": false,
       "requires_phone": true,
       "scenarios": [
         "onboarding",
@@ -150,11 +163,18 @@
       ]
     },
     {
-      "description": "Flow events (not implemented)",
-      "live": false,
+      "description": "Flow status changes on create, publish and deprecate; endpoint and version alerts as samples only",
+      "live": true,
       "name": "flows",
+      "requires_flow": true,
       "requires_phone": false,
-      "scenarios": [],
+      "scenarios": [
+        "client_error_rate",
+        "endpoint_error_rate",
+        "endpoint_latency",
+        "endpoint_availability",
+        "version_expiry_warning"
+      ],
       "versions": [
         "v26.0"
       ]
@@ -163,6 +183,7 @@
       "description": "Call connect, terminate and status events for user- and business-initiated calls (signaling only, no media)",
       "live": true,
       "name": "calls",
+      "requires_flow": false,
       "requires_phone": true,
       "scenarios": [
         "connect",
@@ -180,6 +201,7 @@
       "description": "WhatsApp Business app message echoes (not implemented)",
       "live": false,
       "name": "smb_message_echoes",
+      "requires_flow": false,
       "requires_phone": false,
       "scenarios": [],
       "versions": [
@@ -190,6 +212,7 @@
       "description": "User preferences (not implemented)",
       "live": false,
       "name": "user_preferences",
+      "requires_flow": false,
       "requires_phone": false,
       "scenarios": [],
       "versions": [
@@ -200,6 +223,7 @@
       "description": "Security events (not implemented)",
       "live": false,
       "name": "security",
+      "requires_flow": false,
       "requires_phone": false,
       "scenarios": [],
       "versions": [

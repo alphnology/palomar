@@ -1335,3 +1335,82 @@ async fn conversational_automation_survives_restart() {
     .1;
     assert_eq!(read["conversational_automation"], automation);
 }
+
+#[tokio::test]
+async fn flow_preview_credentials_persist_privately_and_invalid_restores_are_atomic() {
+    let workspace = Workspace::new();
+    let (app, state) = application(&[]);
+    let created = call(
+        &app,
+        Method::POST,
+        "/v26.0/1000000000000101/flows",
+        Some(json!({"name":"Preview", "categories":["SURVEY"]})),
+    )
+    .await;
+    assert_eq!(created.0, StatusCode::OK);
+    let id = created.1["id"].as_str().unwrap();
+    let preview = call(
+        &app,
+        Method::GET,
+        &format!("/v26.0/{id}?fields=preview"),
+        None,
+    )
+    .await
+    .1["preview"]
+        .clone();
+    let url = reqwest::Url::parse(preview["preview_url"].as_str().unwrap()).unwrap();
+    let token = url
+        .query_pairs()
+        .find(|(key, _)| key == "token")
+        .unwrap()
+        .1
+        .into_owned();
+    let snapshot = call(&app, Method::GET, "/_palomar/state", None).await.1;
+    assert!(!snapshot.to_string().contains(&token));
+    state.save_checkpoint(&workspace.file()).unwrap();
+    let (restored_app, restored) = application(&[]);
+    restored.restore_checkpoint(&workspace.file()).unwrap();
+    assert_eq!(
+        call(
+            &restored_app,
+            Method::GET,
+            &format!("/v26.0/{id}?fields=preview"),
+            None
+        )
+        .await
+        .1["preview"],
+        preview
+    );
+    assert_eq!(
+        call(
+            &restored_app,
+            Method::GET,
+            &format!("/_palomar/flows/{id}/preview?token={token}"),
+            None
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    let valid: Value = serde_json::from_slice(&std::fs::read(workspace.file()).unwrap()).unwrap();
+    for (key, value) in [
+        ("token", json!("invalid")),
+        ("expires_at", json!(253_402_300_800_u64)),
+    ] {
+        let mut invalid = valid.clone();
+        invalid["flow_previews"][id][key] = value;
+        std::fs::write(workspace.file(), invalid.to_string()).unwrap();
+        assert!(restored.restore_checkpoint(&workspace.file()).is_err());
+        assert_eq!(
+            call(
+                &restored_app,
+                Method::GET,
+                &format!("/v26.0/{id}?fields=preview"),
+                None
+            )
+            .await
+            .1["preview"],
+            preview
+        );
+    }
+}

@@ -81,6 +81,7 @@ fn samples() -> Vec<EventKind> {
         version: "v26.0".into(),
         scenario: "received".into(),
         phone_number_id: None,
+        flow_id: None,
     });
     // A capture held because neither subscription level is in place.
     let mut held = webhook.clone();
@@ -162,6 +163,7 @@ fn samples() -> Vec<EventKind> {
             asset: None,
             validation_errors: vec![],
             asset_revision: 0,
+            preview: None,
         }),
         EventKind::FlowDeleted("2000000000000010".into()),
         EventKind::WebhookRecorded(webhook.clone()),
@@ -503,6 +505,7 @@ fn template_buttons_match_the_shared_fixture() {
         asset: Some(asset.into()),
         updated_at: 1_700_000_000,
         asset_revision: 0,
+        preview: None,
     };
     db.flows.insert(flow.metadata.id.clone(), flow);
     let template = |id: &str, name: &str, category, components: serde_json::Value| Template {

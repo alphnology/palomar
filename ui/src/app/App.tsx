@@ -8,6 +8,7 @@ import { Layout } from "./Layout";
 import { Portal } from "./Portal";
 import { Simulator } from "../features/simulator/SimulatorPage";
 import { UserChat } from "../features/simulator/UserChat";
+import { FlowPreviewPage } from "../features/flows/FlowPreviewPage";
 import { useRoute, Link } from "./router";
 import { EmptyState } from "../components/ui/Primitives";
 /** Start each newly visited page at the top. Back/forward and in-place URL updates keep the position. */
@@ -25,6 +26,15 @@ function Workspace() {
   // A single-user chat link is its own small app, without the portal or simulator chrome.
   if (route.surface === "user" && !route.invalid)
     return <UserChat route={route} model={model} status={status} />;
+  // A Flow preview link opens the Flow alone, as Meta's web preview does.
+  if (route.surface === "flow-preview")
+    return (
+      <FlowPreviewPage
+        key={`${route.flow}:${route.token}`}
+        flow={route.flow ?? ""}
+        token={route.token ?? ""}
+      />
+    );
   return (
     <Layout route={route}>
       {route.invalid ? (

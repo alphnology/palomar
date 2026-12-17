@@ -33,6 +33,50 @@ An empty `endpoint_uri` clears a draft's endpoint (Palomar's choice; Meta docume
 no way to clear it). Collection paging supports `limit=1..100`, `after`/`before`
 cursors with `next`/`previous` links, and field selection; links exclude access tokens.
 
+### Flow details
+
+`GET /{flow}` returns Meta's default fields, and `fields` adds the rest of
+[Meta's list](https://developers.facebook.com/documentation/business-messaging/whatsapp/flows/guides/flowsapi#details):
+
+- `whatsapp_business_account` is `{id, name, timezone_id}` of the owning WABA;
+  `application` is `{id, name, link}` of Palomar's single app; `link` points to
+  `/portal` on the configured public origin. The owner timezone follows
+  account updates and includes the account's default when unset. Meta elides both
+  objects in its Flow example; this subset uses documented node fields and includes
+  `timezone_id` and the application link for Pywa's typed parsers.
+- `preview` is `{preview_url, expires_at}`. The link opens the Flow's first screen,
+  with example data, in Palomar's portal (`/portal/flows/{id}/preview?token=…`), with no
+  login: the token is the credential. A link stays the same until it expires after 30
+  days or `preview.invalidate(true)` replaces it; the old
+  link then stops working. Preview fields also work on collection reads. Tokens are
+  kept out of snapshots and live events and persist privately with checkpoints.
+  This local preview renders static screens with example data; it does not run
+  endpoint exchanges or implement Meta’s interactive preview URL parameters.
+- `health_status` is Meta's messaging health with the Flow first. The Flow is `BLOCKED`
+  while a draft fails a publishing check Palomar enforces (a valid Flow JSON, a signed
+  key for an endpoint Flow) and once it is deprecated, with code 131000, the code Meta
+  shows for publishing checks; Meta documents no wording for the deprecated case.
+  Palomar never throttles or blocks a published Flow, so that is `AVAILABLE`.
+  `health_status.phone_number(ID)` adds the number, which must belong to the Flow's
+  WABA.
+- `data_channel_uri`, deprecated in favour of `endpoint_uri`, is always `null`.
+
+### Flow status webhooks
+
+Following [Meta's Flows webhooks guide](https://developers.facebook.com/documentation/business-messaging/whatsapp/flows/guides/flowswebhooks#statuschange),
+each Flow change sends a `flows` webhook with `event: FLOW_STATUS_CHANGE`, `flow_id`,
+`new_status` and, for a change, `old_status`, to the app callback (Meta has no
+override for this field). Creating a Flow, cloning one, and each copy a migration
+makes send "Flow NAME has been created with DRAFT status". Publishing and deprecating
+send "Flow NAME changed status from DRAFT to PUBLISHED" and "… from PUBLISHED to
+DEPRECATED"; Meta shows no deprecation example, so that message follows the same
+wording. A Flow created already published (`publish: true`, a template's `flow_json`, a
+migrated published Flow) sends the creation event and then the publish event, since
+Meta does not say what it sends. A refused change and deleting a draft send nothing.
+Palomar has no endpoint monitoring or version lifecycle, so it never sends `BLOCKED`
+or `THROTTLED` changes, performance alerts or version warnings on its own; the
+[webhook console](webhooks.md#webhook-event-console) offers those as samples.
+
 ### Migrating Flows between WABAs
 
 `POST /{version}/{destination-waba}/migrate_flows` follows Meta's
