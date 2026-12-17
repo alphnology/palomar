@@ -38,18 +38,26 @@ export function MediaAttachment({
   // Linked media plays from its own link once Palomar has downloaded and checked it.
   const linked = media.link !== undefined;
   const fetching = linked && media.mime_type === "";
+  // WhatsApp with auto-download off: a file card, or the picture once loaded.
+  const picture =
+    active && (media.kind === "image" || media.kind === "sticker");
   return (
-    <div className="media-attachment">
-      <strong>
-        {media.kind} · {media.filename}
-      </strong>
-      {fetching ? (
-        <small>Downloading from its link…</small>
-      ) : (
-        <small>
-          {media.mime_type} · {media.file_size.toLocaleString()} bytes
-        </small>
-      )}
+    <div className={`media-attachment media-${media.kind}`}>
+      <div className="wa-file" hidden={picture}>
+        <span className="wa-file-icon" aria-hidden="true">
+          {fileBadge(media)}
+        </span>
+        <span>
+          <strong>{media.filename}</strong>
+          {fetching ? (
+            <small>Downloading from its link…</small>
+          ) : (
+            <small>
+              {media.mime_type} · {media.file_size.toLocaleString()} bytes
+            </small>
+          )}
+        </span>
+      </div>
       {linked && (
         <small className="media-link">
           From{" "}
@@ -110,6 +118,21 @@ export function MediaAttachment({
       )}
     </div>
   );
+}
+
+/** The short label WhatsApp puts on a file's icon: its extension, or its kind. */
+function fileBadge(media: SentMedia) {
+  const extension = /\.([a-z0-9]{1,4})$/i.exec(media.filename)?.[1];
+  if (media.kind === "document" && extension) return extension.toUpperCase();
+  return media.kind === "image"
+    ? "IMG"
+    : media.kind === "sticker"
+      ? "STK"
+      : media.kind === "audio"
+        ? "AUD"
+        : media.kind === "video"
+          ? "VID"
+          : "DOC";
 }
 
 function linkHost(link: string) {

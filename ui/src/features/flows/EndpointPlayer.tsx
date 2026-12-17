@@ -5,6 +5,7 @@ import { object } from "../../lib/protocol/flows";
 import { messageFlow } from "../../lib/protocol/messages";
 import type { Message } from "../../protocol";
 import { FlowScreenForm } from "./FlowPlayer";
+import { FlowSheet } from "./FlowSheet";
 import { checkForm, initialForm } from "./runtime";
 import type { Values } from "./runtime";
 interface View {
@@ -81,10 +82,12 @@ export function EndpointPlayer({
   message,
   disabled,
   close,
+  business,
 }: {
   message: Message;
   disabled: boolean;
   close: () => void;
+  business?: string;
 }) {
   const [state, setState] = useState<View | null>(null),
     [form, setForm] = useState<Values>({}),
@@ -171,79 +174,76 @@ export function EndpointPlayer({
   }, [scope]);
   if (state?.completion_pending)
     return (
-      <div>
-        <p className="notice">
-          This Flow finished, but its completion was not delivered.
-        </p>
-        {error && (
-          <p role="alert" className="notice error">
-            {error}
+      <FlowSheet close={close}>
+        <div className="flow-sheet-body">
+          <p className="notice">
+            This Flow finished, but its completion was not delivered.
           </p>
-        )}
-        <Button
-          disabled={pending || disabled}
-          onClick={() => void call("submit", state.revision)}
-        >
-          Send completion
-        </Button>
-      </div>
+          {error && (
+            <p role="alert" className="notice error">
+              {error}
+            </p>
+          )}
+          <Button
+            disabled={pending || disabled}
+            onClick={() => void call("submit", state.revision)}
+          >
+            Send completion
+          </Button>
+        </div>
+      </FlowSheet>
     );
   const screen = messageFlow(message)!.definition.screens.find(
     (s) => s.id === state?.frame?.screen,
   );
+  // WhatsApp shows an empty panel while the endpoint answers INIT.
   if (!screen || !state?.frame)
     return (
-      <div>
-        {pending && <p role="status">Opening Flow…</p>}
+      <FlowSheet close={close} busy={pending}>
         {error && (
-          <p role="alert" className="notice error">
-            {error}
-          </p>
+          <div className="flow-sheet-body">
+            <p role="alert" className="notice error">
+              {error}
+            </p>
+            <Button
+              disabled={pending || disabled}
+              onClick={() => void call("open")}
+            >
+              Reload Flow
+            </Button>
+          </div>
         )}
-        <Button
-          disabled={pending || disabled}
-          onClick={() => void call("open")}
-        >
-          Reload Flow
-        </Button>
-      </div>
+      </FlowSheet>
     );
   const frame = state.frame;
   return (
-    <>
-      <FlowScreenForm
-        screen={screen}
-        data={frame.data}
-        form={form}
-        step={state.step}
-        locked={disabled || pending}
-        error={error ?? notice}
-        update={(name, value) => {
-          setNotice(null);
-          setForm((p) => ({ ...p, [name]: value }));
-        }}
-        next={async () => {
-          try {
-            const problem = checkForm(screen, frame.data, form);
-            if (problem) throw new Error(problem);
-            await call("submit", state.revision);
-          } catch (error) {
-            setError(
-              error instanceof Error ? error.message : "Check the form fields.",
-            );
-          }
-        }}
-        back={state.back ? () => void call("back", state.revision) : undefined}
-      />
-      {error && (
-        <Button
-          disabled={pending || disabled}
-          onClick={() => void call("open")}
-        >
-          Reload Flow
-        </Button>
-      )}
-      {pending && <p role="status">Updating Flow…</p>}
-    </>
+    <FlowScreenForm
+      screen={screen}
+      data={frame.data}
+      form={form}
+      step={state.step}
+      total={message.flow!.definition.screens.length}
+      locked={disabled || pending}
+      busy={pending}
+      error={error ?? notice}
+      update={(name, value) => {
+        setNotice(null);
+        setForm((p) => ({ ...p, [name]: value }));
+      }}
+      next={async () => {
+        try {
+          const problem = checkForm(screen, frame.data, form);
+          if (problem) throw new Error(problem);
+          await call("submit", state.revision);
+        } catch (error) {
+          setError(
+            error instanceof Error ? error.message : "Check the form fields.",
+          );
+        }
+      }}
+      back={state.back ? () => void call("back", state.revision) : undefined}
+      close={close}
+      business={business}
+    />
   );
 }

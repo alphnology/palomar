@@ -239,14 +239,14 @@
   gap: 8px;
 }
 .simulator-app .chat-header-actions .ui-button {
-  background: #ffffff1f;
-  border-color: #ffffff3d;
+  background: var(--wa-panel-muted);
+  border-color: var(--wa-divider);
   color: var(--wa-on-header);
   padding: 6px 10px;
   font-size: var(--text-xs);
 }
 .simulator-app .chat-header-actions .ui-button:hover:not(:disabled) {
-  background: #ffffff33;
+  background: var(--wa-divider);
 }
 .simulator-app .chat-header-actions .ui-button:disabled {
   opacity: 0.55;

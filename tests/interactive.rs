@@ -178,6 +178,7 @@ async fn malformed_actions_and_bounds_fail_before_acceptance_or_rule_consumption
         json!({"type":"button","body":{"text":"Choose"},"action":{"buttons":[{"type":"reply","reply":{"id":"x","title":"X","description":"Not a button field"}}]}}),
         json!({"type":"list","body":{"text":"Choose"},"action":{"button":"Options","sections":[{"rows":[]}]}}),
         json!({"type":"button","body":{"text":"x".repeat(1025)},"action":{"buttons":[{"type":"reply","reply":{"id":"x","title":"X"}}]}}),
+        // A media header must name media this number uploaded.
         json!({"type":"button","header":{"type":"image","image":{"id":"file"}},"body":{"text":"Choose"},"action":{"buttons":[{"type":"reply","reply":{"id":"x","title":"X"}}]}}),
     ] {
         assert_eq!(send(&app, interactive).await.0, StatusCode::BAD_REQUEST);
@@ -295,10 +296,10 @@ async fn cta_url_messages_follow_metas_shape_and_keep_links_unfetched() {
         let (status, body) = send(&app, interactive.clone()).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{interactive}: {body}");
     }
-    // Media headers stay limited to CTA URL messages.
+    // Reply buttons take media headers too; lists do not (see the test below).
     let mut media_button = button();
     media_button["header"] = json!({"type":"image","image":{"link":"https://a.test/x.png"}});
-    assert_eq!(send(&app, media_button).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(send(&app, media_button).await.0, StatusCode::OK);
 }
 
 #[tokio::test(start_paused = true)]
@@ -348,4 +349,22 @@ async fn location_requests_are_answered_by_a_location_with_metas_context() {
         message["context"],
         json!({"from":value["metadata"]["display_phone_number"],"id":request})
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn reply_buttons_take_a_media_header_and_lists_only_text() {
+    let (app, _) = application(&[]);
+    let image = json!({"type":"image","image":{"link":"https://www.luckyshrub.com/media/workshop-banner.png"}});
+    let (status, body) = send(
+        &app,
+        json!({"type":"button","header":image,"body":{"text":"Choose"},"footer":{"text":"Footer"},"action":{"buttons":[{"type":"reply","reply":{"id":"x","title":"X"}}]}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = send(
+        &app,
+        json!({"type":"list","header":image,"body":{"text":"Choose"},"action":{"button":"Options","sections":[{"rows":[{"id":"x","title":"X"}]}]}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
 }

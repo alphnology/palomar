@@ -104,6 +104,27 @@ fn text_limit(kind: &str) -> usize {
         _ => 0,
     }
 }
+/// Whether a node's text or label resolves to text `WhatsApp` can show. Text bound
+/// to data may come out empty: `WhatsApp` then shows nothing.
+fn shows_text(
+    node: &Node,
+    data: &Map<String, Value>,
+    form: &Map<String, Value>,
+) -> Result<bool, EngineError> {
+    let Some(text) = node.text.as_ref().or(node.label.as_ref()) else {
+        return Ok(true);
+    };
+    let value = resolve(text, data, form)?;
+    let Some(value) = value.as_str() else {
+        return Ok(false);
+    };
+    let bound = text.as_str().is_some_and(|s| s.starts_with("${"));
+    let text_node = matches!(
+        node.r#type.as_str(),
+        "TextHeading" | "TextSubheading" | "TextBody" | "TextCaption"
+    );
+    Ok((bound && text_node && value.is_empty()) || bounded(value, text_limit(&node.r#type)))
+}
 /// The answer length: Meta's defaults are 80 for `TextInput` and 600 for `TextArea`.
 fn answer_limit(node: &Node) -> usize {
     if node.r#type == "TextArea" {
@@ -238,11 +259,7 @@ pub(crate) fn prepare(screen: &Screen, data: &Map<String, Value>) -> Result<(), 
     check_data(&Value::Object(data.clone()))?;
     let form = initial_form(screen, data)?;
     for node in flatten(&screen.layout.children) {
-        if let Some(text) = node.text.as_ref().or(node.label.as_ref())
-            && !resolve(text, data, &form)?
-                .as_str()
-                .is_some_and(|s| bounded(s, text_limit(&node.r#type)))
-        {
+        if !shows_text(node, data, &form)? {
             return Err(invalid());
         }
         if is_input(node) {
@@ -341,11 +358,7 @@ fn validate_form(
         return Err(invalid());
     }
     for node in nodes {
-        if let Some(text) = node.text.as_ref().or(node.label.as_ref())
-            && !resolve(text, data, form)?
-                .as_str()
-                .is_some_and(|s| bounded(s, text_limit(&node.r#type)))
-        {
+        if !shows_text(node, data, form)? {
             return Err(invalid());
         }
         if is_input(node) {

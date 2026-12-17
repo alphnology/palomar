@@ -387,3 +387,78 @@ async fn carousels_follow_metas_card_rules_and_the_linked_catalog() {
         assert_eq!(rejects(&app, interactive).await["code"], 131_009);
     }
 }
+
+/// Host a card image on a loopback port, since Palomar downloads header links before
+/// delivering, and return its URL.
+async fn card_image() -> String {
+    let service = Router::new().route(
+        "/card.png",
+        axum::routing::get(|| async {
+            (
+                [(axum::http::header::CONTENT_TYPE, "image/png")],
+                &b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"[..],
+            )
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/card.png", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, service).await.unwrap() });
+    url
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_carousel_quick_reply_tap_arrives_as_a_button_message() {
+    let (app, _) = application(&[]);
+    let image = card_image().await;
+    let replies = json!({"buttons":[{"type":"quick_reply","quick_reply":{"id":"learn","title":"Learn more"}},{"type":"quick_reply","quick_reply":{"id":"buy","title":"Buy"}}]});
+    let mut carousel = media_carousel(&replies);
+    for card in carousel["action"]["cards"].as_array_mut().unwrap() {
+        card["header"]["image"]["link"] = json!(image);
+    }
+    let mut events = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .header("host", "localhost:4590")
+                .uri("/_palomar/events")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+        .into_body();
+    let (status, accepted) = send(&app, carousel).await;
+    assert_eq!(status, StatusCode::OK, "{accepted}");
+    let id = accepted["messages"][0]["id"].as_str().unwrap().to_owned();
+    // Wait for the delivery event after Palomar downloads the card images.
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let frame = events.frame().await.unwrap().unwrap().into_data().unwrap();
+            let text = std::str::from_utf8(&frame).unwrap();
+            let Some(data) = text.lines().find_map(|line| line.strip_prefix("data:")) else {
+                continue;
+            };
+            let event: Value = serde_json::from_str(data).unwrap();
+            if event["type"] == "message_changed"
+                && event["data"]["id"] == id
+                && event["data"]["status"] == "delivered"
+            {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("the carousel was never delivered");
+    // WhatsApp reports the tap like a template quick reply: type button, the id as payload.
+    let tap = |payload: &str, text: &str| json!({"type":"button","context":{"message_id":id},"button":{"payload":payload,"text":text}});
+    let (status, body) = call(&app, Method::POST, INBOUND, Some(tap("buy", "Buy"))).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let hooks = call(&app, Method::GET, "/_palomar/webhooks", None).await.1;
+    let message = last_webhook_value(&hooks)["messages"][0].clone();
+    assert_eq!(message["type"], "button");
+    assert_eq!(message["button"], json!({"payload":"buy","text":"Buy"}));
+    assert_eq!(message["context"]["id"], id);
+    // Only a button the carousel offers can be tapped.
+    let (status, body) = call(&app, Method::POST, INBOUND, Some(tap("buy", "Buy it"))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+}

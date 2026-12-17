@@ -944,3 +944,39 @@ async fn a_static_flow_form_without_a_token_reports_metas_unused_token() {
     assert_eq!(status, StatusCode::OK, "{done}");
     assert_eq!(last_reply(&app).await["flow_token"], "unused");
 }
+#[tokio::test(start_paused = true)]
+async fn text_bound_to_empty_data_shows_nothing_instead_of_failing() {
+    let (app, _) = application(&[]);
+    // A profile confirmation: the optional email may be blank, as on WhatsApp.
+    let definition = json!({"version":"7.3","screens":[
+      {"id":"DETAILS","layout":{"type":"SingleColumnLayout","children":[
+        {"type":"TextInput","name":"name","label":"Your name","required":true},
+        {"type":"TextInput","name":"email","label":"Email","required":false},
+        {"type":"Footer","label":"Continue","on-click-action":{"name":"navigate","next":{"type":"screen","name":"CONFIRM"},"payload":{"name":"${form.name}","email":"${form.email}"}}}]}},
+      {"id":"CONFIRM","terminal":true,"data":{"name":{"type":"string","__example__":"Ana"},"email":{"type":"string","__example__":"ana@example.com"}},"layout":{"type":"SingleColumnLayout","children":[
+        {"type":"TextBody","text":"${data.name}"},{"type":"TextCaption","text":"${data.email}"},
+        {"type":"OptIn","name":"confirmed","label":"Confirm","required":true},
+        {"type":"Footer","label":"Submit","on-click-action":{"name":"complete","payload":{"name":"${data.name}","confirmed":"${form.confirmed}"}}}]}}
+    ]});
+    let id = create(&app, definition).await;
+    let parent = delivered(&app, &id).await;
+    let (status, opened) = form(&app, &parent, json!({"action":"open"})).await;
+    assert_eq!(status, StatusCode::OK, "{opened}");
+    let session = opened["data"]["session"].clone();
+    let (status, next) = form(
+        &app,
+        &parent,
+        json!({"action":"submit","session":session,"revision":0,"form":{"name":"Ana","email":""}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{next}");
+    assert_eq!(next["data"]["frame"]["screen"], "CONFIRM");
+    let (status, done) = form(
+        &app,
+        &parent,
+        json!({"action":"submit","session":session,"revision":1,"form":{"confirmed":true}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(done["data"]["complete"], true);
+}

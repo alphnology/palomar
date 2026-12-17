@@ -58,16 +58,20 @@ The portal and simulator also include location and basic contact-card composers.
 Send `type:"interactive"` with a button or list `interactive` object; as on Graph, `action`
 may also be a JSON-encoded string. Text body is
 required (1–1024 characters); optional text headers/footers allow 1–60 characters.
+Following Meta's [reply buttons messages](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/interactive-reply-buttons-messages),
+a button message's header may instead be one `image`, `video` or `document`, given as an
+uploaded media `id` or a public `link`, as for CTA URL headers below; list headers are text only.
 Button messages support 1–3 `type:"reply"` buttons with unique IDs (up to 256
 characters) and titles (up to 20). List messages support at most 10 total rows across
 nonempty sections; multiple sections require titles. Row IDs allow 200 characters,
 titles 24, and optional descriptions 72. List button labels allow 20 characters.
-Unknown or mismatched action fields, duplicate IDs, media headers on buttons/lists, and
+Unknown or mismatched action fields, duplicate IDs, media headers on lists, and
 unsupported interactive families are rejected before acceptance. These sends use the normal
 free-form window, faults, offline queue, and monotonic status lifecycle.
 
-The portal builds basic buttons/lists; the simulator renders their header/footer
-and selectable choices. Choosing one sends `button_reply` or `list_reply` through
+The portal builds basic buttons/lists. The simulator draws them as WhatsApp does: reply
+buttons as separate buttons under the bubble, and a list as a button that opens a
+picker of its rows. Choosing one sends `button_reply` or `list_reply` through
 the inbound control endpoint with `context.message_id`. The server verifies that
 the parent is a retained, delivered/read outbound message in the same conversation,
 and that the reply type, ID, title, and optional description match a frozen choice.
@@ -85,12 +89,16 @@ of 1–20 characters and an `http` or `https` URL (at most 2,048 characters, an 
 bound). The header is text (1–60 characters) or one `image`, `video`, or `document`
 with exactly one of a public `link` (Meta's documented form, downloaded before sending) or an
 uploaded media `id` owned by the sending number, as SDKs such as Pywa send it. The
-simulator opens the URL in a new tab and names a media header without loading it.
+simulator opens the URL in a new tab. It shows an uploaded media header, and a linked
+image header once Palomar has downloaded and checked the link.
 Meta documents no webhook for the tap, so none is sent.
 
 `type:"location_request_message"` follows Meta's [location request messages](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/location-request-messages):
 only a body of 1–1024 characters and `"action":{"name":"send_location"}`; headers and
-footers are rejected. The simulator shows a location form under the request. Sharing
+footers are rejected. As on WhatsApp, the simulator shows a **Send location** button that
+opens a picker: **Send your current location** sends the simulated phone's position (typed
+in, since the simulator has no GPS) as a plain pin, and **Send this place** adds a name and
+address. Live location isn't offered: the Cloud API doesn't deliver it. Sharing
 sends an inbound `location` message whose webhook carries `context` with the business
 number and the request's message ID, as in Meta's example. The control API accepts the
 same answer as `{"type":"location","location":{…},"context":{"message_id":…}}`.
@@ -123,9 +131,12 @@ Palomar refuses them. Every violation below is `131009` unless the text names an
   filled-in `address_message` reply isn't emulated yet.
 - `type:"request_contact_info"`, from Meta's [business-scoped user IDs guide](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids):
   a body and `"action":{"name":"request_contact_info"}` only. The old name
-  `contact_request` is refused. The simulator's **Share phone number** button, or
+  `contact_request` is refused. In the simulator the request shows WhatsApp's
+  **Send contact info** button. It opens a sheet listing what can be sent: the phone
+  number, and a username, which simulated users don't have. Closing the sheet sends
+  nothing. Sending it, or
   `{"type":"share_contact_info","context":{"message_id":…}}` on the control API,
-  answers a delivered request. The webhook is a `contacts` message whose
+  answers a delivered request, and the chat shows the user's contact card. The webhook is a `contacts` message whose
   `contacts[0]` has `origin:"contact_request"` and
   `phones:[{"phone":"+<number>","wa_id":…,"type":"CELL"}]`, with no `vcard` and, as in
   Meta's sample, no `context`. `CELL` is the type value Meta's contacts webhook
@@ -149,8 +160,12 @@ Palomar refuses them. Every violation below is `131009` unless the text names an
     that is the catalog connected to the sender's WhatsApp Business Account and the
     same on every card. Palomar keeps no product inventory, so retailer IDs aren't
     checked.
-  - The simulator shows the cards in order. Meta documents no webhook for a card's
-    quick-reply tap, so none is sent.
+  - The simulator shows the cards in order, in a row under the bubble. Meta's pages
+    document no webhook for a card's quick-reply tap. On WhatsApp the tap arrives the way
+    a template quick reply does, so Palomar sends the same: a `button` message with the
+    card button's `id` as `payload`, its title as `text`, and `context` naming the
+    carousel. The control API takes
+    `{"type":"button","context":{"message_id":…},"button":{"payload":…,"text":…}}`.
 
 ## Product, product list, and catalog messages
 

@@ -2,9 +2,13 @@ import { resultId } from "../../lib/api/messages";
 import type { SendTarget } from "./QuickSend";
 import { Button, ResultNotice } from "../../components/ui/Primitives";
 import { useCredential } from "../../state/credentials";
-import { InteractiveComposer } from "./InteractiveMessage";
+import {
+  InteractiveComposer,
+  MapPreview,
+  formatNumber,
+} from "./InteractiveMessage";
 import { useState } from "react";
-import type { Message, Snapshot } from "../../protocol";
+import type { Location, Message, Snapshot } from "../../protocol";
 import { controlRequest } from "../../lib/api/client";
 import { Form } from "../../components/ui/Form";
 
@@ -36,31 +40,28 @@ export function flowAnswers(responseJson: string): [string, string][] | null {
     ]);
 }
 
-/** A completed Flow reads like WhatsApp's: "Response sent", the Flow, and the answers. */
+/** A completed Flow reads like WhatsApp's: a document icon, the Flow's button text and "Response sent". */
 function FlowResponse({
   responseJson,
-  flowName,
+  cta,
 }: {
   responseJson: string;
-  flowName?: string;
+  cta?: string;
 }) {
   const answers = flowAnswers(responseJson);
   return (
     <div className="flow-response">
-      <p className="flow-response-title">
-        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-          <path
-            d="M3 8.5 6.5 12 13 4.5"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-        Response sent
-      </p>
-      {flowName && <small className="flow-response-name">{flowName}</small>}
+      <div className="flow-response-card">
+        <span className="flow-response-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6Zm-1 7V3.5L18.5 9H13Zm-5 4h8v2H8v-2Zm0 4h8v2H8v-2Z" />
+          </svg>
+        </span>
+        <span>
+          {cta && <strong className="flow-response-name">{cta}</strong>}
+          <small className="flow-response-title">Response sent</small>
+        </span>
+      </div>
       <details>
         <summary>View response</summary>
         {answers && answers.length > 0 ? (
@@ -85,51 +86,150 @@ function FlowResponse({
 export function StructuredDetails({
   message,
   parent,
+  userName,
 }: {
   message: Message;
   /** The message this one replies to; a Flow response names its Flow from it. */
   parent?: Message;
+  /** The simulated user's profile name, for the contact card a number share draws. */
+  userName?: string;
 }) {
   if (message.rich?.type === "nfm_reply")
     return (
       <FlowResponse
         responseJson={message.rich.data.response_json}
-        flowName={parent?.flow?.name}
+        cta={parent?.flow?.cta}
       />
     );
-  if (message.rich?.type === "location")
+  // WhatsApp shows a picked list row with its description under the title.
+  if (
+    message.rich?.type === "reply" &&
+    message.rich.data.type === "list_reply" &&
+    message.rich.data.list_reply.description
+  )
     return (
-      <small>
-        Location · {message.rich.data.latitude}, {message.rich.data.longitude}
+      <small className="reply-description">
+        {message.rich.data.list_reply.description}
       </small>
     );
+  if (message.rich?.type === "location")
+    return <LocationCard location={message.rich.data} />;
+  // WhatsApp shows the shared number as the user's own contact card.
   if (message.rich?.type === "contact_share")
-    return <small>Shared phone number · +{message.rich.data.wa_id}</small>;
+    return (
+      <div className="wa-contact-cards">
+        <ContactRow
+          name={userName ?? formatNumber(message.rich.data.wa_id)}
+          detail={formatNumber(message.rich.data.wa_id)}
+        />
+      </div>
+    );
   if (message.rich?.type !== "contacts") return null;
   return (
-    <div>
+    <div className="wa-contact-cards">
       {message.rich.data.map((contact, index) => (
-        <details key={index}>
-          <summary>{contact.name.formatted_name}</summary>
-          {contact.phones?.map((phone, index) => (
-            <p key={index}>
-              {phone.phone ?? phone.wa_id}
-              {phone.type ? ` (${phone.type})` : ""}
-            </p>
-          ))}
-          {contact.emails?.map((email, index) => (
-            <p key={index}>{email.email}</p>
-          ))}
-          {contact.addresses?.map((address, index) => (
-            <p key={index}>{Object.values(address).join(", ")}</p>
-          ))}
-          {contact.org && <p>{Object.values(contact.org).join(" · ")}</p>}
-          {contact.birthday && <p>Birthday: {contact.birthday}</p>}
-          {contact.urls?.map((url, index) => (
-            <p key={index}>{url.url}</p>
-          ))}
+        <details key={index} className="wa-contact">
+          <summary>
+            <ContactRow name={contact.name.formatted_name} />
+          </summary>
+          <dl>
+            {contact.phones?.map((phone, index) => (
+              <div key={`phone-${index}`}>
+                <dt>{phone.type ?? "Phone"}</dt>
+                <dd>{phone.phone ?? phone.wa_id}</dd>
+              </div>
+            ))}
+            {contact.emails?.map((email, index) => (
+              <div key={`email-${index}`}>
+                <dt>{email.type ?? "Email"}</dt>
+                <dd>{email.email}</dd>
+              </div>
+            ))}
+            {contact.addresses?.map((address, index) => (
+              <div key={`address-${index}`}>
+                <dt>{address.type ?? "Address"}</dt>
+                <dd>
+                  {Object.entries(address)
+                    .filter(([key]) => key !== "type")
+                    .map(([, value]) => value)
+                    .join(", ")}
+                </dd>
+              </div>
+            ))}
+            {contact.org && (
+              <div>
+                <dt>Work</dt>
+                <dd>{Object.values(contact.org).join(" · ")}</dd>
+              </div>
+            )}
+            {contact.birthday && (
+              <div>
+                <dt>Birthday</dt>
+                <dd>{contact.birthday}</dd>
+              </div>
+            )}
+            {contact.urls?.map((url, index) => (
+              <div key={`url-${index}`}>
+                <dt>{url.type ?? "Website"}</dt>
+                <dd>{url.url}</dd>
+              </div>
+            ))}
+          </dl>
         </details>
       ))}
+    </div>
+  );
+}
+
+/** WhatsApp's contact card: a round avatar with initials, then the name. */
+function ContactRow({ name, detail }: { name: string; detail?: string }) {
+  return (
+    <span className="wa-contact-row">
+      <span className="wa-contact-avatar" aria-hidden="true">
+        {initials(name)}
+      </span>
+      <span>
+        <strong>{name}</strong>
+        {detail && <small>{detail}</small>}
+      </span>
+    </span>
+  );
+}
+
+export function initials(name: string) {
+  const words = name
+    .trim()
+    .split(/\s+/)
+    .filter((word) => /\p{L}/u.test(word));
+  const letters = words.length > 1 ? [words[0]!, words.at(-1)!] : words;
+  return letters.map((word) => [...word][0]!.toUpperCase()).join("") || "#";
+}
+
+/** WhatsApp's location card: a map, the place name as a link, then the address. */
+function LocationCard({ location }: { location: Location }) {
+  const maps = `https://www.google.com/maps/search/?api=1&query=${location.latitude},${location.longitude}`;
+  return (
+    <div className="wa-location">
+      <a href={maps} target="_blank" rel="noreferrer noopener">
+        <MapPreview />
+        <span className="sr-only">
+          Open {location.name ?? "the location"} in Google Maps
+        </span>
+      </a>
+      {location.name && (
+        <a
+          className="wa-location-name"
+          href={maps}
+          target="_blank"
+          rel="noreferrer noopener"
+        >
+          {location.name}
+        </a>
+      )}
+      {location.address && <small>{location.address}</small>}
+      <small className="wa-location-coords">
+        {location.latitude}, {location.longitude}
+      </small>
     </div>
   );
 }

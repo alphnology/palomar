@@ -25,6 +25,16 @@ Media IDs are numeric strings, as Meta's are; checkpoints from older versions ke
 `media.palomar.*` IDs. `use_case=call_voicemail_announcement` marks a
 [voicemail announcement](#voicemail-announcements); an optional `description` is
 accepted and not kept, since Meta never returns it.
+Following [Meta’s media guide](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/media),
+media IDs from Graph uploads expire after 30 days. The simulator's media upload
+route, which stands in for media received from a WhatsApp user, uses seven days
+from upload. Expired IDs cannot be read, downloaded (even with a still-valid signed
+URL), or sent again. Palomar uses its existing unavailable-media errors because
+Meta does not document a distinct expired-ID error. Uploads and sends reclaim
+expired storage; historical messages keep their frozen metadata. Deadlines survive
+checkpoints. Older checkpoints without a deadline use 30 days from `created_at`.
+Voicemail announcements are exempt, as described below.
+
 Metadata returns `id`, `messaging_product`, `url`, `mime_type`, hexadecimal `sha256`,
 and numeric `file_size`. GET supports `fields`; GET/DELETE optionally check
 `phone_number_id` ownership. Download URLs expire after five minutes and still
@@ -158,12 +168,13 @@ update replaces the stored one (Meta documents that for `call_hours` and is sile
 voicemail). `ENABLED` needs at least one trigger and an announcement, and
 `timeout_seconds` is 0 to 30. A `TIMEOUT` trigger without `timeout_seconds` is stored as
 sent, since Meta says the trigger is then disabled. Meta exempts announcements from the
-30-day media lifetime; Palomar does not expire uploads yet.
+30-day media lifetime; Palomar preserves that exemption.
 
 ## Sending media by link
 
 Business sends of `image`, `document`, `audio`, `video` and `sticker` messages, template
-media headers, and CTA URL media headers accept a hosted `link` instead of an uploaded
+media headers, and reply-button and CTA URL media headers accept a hosted `link`
+instead of an uploaded
 `id`, following Meta's [image message](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/image-messages)
 and sibling pages. The **Media library → Send media from a link** form sends one from the
 portal.

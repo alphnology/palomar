@@ -843,7 +843,10 @@ impl ButtonReply {
             EngineError::Invalid("Use button with the payload and text of a quick-reply button.")
         })
     }
-    /// A tap must answer a delivered template message offering that exact quick reply.
+    /// A tap must answer a delivered template message, or media carousel, offering that
+    /// exact quick reply. `WhatsApp` reports a carousel card's quick-reply tap in this same
+    /// `button` shape (payload = the button's id, text = its title), observed on a real
+    /// number in December 2026; Meta's carousel page documents no reply webhook.
     pub(crate) fn validate(
         &self,
         db: &Db,
@@ -862,30 +865,30 @@ impl ButtonReply {
                 })
             })
             .and_then(|message| match &message.content {
-                MessageContent::Template { template, .. } => Some(template),
+                MessageContent::Template { template, .. } => Some(
+                    template.buttons.iter()
+                        .chain(template.carousel.iter().flatten().flat_map(|card| &card.buttons))
+                        .filter_map(|button| match button {
+                            RenderedButton::QuickReply { text, payload } => Some((payload.as_str(), text.as_str())),
+                            _ => None,
+                        }).collect::<Vec<_>>()
+                ),
+                MessageContent::Rich {
+                    rich: crate::rich_messages::RichContent::Interactive(interactive), ..
+                } => interactive.carousel_quick_replies(),
                 _ => None,
             })
-            .map(|template| {
-                // A media card's quick replies report the same button reply.
-                template.buttons.iter().chain(
-                    template
-                        .carousel
-                        .iter()
-                        .flatten()
-                        .flat_map(|card| &card.buttons),
-                )
-            })
             .ok_or(EngineError::Invalid(
-                "A button reply must reference a retained, delivered template message in this conversation.",
+                "A button reply must reference a retained, delivered template message or media carousel in this conversation.",
             ))?;
-        if buttons.into_iter().any(|button| {
-            matches!(button, RenderedButton::QuickReply { text, payload }
-                if *text == self.text && *payload == self.payload)
-        }) {
+        if buttons
+            .iter()
+            .any(|(payload, text)| *text == self.text && *payload == self.payload)
+        {
             Ok(())
         } else {
             Err(EngineError::Invalid(
-                "The reply does not match a quick-reply button of the referenced template message.",
+                "The reply does not match a quick-reply button of the referenced message.",
             ))
         }
     }

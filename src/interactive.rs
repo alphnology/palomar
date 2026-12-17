@@ -348,6 +348,31 @@ fn label(value: &str, maximum: usize) -> bool {
 }
 
 impl Interactive {
+    /// A media carousel's quick replies as (id, title), or `None` for any other message.
+    pub(crate) fn carousel_quick_replies(&self) -> Option<Vec<(&str, &str)>> {
+        let Action::Carousel { cards } = &self.action else {
+            return None;
+        };
+        Some(
+            cards
+                .iter()
+                .filter_map(|card| match card {
+                    Card::CtaUrl {
+                        action: CardAction::QuickReplies { buttons },
+                        ..
+                    } => Some(buttons),
+                    _ => None,
+                })
+                .flatten()
+                .map(|button| {
+                    (
+                        button.quick_reply.id.as_str(),
+                        button.quick_reply.title.as_str(),
+                    )
+                })
+                .collect(),
+        )
+    }
     pub fn parse(params: &Params) -> Result<Self, EngineError> {
         let mut value = params
             .object("interactive")?
@@ -714,7 +739,10 @@ impl Interactive {
         let attached = media.iter().filter(|media| media.is_some()).count();
         match header.r#type.as_str() {
             "text" => attached == 0 && header.text.as_deref().is_some_and(|text| label(text, 60)),
-            kind @ ("image" | "video" | "document") if self.r#type == "cta_url" => {
+            // Reply buttons and CTA URL messages take a media header; lists take text only.
+            kind @ ("image" | "video" | "document")
+                if matches!(self.r#type.as_str(), "cta_url" | "button") =>
+            {
                 let asset = match kind {
                     "image" => &header.image,
                     "video" => &header.video,

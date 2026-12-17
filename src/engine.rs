@@ -262,6 +262,7 @@ impl AppState {
             })?;
         let (message, epoch) = self.mutate(|db, events| {
             self.ensure_running()?;
+            self.expire_media(db, events);
             validate_phone(db, phone)?;
             validate_reply(db, input.context.reply_to.as_deref(), phone, recipient)?;
             if crate::contacts::is_blocked(db, phone, recipient) {
@@ -555,6 +556,7 @@ impl AppState {
                 return Err(EngineError::Invalid("timestamp must be within the past 30 days and not in the future."));
             }
             self.ensure_running()?;
+            self.expire_media(db, events);
             validate_phone(db, phone)?;
             require_online(
                 db,

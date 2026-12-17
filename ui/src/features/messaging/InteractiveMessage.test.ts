@@ -6,6 +6,7 @@ import {
   isInteractiveReply,
 } from "../../lib/protocol/interactive";
 import { InteractiveMessage } from "./InteractiveMessage";
+import { PartsBelow } from "./ChatCards";
 import { parseEvent } from "../../protocol";
 import type { Message } from "../../protocol";
 
@@ -59,13 +60,25 @@ it("renders escaped choices and disables interaction when disconnected", () => {
     rich: { type: "interactive", data: content },
     id: "m1",
   } as unknown as Message;
+  // WhatsApp hangs reply buttons under the bubble, so they are not in it.
+  expect(
+    renderToStaticMarkup(
+      createElement(InteractiveMessage, {
+        message,
+        disabled: true,
+        reply: async () => {},
+      }),
+    ),
+  ).not.toContain("Yes");
   const html = renderToStaticMarkup(
-    createElement(InteractiveMessage, {
+    createElement(PartsBelow, {
       message,
       disabled: true,
       reply: async () => {},
+      token: "",
     }),
   );
+  expect(html).toContain('class="wa-reply-buttons"');
   expect(html).toContain("&lt;Yes&gt;");
   expect(html).toContain("disabled");
 });
@@ -85,7 +98,7 @@ const request = {
   body: { text: "Share your pickup location." },
   action: { name: "send_location" },
 } as const;
-const bubble = (data: unknown) =>
+const bubble = (data: unknown, status = "delivered") =>
   renderToStaticMarkup(
     createElement(InteractiveMessage, {
       message: {
@@ -95,7 +108,7 @@ const bubble = (data: unknown) =>
         wa_id: "user",
         direction: "outbound",
         body: "",
-        status: "delivered",
+        status,
         timestamp: "1",
         error: null,
         callback_data: null,
@@ -106,18 +119,32 @@ const bubble = (data: unknown) =>
     }),
   );
 
-it("validates and renders CTA URL messages without loading linked headers", () => {
+it("validates CTA URL messages and shows a linked header once Palomar checked it", () => {
   expect(isInteractive(cta)).toBe(true);
   expect(isInteractive(request)).toBe(true);
   expect(
     isInteractive({ ...request, header: { type: "text", text: "x" } }),
   ).toBe(false);
-  expect(isInteractive({ ...content, header: cta.header })).toBe(false);
+  expect(isInteractive({ ...content, header: cta.header })).toBe(true);
+  expect(
+    isInteractive({
+      type: "list",
+      header: cta.header,
+      body: { text: "Pick" },
+      action: {
+        button: "Open",
+        sections: [{ rows: [{ id: "a", title: "A" }] }],
+      },
+    }),
+  ).toBe(false);
+  // Until Palomar has fetched and checked the link, the header only names it.
+  const pending = bubble(cta, "accepted");
+  expect(pending).not.toContain('src="https://shop.test/banner.png"');
+  expect(pending).toContain("From shop.test");
   const html = bubble(cta);
   expect(html).toContain('href="https://shop.test/dates"');
   expect(html).toContain("See Dates");
-  expect(html).not.toContain('src="https://shop.test/banner.png"');
-  expect(html).toContain("the simulator does not load it");
+  expect(html).toContain('src="https://shop.test/banner.png"');
   const script = bubble({
     ...cta,
     action: {
@@ -128,10 +155,12 @@ it("validates and renders CTA URL messages without loading linked headers", () =
   expect(script).not.toContain("javascript:");
 });
 
-it("offers a location form for location requests", () => {
+it("offers WhatsApp's Send location row for location requests", () => {
   const html = bubble(request);
-  for (const label of ["Your latitude", "Your longitude", "Send location"])
-    expect(html).toContain(label);
+  expect(html).toContain("Send location");
+  // The picker opens in a dialog on tap.
+  expect(html).toContain('aria-haspopup="dialog"');
+  expect(html).not.toContain("Your latitude");
 });
 
 const permissionRequest = {
@@ -221,7 +250,7 @@ it("renders voice call, address, contact request and carousel messages", () => {
     action: { name: "request_contact_info" },
   };
   expect(isInteractive(contact)).toBe(true);
-  expect(render(contact)).toContain("Share phone number");
+  expect(render(contact)).toContain("Send contact info");
   const carousel = {
     type: "carousel",
     body: { text: "Products" },
@@ -234,7 +263,18 @@ it("renders voice call, address, contact request and carousel messages", () => {
     },
   };
   expect(isInteractive(carousel)).toBe(true);
-  const html = render(carousel);
+  const html = renderToStaticMarkup(
+    createElement(PartsBelow, {
+      message: {
+        rich: { type: "interactive", data: carousel },
+        id: "m1",
+      } as unknown as Message,
+      disabled: false,
+      reply: async () => {},
+      token: "",
+    }),
+  );
+  expect(render(carousel)).not.toContain("sku0");
   expect(html.indexOf("sku0")).toBeLessThan(html.indexOf("sku1"));
   expect(
     isInteractive({

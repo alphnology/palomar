@@ -273,6 +273,7 @@ mod tests {
                 sha256: "a".repeat(64),
                 file_size: 1,
                 created_at: "1700000000".into(),
+                expires_at: None,
                 use_case: None,
             },
         );

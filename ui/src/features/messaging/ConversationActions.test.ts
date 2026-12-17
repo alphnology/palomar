@@ -168,6 +168,6 @@ it("renders quotes and badges while hiding reaction records as standalone messag
   expect(html.match(/class="message-bubble/g)).toHaveLength(2);
   expect(html).toContain('aria-label="User reaction 👍"');
   expect(html).toContain(
-    '<blockquote class="reply-quote"><small>Business</small><p>&lt;Hello&gt;</p>',
+    '<blockquote class="reply-quote"><span><small>Emulator Business</small><p>&lt;Hello&gt;</p>',
   );
 });

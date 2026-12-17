@@ -433,11 +433,6 @@
   color: var(--accent);
 }
 
-.share-location {
-  display: grid;
-  gap: 6px;
-}
-
 .flow-json {
   font-family: var(--font-mono, monospace);
   font-size: 0.82rem;
@@ -450,17 +445,6 @@
   grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
   gap: 0.5rem;
 }
-.flow-player {
-  max-width: 30rem;
-  margin: 1rem auto;
-  padding: 1rem;
-  border: 1px solid var(--border);
-  border-radius: 0.75rem;
-}
-.flow-player form {
-  display: grid;
-  gap: 1rem;
-}
 .flow-player fieldset {
   min-width: 0;
 }
@@ -469,9 +453,6 @@
   gap: 0.2rem;
   min-width: 0;
   overflow-wrap: anywhere;
-}
-.flow-screen-title {
-  font-weight: 600;
 }
 .flow-result pre {
   white-space: pre-wrap;
@@ -692,10 +673,4 @@
   padding: 0.5rem;
   border: 1px solid var(--border);
   border-radius: 0.5rem;
-}
-.interactive-call {
-  display: block;
-  padding: 0.25rem 0;
-  font-weight: 600;
-  text-align: center;
 }

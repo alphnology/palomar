@@ -126,8 +126,23 @@ function validDate(value: string) {
     Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
   );
 }
+const textNodes = new Set([
+  "TextHeading",
+  "TextSubheading",
+  "TextBody",
+  "TextCaption",
+]);
 export function label(node: FlowNode, data: Values, form: Values): string {
-  const value = resolve(node.text ?? node.label, data, form);
+  const source = node.text ?? node.label;
+  const value = resolve(source, data, form);
+  // Text bound to data may come out empty; WhatsApp then shows nothing.
+  if (
+    textNodes.has(node.type) &&
+    typeof source === "string" &&
+    source.startsWith("${") &&
+    value === ""
+  )
+    return "";
   if (typeof value !== "string" || !bounded(value, textLimits[node.type] ?? 0))
     return fail();
   return value;
