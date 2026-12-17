@@ -60,6 +60,8 @@ pub(crate) enum EngineError {
     #[error("{}", .0.contract().3)]
     Calling(CallingCode),
     #[error("{0}")]
+    Username(#[from] palomar_domain::usernames::Error),
+    #[error("{0}")]
     Capacity(&'static str),
     /// Meta's per-number message throughput error (code 130429).
     #[error("{0}")]
@@ -284,6 +286,11 @@ impl AppState {
             {
                 return Err(EngineError::Calling(CallingCode::Disabled));
             }
+            let contact = if input.context.to_user_id {
+                None
+            } else {
+                crate::contact_book::prepare(db, db.phone_waba(phone)?, recipient)?
+            };
             let eviction = ensure_room(db, &content)?;
             let waba = db.phone_waba(phone)?.to_owned();
             if let Some((code, rule)) = crate::faults::consume(
@@ -320,6 +327,7 @@ impl AppState {
                 content,
             );
             make_room(db, eviction);
+            crate::contact_book::remember(db, contact);
             db.messages.push_back(message.clone());
             if permission_request {
                 crate::call_permissions::permissions_mut(db, phone, recipient)
@@ -606,6 +614,7 @@ impl AppState {
                 .into_message(),
                 content => content.resolve(db,phone)?,
             };
+            let contact = crate::contact_book::incoming(db, phone, recipient)?;
             let eviction = ensure_room(db, &content)?;
             if let Some(permissions) = permissions {
                 *crate::call_permissions::permissions_mut(db, phone, recipient) = permissions;
@@ -630,6 +639,7 @@ impl AppState {
             };
             let value = webhook::inbound_value(db, &message, media_url.as_deref());
             let webhook = self.capture(db, &message.timestamp, &value)?;
+            crate::contact_book::remember(db, contact);
             // The window runs from the customer's newest message, so a backdated
             // inbound never moves an existing anchor backwards.
             let anchor = db

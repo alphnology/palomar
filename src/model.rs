@@ -18,6 +18,13 @@ pub(crate) struct Db {
     pub app_id: String,
     pub waba_id: String,
     pub catalog_id: String,
+    /// Private portfolio contact knowledge; serialized separately in checkpoints.
+    #[serde(skip)]
+    pub contact_book: crate::contact_book::Books,
+    #[serde(skip)]
+    pub storage_configuration: BTreeMap<String, palomar_domain::storage::Region>,
+    #[serde(skip)]
+    pub usernames: BTreeMap<String, palomar_domain::usernames::State>,
     pub blocked_users: BTreeMap<String, BTreeSet<String>>,
     pub qr_codes: BTreeMap<String, crate::qr::QrCode>,
     pub phone_settings: BTreeMap<String, crate::phone::ManagedPhone>,
@@ -111,6 +118,9 @@ impl Db {
             catalog_id: CATALOG_ID.into(),
             blocked_users: BTreeMap::from([(phone.id.clone(), BTreeSet::new())]),
             qr_codes: BTreeMap::new(),
+            contact_book: BTreeMap::new(),
+            storage_configuration: BTreeMap::new(),
+            usernames: BTreeMap::new(),
             phone_settings: BTreeMap::from([(
                 phone.id.clone(),
                 crate::phone::ManagedPhone::default(),

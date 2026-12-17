@@ -94,8 +94,8 @@ Local administration and SSE use `/_palomar/*`.
   Account applications (`/{phone}/official_business_account`) are not emulated.
 - `GET/POST /{version}/{phone}/settings`: read and update the Calling API settings
   (`calling.status`, `call_icon_visibility`, `call_hours`, `callback_permission_status`,
-  `call_permission_mode`), validated as Meta documents. Only `calling` is emulated; SIP
-  is rejected, and `timezone_id` is checked for shape only. `call_permission_mode` is
+  `call_permission_mode`), validated as Meta documents. In-country `storage_configuration` is also supported
+  on deregistered numbers (see [Accounts](accounts.md#in-country-storage-settings)); SIP is rejected, and `timezone_id` is checked for shape only. `call_permission_mode` is
   kept when omitted; enabling calling without one sets `ALLOW_APPROVED_PERMISSION_ONLY`,
   Meta's default for numbers outside quality-based business-initiated calling. That
   model (eligibility, calling tiers, calls without prior permission) is not emulated,
@@ -133,9 +133,13 @@ Local administration and SSE use `/_palomar/*`.
   only the newest request can be answered, for 7 days. With `callback_permission_status`
   enabled, a user's call grants a temporary permission, sent as an automatic reply whose
   context is the call. Permissions are checkpointed.
+- `GET/POST/DELETE /{version}/{phone}/username`: business usernames with portfolio transfers and per-number change limits.
+- `GET /{version}/{phone}/username_suggestions`: the reserved-name envelope (empty in Palomar).
+- `GET/DELETE /{version}/{phone}/contact_book`: check/delete a portfolio contact by BSUID; phone interactions populate entries.
 - `GET/POST/DELETE /{version}/{phone}/block_users`: manage a per-number block list with forward/backward cursor paging.
-- `GET/POST/DELETE /{version}/{phone}/message_qrdls`: manage local QR preview records with forward/backward cursor paging.
+- `GET/POST/DELETE /{version}/{phone}/message_qrdls`: manage QR records with forward/backward cursor paging and PNG/SVG image URLs.
 - `GET/DELETE /{version}/{phone}/message_qrdls/{code}`: read/delete a specific record.
+- `GET /_qr/{phone}/{code}/{format}`: download an authenticated local PNG/SVG QR image.
 - `GET/POST/DELETE /{version}/{waba}/message_templates`: list/create/delete templates,
   including Flow, call and contact information buttons, call permission request and
   limited-time offer components, catalog, single- and multi-product templates, and

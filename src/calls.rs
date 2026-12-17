@@ -83,6 +83,7 @@ impl AppState {
             );
             call.cta_payload = cta_payload;
             let waba = db.phone_waba(phone)?.to_owned();
+            let contact = crate::contact_book::prepare(db, &waba, wa_id)?;
             let caller = Caller { wa_id, name: &name };
             let value = user_connect(
                 db,
@@ -94,6 +95,7 @@ impl AppState {
             );
             let webhook = self.call_webhook(&waba, call.created_at, &value)?;
             let callback = self.callback_permission(db, &waba, &call, &caller)?;
+            crate::contact_book::remember(db, contact);
             store(db, events, call.clone());
             self.record_webhook(db, events, webhook);
             if let Some(callback) = callback {
@@ -160,6 +162,7 @@ impl AppState {
         &self,
         phone: &str,
         wa_id: &str,
+        to_user_id: bool,
         callback_data: Option<String>,
     ) -> Result<Call, EngineError> {
         let call =
@@ -187,6 +190,11 @@ impl AppState {
                 }) {
                     return Err(EngineError::Calling(CallingCode::Duplicate));
                 }
+                let contact = if to_user_id {
+                    None
+                } else {
+                    crate::contact_book::prepare(db, db.phone_waba(phone)?, wa_id)?
+                };
                 let call = Call::business_initiated(
                     self.resource_id("wacid.palomar"),
                     phone.into(),
@@ -194,6 +202,7 @@ impl AppState {
                     now,
                     callback_data,
                 );
+                crate::contact_book::remember(db, contact);
                 store(db, events, call.clone());
                 Ok(call)
             })?;

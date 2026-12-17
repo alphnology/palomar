@@ -87,7 +87,13 @@ impl GraphError {
         if let EngineError::CategoryValue(got) = &error {
             return Self::category_value(id, got);
         }
-        let subcode = matches!(error, EngineError::TemplateExists).then_some(2_388_024);
+        let subcode = match &error {
+            EngineError::TemplateExists => Some(2_388_024),
+            EngineError::Username(palomar_domain::usernames::Error::LimitReached) => {
+                Some(2_655_131)
+            }
+            _ => None,
+        };
         let fault = match &error {
             EngineError::Injected(_, rule) => Some(rule.clone()),
             _ => None,
@@ -118,6 +124,7 @@ impl GraphError {
             | EngineError::CategoryValue(_)
             | EngineError::MarketingOnly) => request_contract(&error),
             EngineError::Calling(code) => code.contract(),
+            EngineError::Username(error) => username_contract(&error),
             EngineError::FlowPublish(details) => (
                 StatusCode::BAD_REQUEST,
                 139_002,
@@ -370,6 +377,39 @@ fn flow_contract(
             139_004,
             "Flow failed to delete",
             "Only draft Flows can be deleted.",
+        ),
+    }
+}
+
+fn username_contract(
+    error: &palomar_domain::usernames::Error,
+) -> (StatusCode, u32, &'static str, &'static str) {
+    use palomar_domain::usernames::Error;
+    match error {
+        Error::Invalid(details) => (StatusCode::BAD_REQUEST, 100, "Param Invalid", details),
+        Error::NotRegistered => (
+            StatusCode::BAD_REQUEST,
+            133_010,
+            "Account not registered",
+            "Register the business phone number before requesting a username.",
+        ),
+        Error::Unavailable => (
+            StatusCode::BAD_REQUEST,
+            147_001,
+            "Username not available",
+            "The username is held by a phone number in another business portfolio.",
+        ),
+        Error::TransferRequired => (
+            StatusCode::BAD_REQUEST,
+            147_005,
+            "Username transfer required",
+            "Resend with transfer_action=force_transfer to transfer the username within this business portfolio.",
+        ),
+        Error::LimitReached => (
+            StatusCode::TOO_MANY_REQUESTS,
+            130_429,
+            "Username changed too many times",
+            "Wait until 14 days after the earliest change in the current window before requesting another username.",
         ),
     }
 }

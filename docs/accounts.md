@@ -310,9 +310,23 @@ invalidates preview links, and IDs are never reused within the process.
 Codes use Meta's 14-character uppercase alphanumeric format, and `deep_link_url` is
 Meta's `https://wa.me/message/CODE` link. To preview a code locally, open
 `/simulator?qr=CODE` (the portal's QR links do this): the saved message loads into
-simulated users' composers, and the user must click send. This is QR metadata management and a local preview flow: **PNG/SVG QR image
-rendering is not implemented**. Image generation/field requests return an explicit
-Graph error.
+simulated users' composers, and the user must click send.
+
+Create or update with `generate_qr_image: "PNG"` or `"SVG"` to include a
+`qr_image_url`. Collection and individual reads also accept
+`fields=code,qr_image_url.format(PNG)` (or `SVG`). The image encodes the saved
+`deep_link_url`; changing its prefilled message preserves that link. Formats are
+uppercase; unknown formats and conflicting format selections fail before mutation.
+The core `code`, `prefilled_message` and `deep_link_url` fields are always included,
+including on reads with `fields`. Without an image request the response omits
+`qr_image_url`.
+
+Images are rendered locally on demand at `/_qr/{phone}/{code}/{format}`. Use a
+Bearer token as for Graph reads; scoped credentials must own the phone's WABA.
+URLs use the configured public origin and contain no access credentials. Downloads
+have the matching MIME type, disable caching, and stop working on deletion/reset
+or credential revocation. SVG contains only numeric rectangles and no message text,
+scripts or remote resources. Rendering dimensions are fixed and bounded.
 
 Block-list and QR collection reads support `limit`, `after`, and `before`.
 QR pages contain 1–25 records (default 25), ordered newest first with a stable
@@ -334,3 +348,73 @@ page exists, preserves `fields` and `limit`, and never includes access credentia
 Requested fields apply to each phone as on its individual node. Cursors are bound
 to the WABA; malformed or foreign-WABA cursors are rejected. Backward (`before`)
 paging is unsupported. Empty results return `data: []` without paging.
+
+
+### In-country storage settings
+
+`POST /{version}/{phone}/settings` accepts one feature per request: `calling` or
+`storage_configuration`. For API v21+ the [local-storage guide](https://developers.facebook.com/documentation/business-messaging/whatsapp/local-storage)
+shape is `{"storage_configuration":{"status":"IN_COUNTRY_STORAGE_ENABLED","data_localization_region":"IN"}}`.
+The supported region snapshot is AU, ID, IN, JP, SG, KR, DE, CH, GB, BR, BH, ZA, AE and CA.
+Disable with `{"storage_configuration":{"status":"IN_COUNTRY_STORAGE_DISABLED"}}`.
+Both operations require a deregistered number; they return `{"success":true}`.
+Changing storage on a registered number, unknown regions, malformed shapes, and
+multiple feature objects fail with code 100 without changing settings. Meta does
+not specify these failures' codes; 100 is Palomar's existing settings error.
+
+The settings read includes `storage_configuration` when in-country storage is
+configured, using the guide's uppercase status and `data_localization_region`.
+Unset/disabled storage remains omitted: the guide does not define that read shape,
+and the generated reference conflicts with its write/read field names. Palomar
+follows the guide and does not synthesize a default status. Configuration survives
+registration and checkpoints; reset clears it. It is scoped to the phone and stored
+outside public snapshots/SSE. Calling settings remain independent.
+
+This emulates configuration only; all data stays in the local emulator. No Storage
+(`NO_STORAGE_ENABLED` and its retention behavior), identity-key checking, payload
+encryption and the old registration-time storage parameters remain unsupported.
+
+
+### Business usernames
+
+The [Username API](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids#business-usernames)
+is available on business phone numbers:
+
+- `POST /{phone}/username` with `username` and optional `transfer_action` (`none` or
+  `force_transfer`) returns `{"status":"approved"}`. The number must be registered
+  (`133010`). Names are normalized to lowercase; periods and underscores remain distinct.
+- `GET /{phone}/username` returns `{"username":"acme_support","status":"approved"}`.
+  With no current username it returns `{}`: Meta documents omission of the name,
+  but no absent-name status, so Palomar omits both.
+- `DELETE /{phone}/username` returns `{"success":true}` when a name was deleted and
+  `{"success":false}` when none existed. The absent-name case is a local interpretation
+  of the documented success boolean; Meta provides no separate error contract for it.
+- `GET /{phone}/username_suggestions` returns
+  `{"data":[{"username_suggestions":[]}]}` because no reserved names are allocated.
+
+Names must have 3–35 ASCII letters/digits/periods/underscores, with at least one
+letter, no leading/trailing or consecutive periods, and no `www.` prefix. The domain
+and file suffix examples published by Meta are rejected: `.com`, `.org`, `.net`,
+`.int`, `.edu`, `.gov`, `.mil`, `.arpa`, `.html`, `.htm`, `.txt`, `.xml`. Invalid input
+is code 100. Meta's unpublished suffix/availability checks are not reproduced.
+
+Uniqueness is case-insensitive across the emulator instance. A name held by another
+number of the same portfolio needs `force_transfer` (`147005` without it); a name
+held by another portfolio is unavailable (`147001`, Palomar's mapping of that case).
+Transfers are atomic and keep the donor's prior change history. Both errors use the
+username error envelope with `error_data.messaging_product` and `details`.
+
+Each number may adopt two new approved names in a rolling 14-day window. A third
+returns HTTP 429/code `130429`, subcode `2655131`, without `Retry-After`. Transfer
+counts for the receiver; deletion does not reset the budget. Repeating the current
+canonical name is a local no-op and does not consume another change. The oldest
+change expires at exactly 14 days. Names and bounded change history persist
+privately in checkpoints; restore validates owner references, uniqueness and history
+before changing live state. Reset clears both; old checkpoints start without names.
+
+Only the dedicated edges above are implemented. `username` on `POST /{phone}` is
+explicitly rejected, including when mixed with a PIN, rather than being silently
+ignored. Usernames remain outside snapshots/SSE and the UI. Reserved-name allocation,
+its 10-change limit, eligibility checks, moderation/revocation, and API-triggered
+`business_username_updates` webhooks are outside this subset. Business usernames do
+not give simulated users usernames or change phone-number sharing.

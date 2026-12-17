@@ -41,7 +41,12 @@ pub(super) fn dispatch(
     if action_name == "connect" {
         let user = user(state, id, params, "to")?;
         sdp(params, "offer")?;
-        let call = state.start_business_call(id, &user, callback_data(params)?)?;
+        let call = state.start_business_call(
+            id,
+            &user,
+            params.string("to")?.is_none(),
+            callback_data(params)?,
+        )?;
         return Ok(json!({"messaging_product": "whatsapp", "calls": [{"id": call.id}]}));
     }
     let call_id = params

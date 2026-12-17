@@ -286,7 +286,7 @@ async fn qr_limits_fail_explicitly_without_creating_partial_records() {
     for body in [
         json!({"prefilled_message":"x".repeat(141)}),
         json!({"prefilled_message":null}),
-        json!({"prefilled_message":"Hello","generate_qr_image":"PNG"}),
+        json!({"prefilled_message":"Hello","generate_qr_image":"JPEG"}),
         json!({"prefilled_message":"hello","code":"missing"}),
     ] {
         assert_eq!(
@@ -298,7 +298,7 @@ async fn qr_limits_fail_explicitly_without_creating_partial_records() {
         call(
             &app,
             Method::GET,
-            &format!("{PHONE}/message_qrdls?fields=qr_image_url.format(SVG)"),
+            &format!("{PHONE}/message_qrdls?fields=qr_image_url.format(JPEG)"),
             None
         )
         .await
@@ -656,7 +656,7 @@ async fn qr_pages_preserve_newest_first_order_fields_filters_and_deleted_anchors
     .await;
     assert_eq!(first["data"][0]["code"], codes[4]);
     assert_eq!(first["data"][1]["code"], codes[3]);
-    assert!(first["data"][0].get("prefilled_message").is_none());
+    assert_eq!(first["data"][0]["prefilled_message"], "message 4");
     let (_, second) = call(&app, Method::GET, &page_uri(&first, "next"), None).await;
     assert_eq!(second["data"][0]["code"], codes[2]);
     assert_eq!(second["data"][1]["code"], codes[1]);

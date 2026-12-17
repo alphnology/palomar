@@ -64,6 +64,7 @@ impl AppState {
                 ));
             }
             db.businesses.remove(id);
+            db.contact_book.remove(id);
             events.publish(EventKind::BusinessDeleted(id.into()));
             Ok(())
         })

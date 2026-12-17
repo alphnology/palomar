@@ -16,5 +16,7 @@ pub mod flows;
 pub mod messages;
 pub mod phone;
 pub mod sessions;
+pub mod storage;
 pub mod templates;
+pub mod usernames;
 pub mod validation;

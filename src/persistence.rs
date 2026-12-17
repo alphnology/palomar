@@ -32,6 +32,13 @@ struct Checkpoint {
     pins: BTreeMap<String, String>,
     callbacks: BTreeMap<String, String>,
     windows: Vec<(String, String, u64)>,
+    /// Absent in older checkpoints: prior interactions are not backfilled.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    contact_book: crate::contact_book::Books,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    storage_configuration: BTreeMap<String, palomar_domain::storage::Region>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    usernames: BTreeMap<String, palomar_domain::usernames::State>,
     /// Flow JSON by Flow ID, kept apart from `data` so snapshots carry only sizes.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     flow_assets: BTreeMap<String, String>,
@@ -196,6 +203,9 @@ impl Checkpoint {
                     version: VERSION,
                     next_id: state.inner.resource_sequence.load(Ordering::Relaxed),
                     data,
+                    contact_book: db.contact_book.clone(),
+                    storage_configuration: db.storage_configuration.clone(),
+                    usernames: db.usernames.clone(),
                     pins,
                     callbacks,
                     windows: db
@@ -229,6 +239,31 @@ impl Checkpoint {
             )
         })
     }
+    fn restore_private_settings(&mut self) {
+        self.data.contact_book = std::mem::take(&mut self.contact_book);
+        self.data.storage_configuration = std::mem::take(&mut self.storage_configuration);
+        self.data.usernames = std::mem::take(&mut self.usernames);
+    }
+
+    fn validate_phone_configuration(&self, now: u64) -> io::Result<()> {
+        if self
+            .data
+            .storage_configuration
+            .keys()
+            .any(|phone| !self.data.phone_settings.contains_key(phone))
+        {
+            return Err(invalid(
+                "Storage configuration has no owning business phone number.",
+            ));
+        }
+        if !crate::usernames::valid(&self.data, now) {
+            return Err(invalid(
+                "Checkpoint username ownership, uniqueness or change history is invalid.",
+            ));
+        }
+        Ok(())
+    }
+
     fn validate_message_references(&self) -> io::Result<()> {
         use crate::model::MessageContent;
         let db = &self.data;
@@ -307,6 +342,7 @@ impl Checkpoint {
             || db.faults.len() > 64
             || db.qr_codes.len() > 64
             || db.blocked_users.values().any(|users| users.len() > 1024)
+            || !crate::contact_book::valid(db)
             || self.windows.len() > crate::business_numbers::MAX_PHONES * crate::sessions::CAPACITY
         {
             return Err(invalid(
@@ -366,6 +402,7 @@ impl Checkpoint {
         self.validate_message_references()?;
         self.validate_flows()?;
         self.validate_accounts()?;
+        self.validate_phone_configuration(state.now())?;
         self.validate_uploads()?;
         self.validate_ids()?;
         let total = db
@@ -736,6 +773,7 @@ impl AppState {
                 .map_err(|_| invalid("Invalid subscription settings."))?;
         let mut checkpoint: Checkpoint =
             serde_json::from_value(value).map_err(|_| invalid("Invalid checkpoint schema."))?;
+        checkpoint.restore_private_settings();
         checkpoint.data.subscriptions = Subscriptions::restore_view(view)
             .map_err(|_| invalid("Invalid scoped subscriptions."))?;
         for (id, asset) in std::mem::take(&mut checkpoint.flow_assets) {
