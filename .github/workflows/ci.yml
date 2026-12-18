@@ -17,7 +17,23 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  changes:
+    name: Change scope
+    runs-on: ubuntu-latest
+    outputs:
+      full: ${{ steps.scope.outputs.full }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select validation scope
+        id: scope
+        run: python3 scripts/ci-scope.py
+
   distribution:
+    needs: changes
+    if: needs.changes.outputs.full == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -25,6 +41,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python3 scripts/test-homebrew-formula.py
+      - run: python3 scripts/test-ci-scope.py
       - uses: actions/setup-go@v5
         with:
           go-version: '1.24.x'
@@ -32,6 +49,8 @@ jobs:
       - run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
 
   check:
+    needs: changes
+    if: needs.changes.outputs.full == 'true'
     name: preflight (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -51,12 +70,16 @@ jobs:
       - run: cargo test --locked --test http_transport --test media_links -- --ignored
 
   dependencies:
+    needs: changes
+    if: needs.changes.outputs.full == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: EmbarkStudios/cargo-deny-action@v2
 
   paloma-iac:
+    needs: changes
+    if: needs.changes.outputs.full == 'true'
     # Applies examples/paloma-iac with a released Paloma binary, so the example and the
     # settings endpoints it uses stay working against the real client.
     runs-on: ubuntu-latest
@@ -86,6 +109,8 @@ jobs:
         run: PALOMA_BIN="$RUNNER_TEMP/paloma/paloma" sh examples/paloma-iac/run.sh
 
   ui:
+    needs: changes
+    if: needs.changes.outputs.full == 'true'
     runs-on: ubuntu-latest
     env:
       # This job links every test binary twice (with and without embed-ui). With debug
@@ -124,3 +149,17 @@ jobs:
             ui/playwright-report/
             ui/test-results/
       - run: cargo build --release --features embed-ui --locked
+
+  result:
+    name: CI result
+    if: always()
+    needs: [changes, distribution, check, dependencies, paloma-iac, ui]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check validation results
+        env:
+          CI_NEEDS: ${{ toJSON(needs) }}
+        run: python3 scripts/ci-scope.py result
