@@ -757,3 +757,62 @@ async fn journal_observations_follow_business_deadlines_despite_callback_reorder
     state.shutdown();
     state.wait_for_shutdown().await;
 }
+
+#[tokio::test]
+async fn identity_rotation_after_sent_records_failure_at_the_business_deadline() {
+    let (app, state, _) = application(true);
+    ok(
+        &app,
+        "POST",
+        "/v26.0/1000000000000201/settings",
+        json!({"user_identity_change":{"enable_identity_key_check":true}}),
+    )
+    .await;
+    let identity = "/_palomar/sessions/15551230001/identity";
+    ok(
+        &app,
+        "POST",
+        identity,
+        json!({"identity_key_hash":"original-fixture"}),
+    )
+    .await;
+    inbound(&app).await;
+    let accepted = ok(&app,"POST","/v26.0/1000000000000201/messages",json!({"messaging_product":"whatsapp","to":"15551230001","type":"text","text":{"body":"identity check"},"recipient_identity_key_hash":"original-fixture"})).await;
+    let id = accepted["messages"][0]["id"].as_str().unwrap();
+    assert_eq!(advance(&app, 1000).await["completed"], true);
+    ok(
+        &app,
+        "POST",
+        identity,
+        json!({"identity_key_hash":"rotated-fixture"}),
+    )
+    .await;
+    assert_eq!(advance(&app, 3000).await["completed"], true);
+    let messages = ok(&app, "GET", "/_palomar/conversations", Value::Null).await;
+    let message = messages["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["id"] == id)
+        .unwrap();
+    assert_eq!(message["status"], "failed");
+    assert_eq!(message["recipient_identity_key_hash"], "original-fixture");
+    assert_eq!(
+        message["status_journal"],
+        json!({"complete":true,"entries":[
+            {"status":"accepted","timestamp":1000,"origin":"transition"},
+            {"status":"sent","timestamp":1001,"origin":"transition"},
+            {"status":"failed","timestamp":1003,"origin":"transition","error_code":137_000}
+        ]})
+    );
+    let hooks = ok(&app, "GET", "/_palomar/webhooks", Value::Null).await;
+    assert!(
+        hooks["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|h| !h["body"].as_str().unwrap().contains("status_journal"))
+    );
+    state.shutdown();
+    state.wait_for_shutdown().await;
+}

@@ -784,3 +784,28 @@ fn status_journals_match_the_shared_fixture() {
         encoded
     );
 }
+
+#[test]
+fn identity_hash_messages_match_the_shared_fixture() {
+    let message: Message = serde_json::from_value(serde_json::json!({
+        "id":"wamid.identity", "waba_id":WABA_ID, "phone_number_id":PHONE_ID,
+        "wa_id":"15551230001", "direction":"outbound", "body":"Statement",
+        "status":"accepted", "timestamp":"1700000000", "error":null,
+        "callback_data":null, "reply_to":null, "recipient_identity_key_hash":"opaque-fixture"
+    }))
+    .unwrap();
+    let event = Event {
+        id: 1,
+        kind: EventKind::MessageChanged(message),
+    };
+    let encoded = serde_json::to_string_pretty(&[event]).unwrap() + "\n";
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/protocol-identity.json");
+    if std::env::var("PALOMAR_UPDATE_PROTOCOL_FIXTURES").as_deref() == Ok("1") {
+        std::fs::write(&path, &encoded).unwrap();
+    }
+    assert_eq!(
+        std::fs::read_to_string(path).expect("Regenerate protocol fixtures"),
+        encoded
+    );
+}

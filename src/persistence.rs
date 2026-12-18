@@ -35,6 +35,8 @@ struct Checkpoint {
     /// Absent in older checkpoints: prior interactions are not backfilled.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     contact_book: crate::contact_book::Books,
+    #[serde(default)]
+    identity: crate::identity::State,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     storage_configuration: BTreeMap<String, palomar_domain::storage::Region>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -207,6 +209,7 @@ impl Checkpoint {
                     next_id: state.inner.resource_sequence.load(Ordering::Relaxed),
                     data,
                     contact_book: db.contact_book.clone(),
+                    identity: db.identity.clone(),
                     storage_configuration: db.storage_configuration.clone(),
                     usernames: db.usernames.clone(),
                     pins,
@@ -251,11 +254,17 @@ impl Checkpoint {
     }
     fn restore_private_settings(&mut self) {
         self.data.contact_book = std::mem::take(&mut self.contact_book);
+        self.data.identity = std::mem::take(&mut self.identity);
         self.data.storage_configuration = std::mem::take(&mut self.storage_configuration);
         self.data.usernames = std::mem::take(&mut self.usernames);
     }
 
     fn validate_phone_configuration(&self, now: u64) -> io::Result<()> {
+        if !crate::identity::valid(&self.data) {
+            return Err(invalid(
+                "Checkpoint identity settings, session ownership or hashes are invalid.",
+            ));
+        }
         if self
             .data
             .storage_configuration

@@ -26,7 +26,7 @@ jobs:
         with:
           repository: alphnology/paloma
           ref: ${{ inputs.paloma_ref }}
-          path: local/paloma-source
+          path: local/tmp/paloma-source
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@master
         with:
@@ -36,25 +36,26 @@ jobs:
           node-version-file: .node-version
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --locked
-      - run: cargo build --manifest-path local/paloma-source/Cargo.toml --locked -p paloma-cli
+      - run: cargo build --manifest-path local/tmp/paloma-source/Cargo.toml --locked -p paloma-cli
       - name: Replay client requests and check harness safety
         run: |
           cargo test --locked --test client_compatibility
           node --test compat/paloma/safety.test.mjs compat/paloma/report.test.mjs
       - name: Verify client request drift and run live matrix
         env:
-          PALOMAR_PALOMA_BIN: ${{ github.workspace }}/local/paloma-source/target/debug/paloma
+          PALOMAR_PALOMA_BIN: ${{ github.workspace }}/local/tmp/paloma-source/target/debug/paloma
           PALOMAR_BIN: ${{ github.workspace }}/target/debug/palomar
           PALOMAR_PALOMA_REF: ${{ inputs.paloma_ref }}
         run: |
-          node scripts/update-client-fixtures.mjs --check > local/client-fixture-check.log 2>&1
-          node compat/paloma/live.mjs > local/client-live.log 2>&1
+          mkdir -p local/tmp/logs
+          node scripts/update-client-fixtures.mjs --check > local/tmp/logs/client-fixture-check.log 2>&1
+          node compat/paloma/live.mjs > local/tmp/logs/client-live.log 2>&1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: paloma-client-compatibility
           path: |
-            local/client-*.log
-            local/client-compatibility-result.json
+            local/tmp/logs/client-*.log
+            local/tmp/reports/client-compatibility-result.json
           if-no-files-found: ignore
           retention-days: 7

@@ -659,6 +659,8 @@ function message(value: unknown): value is Message {
         value.status,
         errorCode,
       )) &&
+    (value.recipient_identity_key_hash === undefined ||
+      typeof value.recipient_identity_key_hash === "string") &&
     typeof value.id === "string" &&
     typeof value.phone_number_id === "string" &&
     typeof value.wa_id === "string" &&

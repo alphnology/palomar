@@ -380,3 +380,27 @@ it("accepts observed journals and rejects inconsistent or oversized histories", 
   };
   expect(() => parseEvent(JSON.stringify(recovery))).not.toThrow();
 });
+
+it("accepts a frozen expected identity hash and rejects malformed hash fields", () => {
+  const samples = JSON.parse(
+    readFileSync(
+      new URL("../../tests/fixtures/protocol-identity.json", import.meta.url),
+      "utf8",
+    ),
+  ) as { data: Record<string, unknown> }[];
+  const sample = samples[0]!;
+  const event = parseEvent(JSON.stringify(sample));
+  expect(
+    event.type === "message_changed" && event.data.recipient_identity_key_hash,
+  ).toBe("opaque-fixture");
+  for (const hash of [42, null, {}, []]) {
+    expect(() =>
+      parseEvent(
+        JSON.stringify({
+          ...sample,
+          data: { ...sample.data, recipient_identity_key_hash: hash },
+        }),
+      ),
+    ).toThrow();
+  }
+});

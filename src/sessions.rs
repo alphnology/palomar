@@ -78,6 +78,7 @@ impl AppState {
             for message in db.messages.iter_mut().filter(|message| message.wa_id == recipient) {
                 message.read_due = None;
             }
+            crate::identity::forget(db, recipient);
             db.sessions.remove(recipient);
             db.windows.retain(|(_, user), _| user != recipient);
             events.publish(EventKind::SessionDeleted(recipient.into()));

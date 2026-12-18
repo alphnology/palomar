@@ -1,4 +1,4 @@
-//! `GET/POST /{phone}/settings`: calling and in-country storage configuration.
+//! `GET/POST /{phone}/settings`: calling, identity checks and in-country storage.
 //! Meta's settings edge also carries payload encryption, storage and user identity
 //! change settings; updates accept exactly one feature per request as Meta
 //! requires. Validation failures are Graph's generic invalid-parameter error (code 100).
@@ -85,12 +85,22 @@ fn update(
         state.configure_storage(id, change)?;
         return Ok(json!({"success":true}));
     }
-    if ["payload_encryption", "user_identity_change"]
+    if params.contains("user_identity_change") {
+        let value = params
+            .object("user_identity_change")?
+            .ok_or(EngineError::Parameter(
+                "user_identity_change must be an object.",
+            ))?;
+        let change = serde_json::from_value::<crate::identity::Change>(Value::Object(value)).map_err(|_| EngineError::Parameter("user_identity_change accepts only boolean enable_identity_key_check, following the identity-change guide."))?;
+        state.configure_identity(id, change)?;
+        return Ok(json!({"success":true}));
+    }
+    if ["payload_encryption"]
         .iter()
         .any(|feature| params.contains(feature))
     {
         return Err(EngineError::Parameter(
-            "Only calling and in-country storage settings are emulated.",
+            "Payload encryption is not emulated.",
         ));
     }
     let calling = params

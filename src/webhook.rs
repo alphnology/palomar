@@ -212,6 +212,10 @@ pub(crate) fn status_value(db: &Db, message: &Message, timestamp: &str) -> Value
     if let Some(user_id) = user_id.as_ref().filter(|_| !failed || message.to_user_id) {
         status["recipient_user_id"] = json!(user_id);
     }
+    if let Some(hash) = crate::identity::webhook_hash(db, &message.phone_number_id, &message.wa_id)
+    {
+        status["recipient_identity_key_hash"] = json!(hash);
+    }
     if let Some(callback) = &message.callback_data {
         status["biz_opaque_callback_data"] = json!(callback);
     }
@@ -255,6 +259,10 @@ fn contact(db: &Db, message: &Message, user_id: Option<String>) -> Value {
         .get(&message.wa_id)
         .map_or("Simulated user", |session| session.name.as_str());
     let mut contact = json!({"profile": {"name": name}, "wa_id": message.wa_id});
+    if let Some(hash) = crate::identity::webhook_hash(db, &message.phone_number_id, &message.wa_id)
+    {
+        contact["identity_key_hash"] = json!(hash);
+    }
     if let Some(user_id) = user_id {
         contact["user_id"] = json!(user_id);
     }

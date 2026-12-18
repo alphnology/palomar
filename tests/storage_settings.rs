@@ -158,7 +158,7 @@ async fn invalid_or_multiple_features_fail_atomically_and_old_api_versions_are_r
         json!({"calling":{"status":"ENABLED"},"storage_configuration":{"status":"IN_COUNTRY_STORAGE_DISABLED"}}),
         json!({"storage_configuration":{"status":"IN_COUNTRY_STORAGE_DISABLED"},"user_identity_change":{}}),
         json!({"payload_encryption":{}}),
-        json!({"user_identity_change":{"enable_identity_key_check":true}}),
+        json!({"user_identity_change":{"enabled":true}}),
     ] {
         let (status, value) = request(
             &app,
@@ -172,6 +172,18 @@ async fn invalid_or_multiple_features_fail_atomically_and_old_api_versions_are_r
         assert_eq!(value["error"]["code"], 100);
         assert_eq!(read(&app).await, saved);
     }
+    ok(
+        &app,
+        Method::POST,
+        &path(PHONE),
+        Some(json!({"user_identity_change":{"enable_identity_key_check":true}})),
+    )
+    .await;
+    assert_eq!(
+        read(&app).await,
+        saved,
+        "Identity updates preserve storage and calling reads."
+    );
     assert_eq!(
         request(
             &app,

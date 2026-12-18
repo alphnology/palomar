@@ -500,3 +500,31 @@ pub(crate) async fn hang_up_call(
         .map(|call| Json(json!({"data": call})))
         .map_err(|error| GraphError::engine(&trace, error))
 }
+
+/// Local identity fixtures; this is not a Graph identity acknowledgement operation.
+pub(crate) async fn identity(
+    State(state): State<AppState>,
+    Extension(trace): Extension<RequestId>,
+    path: Result<Path<String>, PathRejection>,
+    request: Request,
+) -> Result<Json<Value>, GraphError> {
+    let Path(user) = path.map_err(|_| GraphError::invalid(&trace, "Invalid route encoding."))?;
+    let method = request.method().clone();
+    let params = Params::parse(request, &trace).await?;
+    let result = (|| {
+        let user = wa_id(&user)?;
+        if method == axum::http::Method::POST {
+            state.set_identity_hash(user, params.required("identity_key_hash")?)?;
+        }
+        let db = state.inner.db.read();
+        if !db.sessions.contains_key(user) {
+            return Err(crate::engine::EngineError::Invalid(
+                "Unknown simulated session.",
+            ));
+        }
+        Ok(json!({"data":{"identity_key_hash":crate::identity::hash(&db, user)}}))
+    })();
+    result
+        .map(Json)
+        .map_err(|error| GraphError::engine(&trace, error))
+}

@@ -349,6 +349,8 @@ export interface StatusJournal {
 export interface Message {
   /** Local observations in recording order; older records can omit the journal. */
   status_journal?: StatusJournal;
+  /** Expected opaque identity supplied on a Graph send, when present. */
+  recipient_identity_key_hash?: string;
   waba_id?: string;
   id: string;
   phone_number_id: string;

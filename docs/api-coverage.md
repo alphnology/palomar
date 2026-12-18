@@ -92,6 +92,10 @@ Local administration and SSE use `/_palomar/*`.
 - `GET /{version}/{phone}?fields=official_business_account,is_official_business_account`:
   every number reads `{"oba_status":"NOT_STARTED"}` and `false`. Official Business
   Account applications (`/{phone}/official_business_account`) are not emulated.
+- `GET/POST /_palomar/sessions/{wa_id}/identity`: inspect/replace opaque local identity fixtures (see [Identity checks](accounts.md#identity-change-checking)).
+- `POST /{version}/{phone}/settings` with `user_identity_change.enable_identity_key_check`:
+  enable/disable identity checking, including send hashes, inbound/status webhook hashes
+  and asynchronous `137000` failures. Payload encryption and No Storage remain unsupported.
 - `GET/POST /{version}/{phone}/settings`: read and update the Calling API settings
   (`calling.status`, `call_icon_visibility`, `call_hours`, `callback_permission_status`,
   `call_permission_mode`), validated as Meta documents. In-country `storage_configuration` is also supported

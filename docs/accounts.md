@@ -352,8 +352,8 @@ paging is unsupported. Empty results return `data: []` without paging.
 
 ### In-country storage settings
 
-`POST /{version}/{phone}/settings` accepts one feature per request: `calling` or
-`storage_configuration`. For API v21+ the [local-storage guide](https://developers.facebook.com/documentation/business-messaging/whatsapp/local-storage)
+`POST /{version}/{phone}/settings` accepts one feature per request: `calling`,
+`user_identity_change`, or `storage_configuration`. For API v21+ the [local-storage guide](https://developers.facebook.com/documentation/business-messaging/whatsapp/local-storage)
 shape is `{"storage_configuration":{"status":"IN_COUNTRY_STORAGE_ENABLED","data_localization_region":"IN"}}`.
 The supported region snapshot is AU, ID, IN, JP, SG, KR, DE, CH, GB, BR, BH, ZA, AE and CA.
 Disable with `{"storage_configuration":{"status":"IN_COUNTRY_STORAGE_DISABLED"}}`.
@@ -436,3 +436,34 @@ modifiers retain their resource-specific validation. Malformed expressions retur
 code 100 before selection. Parsing an expression does not implement its field:
 WABA analytics and call analytics remain unsupported and no metrics are invented.
 See [Meta analytics field syntax](https://developers.facebook.com/documentation/business-messaging/whatsapp/analytics).
+
+### Identity change checking
+
+Enable or disable the [phone-number guide's identity change check](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/phone-numbers#identity-change-check)
+with `POST /{version}/{phone}/settings` and
+`{"user_identity_change":{"enable_identity_key_check":true}}` (or `false`).
+This follows the explicit guide request and response; the generated Settings API
+reference instead names an `enabled` field. Palomar supports the guide form and
+rejects that conflicting alias. Success is `{"success":true}`. No identity object
+is added to `GET /settings`, whose published response schema does not specify one.
+
+When enabled, inbound message `contacts[]` include `identity_key_hash`, and status
+webhooks include `statuses[].recipient_identity_key_hash`. Sends can provide a
+top-level `recipient_identity_key_hash`. A matching value permits delivery; a stale
+one is accepted synchronously and then fails with a `failed` status webhook and
+code `137000`. Palomar's title/details explain the mismatch; Meta documents the
+code but not that text. Sends without a hash remain unchecked and expose the
+current hash through their statuses. Disabled checking omits both webhook fields.
+Queued messages are checked again before delivery so a changed identity cannot
+receive a message addressed to the earlier hash.
+
+For local tests, `GET /_palomar/sessions/{wa_id}/identity` returns
+`{"data":{"identity_key_hash":"..."}}`. Set an opaque fixture with
+`POST` to the same control route and `{"identity_key_hash":"new-fixture"}`.
+The user must already exist. Overrides affect that simulated user across business
+numbers; enabling the check remains per business phone. Default hashes are stable
+synthetic fixtures; overrides persist privately through checkpoints. These are
+not WhatsApp/Signal key generation or a real identity-verification mechanism.
+Hashes must be nonempty, contain no whitespace/control characters and fit the
+emulator's 1024-byte bound. Session deletion clears its override; instance reset
+clears overrides and enabled settings. Old checkpoints default to checking off.
