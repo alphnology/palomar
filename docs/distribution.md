@@ -13,23 +13,35 @@ for a release. Older releases are not automatically backfilled.
 The **Publish container** workflow uses the two Linux musl archives from the same
 release, verifies their SHA-256 checksums, and packages them with
 `Dockerfile.release`. It smoke-tests both AMD64 and ARM64 images (using QEMU where
-needed) before publishing the multi-platform image to GHCR. The release binary
+needed) before publishing the same multi-platform image to Docker Hub at
+`alphnology/palomar` and GHCR at `ghcr.io/alphnology/palomar`. The release binary
 contains the portal and simulator; the image runs as UID/GID 65532.
 
-Version tags are `ghcr.io/alphnology/palomar:vX.Y.Z` and
-`ghcr.io/alphnology/palomar:X.Y.Z`. There is no mutable `latest` tag. For a version
-that has been published:
+Both registries receive `vX.Y.Z` and `X.Y.Z` tags. There is no mutable `latest` tag.
+For a version that has been published:
 
 ```sh
+docker run --rm -p 127.0.0.1:4590:4590 alphnology/palomar:X.Y.Z
+# Or pull the same release from GHCR:
 docker run --rm -p 127.0.0.1:4590:4590 ghcr.io/alphnology/palomar:X.Y.Z
 ```
 
-The job uses `GITHUB_TOKEN` with `packages: write`; no Docker Hub credentials are
-required. Allow Actions to create packages in the organization. After the first
+Create the public Docker Hub repository `alphnology/palomar` and set the **Palomar
+GitHub repository's Actions secrets** `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`.
+Use a Docker Hub account/token with push permission on that repository; the username
+is the credential's account, which need not be the `alphnology` organization name.
+Missing credentials fail explicitly before either registry login or push. Manual
+validation runs require neither secret and never log in.
+
+GHCR uses `GITHUB_TOKEN` with `packages: write`. Allow Actions to create packages in
+the organization. After the first
 push, check that the GHCR package has **public** visibility if anonymous pulls are
 intended; public source repositories do not automatically make new packages public.
 The OCI metadata links the package to this repository; BuildKit adds provenance
 and SBOM attestations.
+
+Registry pushes are not atomic across providers. If one push fails after the other
+succeeds, rerun the failed job to complete both registries for that version.
 
 The source-build `Dockerfile` and **Container** PR checks remain available for
 development. They do not push images. See [Containers](containers.md) for probes,

@@ -175,7 +175,7 @@ The merge tags `vX.Y.Z`, which builds `palomar` with the UI embedded for Linux, 
 and Windows and attaches the archives and SHA-256 checksums to the GitHub Release. Run
 the Release workflow by hand to build the same archives without publishing anything.
 
-Successful tagged releases also publish versioned multi-platform GHCR images and
+Successful tagged releases also publish versioned multi-platform Docker Hub/GHCR images and
 open a signed Homebrew tap update PR. See [Release distribution](docs/distribution.md)
 for one-time credentials, tap initialization, package visibility and publishing dry runs.
 
