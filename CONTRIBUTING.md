@@ -114,6 +114,17 @@ PALOMAR_CHECK_UI=1 sh scripts/preflight.sh
 sh scripts/build.sh
 ```
 
+For pull requests and pushes to `main`, CI first checks the complete Git diff.
+Changes limited to `README.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `DESIGN.md`,
+`AGENTS.md` and Markdown files under `docs/` skip the build, test and dependency
+jobs. The lightweight **Change scope** and **CI result** jobs still run. Other
+paths, mixed changes, unavailable history and manual runs use full validation.
+Renames check both the old and new paths; pull requests compare against their
+merge base and pushes include every pushed commit. Use **CI result** as the
+required aggregate check if branch protection is enabled; it accepts intentional
+documentation skips and fails if classification or required validation fails.
+The SDK, Pywa and container workflows retain their own path filters.
+
 Preflight checks formatting, compilation, strict Clippy, and tests. The configured
 CI repeats it on Linux, macOS, and Windows using the current MSRV, Rust 1.94.
 `PALOMAR_CHECK_UI=1` also checks frontend formatting, TypeScript, unit tests,
