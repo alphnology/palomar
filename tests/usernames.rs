@@ -502,12 +502,17 @@ async fn setting_requires_registration_and_graph_access_controls_reads_and_write
 struct Workspace(std::path::PathBuf);
 impl Workspace {
     fn new() -> Self {
+        // Windows clock resolution can repeat across parallel test allocations.
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let sequence = NEXT.fetch_add(1, Ordering::Relaxed);
         let unique = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let path =
-            std::env::temp_dir().join(format!("palomar-usernames-{}-{unique}", std::process::id()));
+        let path = std::env::temp_dir().join(format!(
+            "palomar-usernames-{}-{unique}-{sequence}",
+            std::process::id()
+        ));
         std::fs::create_dir(&path).unwrap();
         Self(path)
     }
