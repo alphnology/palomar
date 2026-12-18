@@ -8,6 +8,13 @@
 !.env.example
 /ui/test-results/
 /ui/playwright-report/
+/sdks/typescript/node_modules/
+/sdks/typescript/dist/
+/sdks/python/build/
+/sdks/python/dist/
+/sdks/python/.pytest_cache/
+/sdks/python/**/*.egg-info/
+__pycache__/
 
 # Local agent configuration and private notes
 /CLAUDE.md

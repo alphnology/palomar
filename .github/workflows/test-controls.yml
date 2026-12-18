@@ -1,0 +1,51 @@
+name: Test-control clients
+on:
+  push:
+    branches: [main]
+    paths:
+      [
+        "sdks/**",
+        "src/**",
+        "crates/**",
+        "Cargo.*",
+        ".node-version",
+        ".github/workflows/test-controls.yml",
+      ]
+  pull_request:
+    paths:
+      [
+        "sdks/**",
+        "src/**",
+        "crates/**",
+        "Cargo.*",
+        ".node-version",
+        ".github/workflows/test-controls.yml",
+      ]
+permissions:
+  contents: read
+jobs:
+  clients:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        python: ["3.10", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.94"
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: cargo build --locked
+      - run: npm ci --prefix sdks/typescript --ignore-scripts
+      - run: npm test --prefix sdks/typescript
+      - run: python -m pip install -e 'sdks/python[test]'
+      - run: python -m pytest sdks/python --palomar-binary="$GITHUB_WORKSPACE/target/debug/palomar"
