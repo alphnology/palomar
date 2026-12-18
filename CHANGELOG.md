@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.2](https://github.com/alphnology/palomar/compare/v0.1.1...v0.1.2) - 2026-12-18
+
+### Added
+
+- *(distribution)* publish containers and Homebrew updates ([#40](https://github.com/alphnology/palomar/pull/40))
+- *(core)* add identity checks and domain foundations ([#39](https://github.com/alphnology/palomar/pull/39))
+- *(persistence)* retain status journals and add load diagnostics ([#38](https://github.com/alphnology/palomar/pull/38))
+- *(testing)* add deterministic webhook test controls ([#37](https://github.com/alphnology/palomar/pull/37))
+- *(testing)* add sandbox diagnostics and test-control clients ([#36](https://github.com/alphnology/palomar/pull/36))
+- *(graph)* add booking templates and contract guards
+- *(simulator)* improve chat, Flow interactions and media expiry ([#34](https://github.com/alphnology/palomar/pull/34))
+- *(flows)* add metadata, previews and lifecycle webhooks ([#33](https://github.com/alphnology/palomar/pull/33))
+- *(phone)* add QR images, contact book, storage and usernames ([#31](https://github.com/alphnology/palomar/pull/31))
+- *(graph)* add bidirectional collection paging ([#30](https://github.com/alphnology/palomar/pull/30))
+
 ## [0.1.1](https://github.com/alphnology/palomar/compare/v0.1.0...v0.1.1) - 2026-12-16
 
 ### Added
