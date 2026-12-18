@@ -192,6 +192,7 @@ pub(crate) struct Text {
 }
 #[derive(Debug)]
 pub(crate) struct MessageContext {
+    pub recipient_identity_key_hash: Option<String>,
     pub reply_to: Option<String>,
     pub callback_data: Option<String>,
     /// The business addressed the user by BSUID (`recipient`) rather than phone (`to`).
@@ -472,7 +473,8 @@ impl AppState {
                 return Ok(false);
             };
             let failure =
-                if crate::contacts::is_blocked(db, &message.phone_number_id, &message.wa_id) {
+                if let Some(error) = crate::identity::mismatch(db, &message) { Some(error) }
+                else if crate::contacts::is_blocked(db, &message.phone_number_id, &message.wa_id) {
                     Some(DeliveryError::blocked())
                 } else if let Some((code, _)) = crate::faults::consume(
                     db,
@@ -776,6 +778,7 @@ impl AppState {
             )),
             error: None,
             callback_data: metadata.callback_data,
+            recipient_identity_key_hash: metadata.recipient_identity_key_hash,
             reply_to: metadata.reply_to,
             to_user_id: metadata.to_user_id,
             marketing_lite: metadata.marketing_lite,
@@ -870,6 +873,18 @@ fn deliver_if_ready(
     events: &mut EventBus,
     id: &str,
 ) -> Result<(), EngineError> {
+    if let Some(error) = db
+        .messages
+        .iter()
+        .find(|message| {
+            message.id == id
+                && message.status == MessageStatus::Sent
+                && !ttl_exceeded(message, state.now())
+        })
+        .and_then(|message| crate::identity::mismatch(db, message))
+    {
+        return state.transition(db, events, id, MessageStatus::Failed, Some(error));
+    }
     let blocked = db
         .messages
         .iter()

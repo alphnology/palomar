@@ -534,6 +534,7 @@ impl AppState {
             Outbound {
                 content: Submission::EndpointCompletion,
                 context: MessageContext {
+                    recipient_identity_key_hash: None,
                     reply_to: Some(id.into()),
                     callback_data: None,
                     to_user_id: false,

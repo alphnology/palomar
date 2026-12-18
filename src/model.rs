@@ -24,6 +24,8 @@ pub(crate) struct Db {
     #[serde(skip)]
     pub storage_configuration: BTreeMap<String, palomar_domain::storage::Region>,
     #[serde(skip)]
+    pub identity: crate::identity::State,
+    #[serde(skip)]
     pub usernames: BTreeMap<String, palomar_domain::usernames::State>,
     pub blocked_users: BTreeMap<String, BTreeSet<String>>,
     pub qr_codes: BTreeMap<String, crate::qr::QrCode>,
@@ -120,6 +122,7 @@ impl Db {
             qr_codes: BTreeMap::new(),
             contact_book: BTreeMap::new(),
             storage_configuration: BTreeMap::new(),
+            identity: crate::identity::State::default(),
             usernames: BTreeMap::new(),
             phone_settings: BTreeMap::from([(
                 phone.id.clone(),
@@ -261,6 +264,9 @@ pub(crate) struct Message {
     pub timestamp: String,
     pub error: Option<DeliveryError>,
     pub callback_data: Option<String>,
+    /// Opaque expected identity supplied on the send; absent in older checkpoints.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recipient_identity_key_hash: Option<String>,
     pub reply_to: Option<String>,
     /// Status webhooks differ when a message was sent to a BSUID; absent in older checkpoints.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

@@ -336,7 +336,19 @@ impl Params {
                 "Callback data must contain at most 512 characters.",
             ));
         }
+        let identity_hash = self
+            .string("recipient_identity_key_hash")?
+            .map(str::to_owned);
+        if identity_hash
+            .as_deref()
+            .is_some_and(|hash| !crate::identity::valid_hash(hash))
+        {
+            return Err(EngineError::Parameter(
+                "recipient_identity_key_hash must be a nonempty opaque hash of at most 1024 bytes without whitespace.",
+            ));
+        }
         Ok(MessageContext {
+            recipient_identity_key_hash: identity_hash,
             reply_to,
             callback_data,
             to_user_id: false,

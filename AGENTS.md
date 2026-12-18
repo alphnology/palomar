@@ -34,3 +34,11 @@ Place unit tests beside code and integration tests under `tests/`; name tests af
 ## Commit & Pull Request Guidelines
 
 Adopt Paloma's Conventional Commits: `feat(webhook): add retries`, imperative subjects within 72 characters, and `<type>/<short-kebab>` branches. Sign off and sign commits (`git commit -s -S`). Keep PRs focused; include rationale, relevant issues, reproducible validation, and UI screenshots. Update behavior documentation with code; mark breaking changes.
+
+## Private Workspace Layout
+
+Keep Meta documentation and supporting source resources in `local/meta/`. Put
+temporary logs, reports, screenshots, caches and environments under `local/tmp/`,
+using its named subdirectories. Keep runtime checkpoints and adjacent media in
+`local/state/`; keep durable plans, reviews and backlog entries in their existing
+directories. Read `local/README.md` when present for the full layout. Never commit `local/`.

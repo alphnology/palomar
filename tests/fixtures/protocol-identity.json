@@ -1,0 +1,20 @@
+[
+  {
+    "id": 1,
+    "type": "message_changed",
+    "data": {
+      "waba_id": "1000000000000101",
+      "id": "wamid.identity",
+      "phone_number_id": "1000000000000201",
+      "wa_id": "15551230001",
+      "direction": "outbound",
+      "body": "Statement",
+      "status": "accepted",
+      "timestamp": "1700000000",
+      "error": null,
+      "callback_data": null,
+      "recipient_identity_key_hash": "opaque-fixture",
+      "reply_to": null
+    }
+  }
+]

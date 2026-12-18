@@ -21,6 +21,7 @@ mod faults;
 mod flows;
 mod graph;
 mod http_faults;
+mod identity;
 mod interactive;
 mod live;
 mod media;
@@ -195,6 +196,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/_palomar/sessions/{wa_id}/messages",
             post(control::inbound),
+        )
+        .route(
+            "/_palomar/sessions/{wa_id}/identity",
+            get(control::identity).post(control::identity),
         )
         .route("/_palomar/sessions/{wa_id}/read", post(control::read))
         .route("/_palomar/sessions/{wa_id}/play", post(control::play))

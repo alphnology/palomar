@@ -568,7 +568,7 @@ def main():
         print(f"Pywa compatibility failed ({type(error).__name__}); "
               "check dependencies and the last completed case in the report.", file=sys.stderr)
     report["finished_at"] = datetime.now(timezone.utc).isoformat()
-    path = os.environ.get("PALOMAR_PYWA_REPORT", ROOT / "local/pywa-compatibility-result.json")
+    path = os.environ.get("PALOMAR_PYWA_REPORT", ROOT / "local/tmp/reports/pywa-compatibility-result.json")
     save_report(path, report)
     print(json.dumps(report, indent=2, ensure_ascii=False))
     return 0 if report["status"] == "passed" else 1

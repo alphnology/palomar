@@ -7,7 +7,10 @@ export async function saveReport(
   report,
   path = process.env.PALOMAR_COMPAT_REPORT ??
     fileURLToPath(
-      new URL("../../local/client-compatibility-result.json", import.meta.url),
+      new URL(
+        "../../local/tmp/reports/client-compatibility-result.json",
+        import.meta.url,
+      ),
     ),
 ) {
   const target = resolve(path);
