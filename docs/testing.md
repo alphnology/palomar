@@ -286,3 +286,6 @@ selects a new plan and preserves the original body/signature. Reset cancels pend
 arrivals and clears configuration. Restart drops configuration; scenarios cannot be
 used in live-time or checkpointed instances. These are local transport tests, not
 claims about Meta's delivery probabilities or native timing.
+
+[Portal scenario inspector example](../assets/screenshots/webhook-scenario-inspector.png)
+shows a synthetic browser fixture with a dropped local plan and its separate signed payload.
