@@ -13,6 +13,7 @@ mod contacts;
 mod control;
 mod credentials;
 mod delivery;
+mod diagnostics;
 mod engine;
 mod errors;
 mod events;
@@ -76,6 +77,7 @@ pub fn router(state: AppState) -> Router {
         .merge(ui::routes())
         .route("/health", get(control::health))
         .route("/_palomar/health", get(control::health))
+        .route("/_palomar/diagnostics", get(diagnostics::probe))
         .route("/_palomar/state", get(control::state))
         .route(
             "/_palomar/credentials",

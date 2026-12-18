@@ -15,7 +15,48 @@ duplicate suppression, report errors/retry, and reset isolation. Browser request
 and SSE updates are intercepted fixtures; the Rust router suites separately prove
 actual server transitions, not a combined live browser-to-Rust transport scenario.
 
+## Local test-control clients
+
+The [TypeScript client](../sdks/typescript/README.md) starts an isolated loopback
+server or explicitly attaches to an existing test instance. It provides JSON
+controls and bounded message/status/webhook expectations. Build the server first:
+
+```sh
+cargo build --locked
+npm ci --prefix sdks/typescript
+npm test --prefix sdks/typescript
+```
+
+The package is source-available and unpublished. Expectations observe retained
+state; they do not reconstruct evicted history or provide virtual time.
+
+The [Python client](../sdks/python/README.md) supplies the same synchronous JSON
+controls and function-scoped `palomar`/`palomar_server` pytest fixtures. Select the
+test binary explicitly; fixture teardown stops its owned process even if the test
+fails. Install it in an isolated environment:
+
+```sh
+python3 -m venv local/tmp/venvs/test-controls
+local/tmp/venvs/test-controls/bin/python -m pip install -e 'sdks/python[test]'
+local/tmp/venvs/test-controls/bin/python -m pytest sdks/python \
+  --palomar-binary="$PWD/target/debug/palomar"
+```
+
 ## Fault injection
+
+### Read-only diagnostic probe
+
+`GET /_palomar/diagnostics` explains current callback/subscription configuration,
+retained failed/retrying/queue-full captures and sent messages waiting for offline
+simulated users. Findings include stable codes, owner IDs, counts and typed last
+outcomes. They exclude callback URLs, payload bodies, tokens and PINs.
+
+The response reports bounded observation coverage and omitted findings. Historical
+capture conditions can differ from current configuration; a past successful or
+failed delivery does not establish current reachability. Callback reachability is
+always `unknown`: this operation performs no verification, delivery or configuration
+changes. Ordinary HTTP request logging still applies. Like the other local controls,
+this endpoint is instance-admin tooling, not a tenant permission boundary.
 
 Fail the next two text sends to Ana asynchronously:
 

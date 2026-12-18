@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools==80.9.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "palomar-test-control"
+version = "0.0.0"
+description = "Isolated local Palomar controls and pytest fixtures"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+test = ["pytest==8.4.2"]
+
+[project.entry-points.pytest11]
+palomar = "palomar_test.pytest_plugin"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+palomar_test = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
