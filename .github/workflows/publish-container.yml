@@ -78,6 +78,18 @@ jobs:
           tags: palomar:release-arm64
       - name: Test ARM64 image
         run: sh scripts/container-smoke.sh palomar:release-arm64
+      - name: Choose latest alias
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          latest_release_tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name')
+          if [ "$RELEASE_TAG" = "$latest_release_tag" ]; then
+            echo 'is_latest=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'is_latest=false' >> "$GITHUB_OUTPUT"
+          fi
       - id: metadata
         uses: docker/metadata-action@v5
         with:
@@ -86,8 +98,8 @@ jobs:
             docker.io/alphnology/palomar
           flavor: latest=false
           tags: |
-            type=raw,value=${{ inputs.tag }}
             type=semver,pattern={{version}},value=${{ inputs.tag }}
+            type=raw,value=latest,enable=${{ steps.release.outputs.is_latest }}
       - name: Check Docker Hub publishing configuration
         if: inputs.publish
         env:
