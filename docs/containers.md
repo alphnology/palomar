@@ -1,5 +1,8 @@
 # Containers and distribution
 
+For published images and Homebrew installation, see [Release distribution](distribution.md).
+The commands below build the container from a source checkout.
+
 ```sh
 docker build -t palomar:local .
 docker run --rm -p 127.0.0.1:4590:4590 palomar:local

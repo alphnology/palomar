@@ -2,7 +2,8 @@ name: Release
 
 # Runs when a version tag (v1.2.3) is pushed, e.g. by release-plz merging its release PR.
 # Builds `palomar` with the UI embedded for every platform and attaches the archives plus
-# SHA-256 checksums to the GitHub Release. A manual run builds the same archives without
+# SHA-256 checksums to the GitHub Release, then publishes containers and a tap PR.
+# A manual run builds the same archives without
 # creating a release or uploading anything, to check the build matrix.
 
 on:
@@ -22,6 +23,32 @@ jobs:
       - uses: taiki-e/create-gh-release-action@v1
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
+
+  container:
+    needs: build
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/publish-container.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      tag: ${{ github.ref_name }}
+      publish: true
+    secrets:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+
+  homebrew:
+    needs: build
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/publish-homebrew.yml
+    permissions:
+      contents: read
+    with:
+      tag: ${{ github.ref_name }}
+      publish: true
+    secrets:
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}
 
   build:
     name: build (${{ matrix.target }})

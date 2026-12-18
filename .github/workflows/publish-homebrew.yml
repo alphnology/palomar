@@ -1,0 +1,104 @@
+name: Publish Homebrew formula
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+      publish:
+        type: boolean
+        default: false
+    secrets:
+      GH_TOKEN:
+        required: false
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing stable release tag to generate and test (no tap PR)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-homebrew-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  formula:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          python3 -c 'import os,re; assert re.fullmatch(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", os.environ["RELEASE_TAG"]), "Expected a stable release tag"'
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern '*.tar.gz' --pattern '*.sha256' --dir "$RUNNER_TEMP/release-assets"
+      - name: Generate verified formula
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          python3 scripts/homebrew-formula.py --tag "$RELEASE_TAG" \
+            --assets "$RUNNER_TEMP/release-assets" --output "$RUNNER_TEMP/formula/palomar.rb"
+          ruby -c "$RUNNER_TEMP/formula/palomar.rb"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: homebrew-formula-${{ inputs.tag }}
+          path: ${{ runner.temp }}/formula/palomar.rb
+          if-no-files-found: error
+      - name: Install and test formula
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          brew tap-new --no-git palomar/release-test
+          formula_dir="$(brew --repository)/Library/Taps/palomar/homebrew-release-test/Formula"
+          cp "$RUNNER_TEMP/formula/palomar.rb" "$formula_dir/palomar.rb"
+          brew install palomar/release-test/palomar
+          brew test palomar/release-test/palomar
+      - name: Check tap publishing configuration
+        if: inputs.publish
+        env:
+          TAP_TOKEN: ${{ secrets.GH_TOKEN }}
+        run: |
+          if [ -z "$TAP_TOKEN" ]; then
+            echo '::error::Set GH_TOKEN with access to alphnology/homebrew-tap; see docs/distribution.md.'
+            exit 1
+          fi
+      - name: Check out tap
+        if: inputs.publish
+        uses: actions/checkout@v4
+        with:
+          repository: alphnology/homebrew-tap
+          ref: main
+          path: tap
+          token: ${{ secrets.GH_TOKEN }}
+      - name: Update tap formula
+        if: inputs.publish
+        run: |
+          mkdir -p tap/Formula
+          cp "$RUNNER_TEMP/formula/palomar.rb" tap/Formula/palomar.rb
+      - name: Open tap update PR
+        if: inputs.publish
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.GH_TOKEN }}
+          path: tap
+          add-paths: Formula/palomar.rb
+          base: main
+          branch: feat/palomar-${{ inputs.tag }}
+          signoff: true
+          commit-message: 'chore(palomar): update to ${{ inputs.tag }}'
+          title: 'chore(palomar): update to ${{ inputs.tag }}'
+          body: |
+            Install Palomar ${{ inputs.tag }} from its embedded-UI release binaries.
+            All four archive checksums were verified; the formula was installed and tested on macOS.
+            Release: https://github.com/alphnology/palomar/releases/tag/${{ inputs.tag }}

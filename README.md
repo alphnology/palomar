@@ -60,6 +60,8 @@ docker build -t palomar:local . && docker run --rm -p 127.0.0.1:4590:4590 paloma
 ```
 
 `make run` needs Node 24 for the UI build. Palomar listens on `http://127.0.0.1:4590`.
+See [Release distribution](docs/distribution.md) for Docker Hub/GHCR images, Homebrew installation
+and the publishing setup required to make those channels available.
 
 **2. Point your code at it.** Replace `https://graph.facebook.com` with
 `http://127.0.0.1:4590` and use the seeded resources:

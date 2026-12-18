@@ -1,0 +1,124 @@
+name: Publish container
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+      publish:
+        type: boolean
+        default: false
+    secrets:
+      DOCKERHUB_USERNAME:
+        required: false
+      DOCKERHUB_TOKEN:
+        required: false
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing stable release tag to build and smoke-test (no push)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: publish-container-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and verify Linux release binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          python3 -c 'import os,re; assert re.fullmatch(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", os.environ["RELEASE_TAG"]), "Expected a stable release tag"'
+          mkdir -p "$RUNNER_TEMP/image" "$RUNNER_TEMP/archives"
+          for arch in amd64 arm64; do
+            case "$arch" in
+              amd64) target=x86_64-unknown-linux-musl ;;
+              arm64) target=aarch64-unknown-linux-musl ;;
+            esac
+            stem="palomar-$RELEASE_TAG-$target"
+            gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+              --pattern "$stem.tar.gz" --pattern "$stem.sha256" --dir "$RUNNER_TEMP/archives"
+            (cd "$RUNNER_TEMP/archives" && sha256sum --check "$stem.sha256")
+            mkdir -p "$RUNNER_TEMP/image/$arch"
+            tar -xzf "$RUNNER_TEMP/archives/$stem.tar.gz" -C "$RUNNER_TEMP/image/$arch" palomar
+          done
+          cp Dockerfile.release "$RUNNER_TEMP/image/Dockerfile"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Load AMD64 image
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ runner.temp }}/image
+          platforms: linux/amd64
+          load: true
+          tags: palomar:release-amd64
+      - name: Test AMD64 image
+        run: sh scripts/container-smoke.sh palomar:release-amd64
+      - name: Load ARM64 image
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ runner.temp }}/image
+          platforms: linux/arm64
+          load: true
+          tags: palomar:release-arm64
+      - name: Test ARM64 image
+        run: sh scripts/container-smoke.sh palomar:release-arm64
+      - id: metadata
+        uses: docker/metadata-action@v5
+        with:
+          images: |
+            ghcr.io/${{ github.repository }}
+            docker.io/alphnology/palomar
+          flavor: latest=false
+          tags: |
+            type=raw,value=${{ inputs.tag }}
+            type=semver,pattern={{version}},value=${{ inputs.tag }}
+      - name: Check Docker Hub publishing configuration
+        if: inputs.publish
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [ -z "$DOCKERHUB_USERNAME" ] || [ -z "$DOCKERHUB_TOKEN" ]; then
+            echo '::error::Set DOCKERHUB_USERNAME and DOCKERHUB_TOKEN; see docs/distribution.md.'
+            exit 1
+          fi
+      - name: Log in to Docker Hub
+        if: inputs.publish
+        uses: docker/login-action@v3
+        with:
+          registry: docker.io
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Log in to GHCR
+        if: inputs.publish
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build manifest and publish tested images
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ runner.temp }}/image
+          platforms: linux/amd64,linux/arm64
+          push: ${{ inputs.publish || false }}
+          tags: ${{ steps.metadata.outputs.tags }}
+          labels: ${{ steps.metadata.outputs.labels }}
+          provenance: true
+          sbom: true
