@@ -4,6 +4,85 @@ Inject failures, tune timing at runtime, and check real SDKs against the emulato
 For ready-made pytest and Node loops, see the
 [agent skill recipes](../skills/palomar/references/recipes.md).
 
+## Checkpoint size and latency baseline
+
+Run the manual diagnostic with an optimized build:
+
+```sh
+mkdir -p local/tmp/reports
+PALOMAR_PERSIST_BENCHMARK_OUT=local/tmp/reports/persistence-baseline.json \
+  cargo test --release --locked --test persistence_benchmark -- --ignored --nocapture
+```
+
+The diagnostic seeds fixed-clock synthetic text conversations at 0, 128, 512 and
+1024 retained messages, plus a saturated 1024-message case with 4096-byte bodies.
+It reports manifest bytes and five samples of changed saves, unchanged saves and
+restores, summarized as minimum/median/maximum milliseconds. Restored message
+counts and bodies are checked for every case. Temporary checkpoints are cleaned up.
+The output path is optional; the complete JSON report also appears in stdout.
+
+Changed saves include state capture, JSON serialization, fingerprinting, file sync
+and atomic replacement. Unchanged saves still capture/serialize/hash but can skip
+replacement. Restore includes schema/reference validation and committing restored
+state. Measurements use warm caches and direct save calls; fixture creation, HTTP
+setup, worker scheduling/debounce and media blobs are excluded. The checkpoint
+worker's save cadence is described in [configuration](configuration.md#persistence).
+
+The test is ignored during ordinary test runs and has no latency thresholds.
+Compare results on the same host, build mode and workload when assessing a storage
+change or adding retained history. These observations do not establish crash
+recovery guarantees or cold-cache/media performance.
+
+## Sustained persistence load
+
+Build the release server, then run the standalone Python 3.10+ diagnostic:
+
+```sh
+cargo build --release --locked
+mkdir -p local/tmp/reports
+python3 -B scripts/persistence-load.py --output local/tmp/reports/persistence-load.json
+```
+
+This starts isolated loopback servers with temporary state. By default it runs two
+paired repetitions of persistence enabled/disabled at 1, 8 and 32 concurrent HTTP
+clients with 256-byte and 4096-byte inbound texts. Each measured interval lasts
+12 seconds, after filling the 1024-message retention window. It also tests 64 MiB
+of retained media at the highest concurrency and body size, then abruptly kills
+one persisted server to inspect the last completed checkpoint. The full run takes
+about six minutes plus setup and restore. It never connects to an external service.
+
+For larger UTF-8 manifests at the 4096-character text limit, run a separate case:
+
+```sh
+python3 -B scripts/persistence-load.py --unicode-text --body-characters 4096 \
+  --clients 32 --repeats 1 --output local/tmp/reports/persistence-load-unicode.json
+```
+
+ASCII uses one byte per character; this variant fills the text with four-byte
+Unicode code points after a short sequence marker. Its `body_bytes` report field
+is null because the marker length varies; `body_characters` remains exact.
+
+The report includes throughput, sampled request latency, observed manifest
+replacements/logical rewrite bytes, checkpoint age, requests ahead of the durable
+checkpoint, sampled server RSS, shutdown and restart readiness. Graceful restart
+must preserve the retained messages exactly. Crash restart must match the last
+checkpoint; the report separately counts live retained messages missing from that
+checkpoint and saved messages already evicted from the live window. Earlier evicted
+messages are intentionally outside retention. Retained media downloads are verified
+by SHA-256 after restart. Failures abort the diagnostic;
+partial results remain in the output file. There are no performance thresholds.
+
+The load is closed-loop with one Python thread/connection per client. Latency is
+sampled every 16 requests; driver CPU/GIL, socket handling and host contention can
+limit throughput. The observer polls every 100 ms and parses changed manifests,
+so rewrite counts are sampled and exclude the final shutdown save. Request
+watermarks become upper bounds if a worker's messages have all been evicted from
+the saved window. RSS is sampled once per second and can miss transient peaks.
+Restart readiness includes process startup and polling. These warm-filesystem,
+inbound-only measurements do not model outbound status/retry traffic, cold storage,
+physical write amplification, or power-loss durability. Compare the paired results
+alongside the direct save/restore benchmark before choosing a storage format.
+
 ## Voice playback coverage
 
 `tests/media_messages.rs` covers ownership, online state, receipt ordering, and

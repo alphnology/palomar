@@ -586,10 +586,79 @@ function rich(value: unknown): value is RichContent {
     )
   );
 }
+function statusJournal(
+  value: unknown,
+  direction: unknown,
+  status: unknown,
+  errorCode: unknown,
+): boolean {
+  if (
+    !record(value) ||
+    typeof value.complete !== "boolean" ||
+    !Array.isArray(value.entries) ||
+    value.entries.length < 1 ||
+    value.entries.length > 5
+  )
+    return false;
+  const next: Record<string, string[]> = {
+    accepted: ["sent", "failed"],
+    sent: ["delivered", "failed"],
+    delivered: ["read"],
+    read: ["played"],
+    played: [],
+    failed: [],
+  };
+  if (
+    !value.entries.every(
+      (entry: unknown) =>
+        record(entry) &&
+        typeof entry.status === "string" &&
+        Object.hasOwn(next, entry.status) &&
+        integer(entry.timestamp) &&
+        entry.timestamp >= 0 &&
+        typeof entry.origin === "string" &&
+        ["transition", "recovery"].includes(entry.origin) &&
+        (entry.error_code === undefined ||
+          (integer(entry.error_code) && entry.error_code >= 0)) &&
+        (entry.status === "failed" || entry.error_code === undefined) &&
+        (entry.origin !== "recovery" ||
+          (entry.status === "failed" && entry.error_code === 131000)) &&
+        (direction !== "inbound" ||
+          ["delivered", "read"].includes(String(entry.status))),
+    )
+  )
+    return false;
+  const entries = value.entries as Record<string, unknown>[];
+  if (
+    value.complete &&
+    entries[0]!.status !== (direction === "outbound" ? "accepted" : "delivered")
+  )
+    return false;
+  if (
+    entries.some(
+      (entry, index) =>
+        index > 0 &&
+        !next[String(entries[index - 1]!.status)]!.includes(
+          String(entry.status),
+        ),
+    )
+  )
+    return false;
+  const last = entries[entries.length - 1]!;
+  return last.status === status && last.error_code === errorCode;
+}
 function message(value: unknown): value is Message {
   if (!record(value)) return false;
   const error = value.error;
+  const errorCode = record(error) ? error.code : undefined;
   return (
+    (value.status_journal === undefined ||
+      statusJournal(
+        value.status_journal,
+        value.direction,
+        value.status,
+        errorCode,
+      )) &&
     typeof value.id === "string" &&
     typeof value.phone_number_id === "string" &&
     typeof value.wa_id === "string" &&

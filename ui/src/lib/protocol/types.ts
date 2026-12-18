@@ -337,7 +337,18 @@ export type RichContent =
   /** The user's own number, shared by tapping a request_contact_info button. */
   | { type: "contact_share"; data: { wa_id: string } }
   | { type: "button"; data: ButtonReply };
+export interface StatusJournal {
+  complete: boolean;
+  entries: {
+    status: MessageStatus;
+    timestamp: number;
+    origin: "transition" | "recovery";
+    error_code?: number;
+  }[];
+}
 export interface Message {
+  /** Local observations in recording order; older records can omit the journal. */
+  status_journal?: StatusJournal;
   waba_id?: string;
   id: string;
   phone_number_id: string;

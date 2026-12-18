@@ -319,3 +319,64 @@ it("rejects malformed local callback scenario metadata", () => {
     ).toThrow();
   }
 });
+
+it("accepts observed journals and rejects inconsistent or oversized histories", () => {
+  const samples = JSON.parse(
+    readFileSync(
+      new URL(
+        "../../tests/fixtures/protocol-status-journal.json",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  ) as { data: Record<string, unknown> }[];
+  const sample = samples[0]!;
+  expect(() => parseEvent(JSON.stringify(sample))).not.toThrow();
+  const entry = { status: "sent", timestamp: 1700000005, origin: "transition" };
+  for (const journal of [
+    null,
+    {},
+    { complete: true, entries: [] },
+    { complete: false, entries: Array(6).fill(entry) },
+    { complete: true, entries: [entry] },
+    { complete: false, entries: [{ ...entry, origin: "recovery" }] },
+    { complete: false, entries: [{ ...entry, origin: ["transition"] }] },
+    { complete: false, entries: [{ ...entry, timestamp: "1700000005" }] },
+    { complete: false, entries: [entry, entry] },
+    { complete: false, entries: [{ ...entry, error_code: 100 }] },
+  ]) {
+    expect(() =>
+      parseEvent(
+        JSON.stringify({
+          ...sample,
+          data: { ...sample.data, status_journal: journal },
+        }),
+      ),
+    ).toThrow();
+  }
+  const recovery = {
+    ...sample,
+    data: {
+      ...sample.data,
+      status: "failed",
+      error: {
+        code: 131000,
+        title: "Restarted",
+        message: "Restarted",
+        error_data: { details: "Interrupted" },
+      },
+      status_journal: {
+        complete: false,
+        entries: [
+          {
+            status: "failed",
+            timestamp: 1700000020,
+            origin: "recovery",
+            error_code: 131000,
+          },
+        ],
+      },
+    },
+  };
+  expect(() => parseEvent(JSON.stringify(recovery))).not.toThrow();
+});

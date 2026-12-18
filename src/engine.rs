@@ -757,6 +757,7 @@ impl AppState {
         direction: Direction,
         content: MessageContent,
     ) -> Message {
+        let timestamp = self.now();
         Message {
             waba_id: waba.into(),
             id: self.message_id(),
@@ -769,7 +770,10 @@ impl AppState {
             } else {
                 MessageStatus::Delivered
             },
-            timestamp: self.now().to_string(),
+            timestamp: timestamp.to_string(),
+            status_journal: Some(palomar_domain::messages::history::Journal::started(
+                direction, timestamp,
+            )),
             error: None,
             callback_data: metadata.callback_data,
             reply_to: metadata.reply_to,
@@ -813,7 +817,14 @@ impl AppState {
         ) {
             message.read_due = None;
         }
-        let timestamp = self.now().to_string();
+        let observed_at = self.now();
+        message
+            .record_status(
+                observed_at,
+                palomar_domain::messages::history::Origin::Transition,
+            )
+            .map_err(|_| EngineError::Internal("Message status journal is inconsistent."))?;
+        let timestamp = observed_at.to_string();
         let webhook = self.capture(
             db,
             &timestamp,
