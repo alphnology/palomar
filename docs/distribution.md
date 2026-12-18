@@ -17,11 +17,14 @@ needed) before publishing the same multi-platform image to Docker Hub at
 `alphnology/palomar` and GHCR at `ghcr.io/alphnology/palomar`. The release binary
 contains the portal and simulator; the image runs as UID/GID 65532.
 
-Both registries receive `vX.Y.Z` and `X.Y.Z` tags. There is no mutable `latest` tag.
-For a version that has been published:
+Both registries receive `X.Y.Z` tags without the Git release tag's `v` prefix.
+The latest GitHub release also receives the mutable `latest` alias; rerunning an
+older release does not move that alias backward. For a published version:
 
 ```sh
 docker run --rm -p 127.0.0.1:4590:4590 alphnology/palomar:X.Y.Z
+# Or use the latest published release:
+docker run --rm -p 127.0.0.1:4590:4590 alphnology/palomar:latest
 # Or pull the same release from GHCR:
 docker run --rm -p 127.0.0.1:4590:4590 ghcr.io/alphnology/palomar:X.Y.Z
 ```
