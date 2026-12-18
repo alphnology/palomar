@@ -92,6 +92,14 @@ fn samples() -> Vec<EventKind> {
         waba: true,
         field: Some("messages".into()),
     });
+    webhook.status = crate::webhook::CaptureStatus::Dropped;
+    webhook.scenario = Some(crate::scenarios::Plan {
+        seed: 42,
+        sequence: 1,
+        delay_ms: 25,
+        copies: 0,
+        dropped: true,
+    });
     let fault = crate::faults::Fault {
         waba_id: Some(WABA_ID.into()),
         id: "2000000000000003".into(),

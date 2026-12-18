@@ -92,7 +92,7 @@ impl AppState {
                 events.publish(EventKind::MessageChanged(message.clone()));
             }
             if indicator.is_some() {
-                let deadline = Instant::now() + Duration::from_secs(25);
+                let deadline = self.inner.scheduler.now() + Duration::from_secs(25);
                 if let Some(entry) = db
                     .typing
                     .iter_mut()
@@ -121,6 +121,11 @@ impl AppState {
     }
 
     pub(crate) fn wake_activity(&self) {
+        {
+            let mut epoch = self.inner.engine.activity_epoch.lock();
+            epoch.cancel();
+            *epoch = self.inner.shutdown.child_token();
+        }
         if !self
             .inner
             .engine
@@ -128,9 +133,12 @@ impl AppState {
             .swap(true, Ordering::Relaxed)
         {
             let state = self.clone();
+            let job = self.inner.scheduler.job();
             self.inner.engine.tasks.spawn(async move {
+                let _job = job;
                 state.activity_loop().await;
             });
+            return;
         }
         self.inner.engine.activity_changed.notify_one();
     }
@@ -139,7 +147,7 @@ impl AppState {
     /// loop and its sleep can never disagree about which reads are eligible.
     /// Neither typing nor deadlines are checkpointed; reads persist via their webhooks.
     fn run_due_activity(&self, db: &mut Db, events: &mut EventBus) -> Option<Instant> {
-        let now = Instant::now();
+        let now = self.inner.scheduler.now();
         let expired: Vec<_> = db
             .typing
             .iter()
@@ -181,23 +189,41 @@ impl AppState {
     }
 
     async fn activity_loop(&self) {
+        let mut wake = None;
         loop {
             let changed = self.inner.engine.activity_changed.notified();
+            let epoch = self.inner.engine.activity_epoch.lock().clone();
             let deadline = self.locked(|db, events| {
                 if self.inner.shutdown.is_cancelled() {
                     return None;
                 }
                 self.run_due_activity(db, events)
             });
+            let sleeping =
+                deadline.map(|deadline| self.inner.scheduler.cancellable(deadline, &epoch));
+            drop(wake.take());
+            let idle = deadline.is_none().then(|| self.inner.scheduler.park());
             tokio::select! {
                 biased;
                 () = self.inner.shutdown.cancelled() => return,
                 () = changed => {},
-                () = async {
-                    if let Some(deadline) = deadline { tokio::time::sleep_until(deadline).await; }
-                    else { std::future::pending::<()>().await; }
-                } => {}
+                tick = async {
+                    if let Some(sleeping) = sleeping { sleeping.await }
+                    else { std::future::pending().await }
+                } => match tick {
+                    Ok(tick) => wake = Some(tick),
+                    Err(crate::scheduler::Error::Cancelled) => {},
+                    Err(_) => {
+                        let _park = self.inner.scheduler.park();
+                        tokio::select! {
+                            biased;
+                            () = self.inner.shutdown.cancelled() => return,
+                            () = self.inner.engine.activity_changed.notified() => {},
+                        }
+                    }
+                },
             }
+            drop(idle);
         }
     }
 }

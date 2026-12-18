@@ -540,7 +540,14 @@
         "X-Hub-Signature-256": "sha256=d07889ed84c2f82a2c32115029e2eea6ac9aa4646dcec98ded3550e82aaab7f2"
       },
       "id": "hook.fixture",
-      "status": "no_endpoint",
+      "scenario": {
+        "copies": 0,
+        "delay_ms": 25,
+        "dropped": true,
+        "seed": 42,
+        "sequence": 1
+      },
+      "status": "dropped",
       "test": {
         "field": "messages",
         "scenario": "received",

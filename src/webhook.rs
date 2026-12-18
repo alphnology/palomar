@@ -25,6 +25,9 @@ pub(crate) struct Webhook {
     pub endpoint: Option<String>,
     pub attempts: Vec<Attempt>,
     pub total_attempts: u64,
+    /// Local delivery choices, excluded from signed callback bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scenario: Option<crate::scenarios::Plan>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub test: Option<crate::webhook_console::TestEvent>,
     /// Which subscription a `not_subscribed` capture lacks; absent for other statuses and in
@@ -61,6 +64,7 @@ pub(crate) enum CaptureStatus {
     Delivered,
     Failed,
     QueueFull,
+    Dropped,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -69,6 +73,9 @@ pub(crate) struct Attempt {
     pub number: u64,
     pub timestamp: String,
     pub duration_ms: u64,
+    /// Zero-based copy index, present only for an injected scenario.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scenario_copy: Option<u8>,
     pub status_code: Option<u16>,
     pub error: Option<crate::transport::TransportError>,
 }
@@ -182,6 +189,7 @@ impl Webhook {
             endpoint: None,
             attempts: Vec::new(),
             total_attempts: 0,
+            scenario: None,
             test: None,
             missing_subscription: None,
             destination: None,

@@ -46,6 +46,8 @@ pub(super) const FIELDS: &[Field] = &[
             "read",
             "failed",
             "call_permission_reply",
+            "user_changed_number",
+            "user_changed_user_id",
         ],
     ),
     field(

@@ -391,6 +391,7 @@ export interface Fault {
   mode: "sync" | "async";
 }
 export interface Attempt {
+  scenario_copy?: number;
   number: number;
   timestamp: string;
   duration_ms: number;
@@ -416,7 +417,15 @@ export interface Webhook {
     | "retrying"
     | "delivered"
     | "failed"
-    | "queue_full";
+    | "queue_full"
+    | "dropped";
+  scenario?: {
+    seed: number;
+    sequence: number;
+    delay_ms: number;
+    copies: number;
+    dropped: boolean;
+  };
   /** Which subscription a `not_subscribed` capture lacks. */
   missing_subscription?: { waba: boolean; field?: string };
   endpoint: string | null;

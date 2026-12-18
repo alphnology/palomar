@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
+import { createHmac } from "node:crypto";
 import { resolve, sep } from "node:path";
 import {
   sample as flowSample,
@@ -4982,4 +4983,79 @@ test("booking details open by keyboard with frozen text and safe links", async (
   await expect(dialog).toHaveCount(0);
   await expect(open).toBeFocused();
   expect(controls).toEqual([]);
+});
+
+test("webhook journal labels local scenario plans outside signed payloads", async ({
+  page,
+}) => {
+  const hook: Webhook = {
+    id: "webhook.scenario-example",
+    waba_id: "1000000000000101",
+    timestamp: "1700000000",
+    status: "dropped",
+    endpoint: "http://127.0.0.1:3000/webhook",
+    headers: { "X-Hub-Signature-256": `sha256=${"0".repeat(64)}` },
+    body: JSON.stringify({
+      object: "whatsapp_business_account",
+      entry: [
+        {
+          id: "1000000000000101",
+          changes: [
+            {
+              field: "messages",
+              value: {
+                messaging_product: "whatsapp",
+                metadata: {
+                  display_phone_number: "+1 555-010-0001",
+                  phone_number_id: "1000000000000201",
+                },
+                contacts: [{ profile: { name: "Ana" }, wa_id: "15551230001" }],
+                messages: [
+                  {
+                    from: "15551230001",
+                    id: "wamid.example",
+                    timestamp: "1700000000",
+                    type: "text",
+                    text: { body: "Scenario example" },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    }),
+    total_attempts: 0,
+    attempts: [],
+    scenario: { seed: 42, sequence: 1, copies: 0, delay_ms: 25, dropped: true },
+  };
+  hook.headers["X-Hub-Signature-256"] =
+    `sha256=${createHmac("sha256", "browser-fixture-secret").update(hook.body).digest("hex")}`;
+  await useSnapshot(page, {
+    ...snapshot,
+    data: { ...snapshot.data, webhooks: [hook] },
+  });
+  await page.goto("/portal/wabas/1000000000000101/webhooks");
+  const journal = page.locator(".webhook-panel");
+  await expect(
+    journal.getByText("Local scenario", { exact: false }),
+  ).toBeVisible();
+  const status = journal.getByRole("combobox", { name: /^Status/ });
+  await status.focus();
+  await status.selectOption("dropped");
+  await expect(status).toBeFocused();
+  await expect(journal.getByText("seed 42", { exact: false })).toBeVisible();
+  await expect(
+    journal.getByRole("button", { name: "Redeliver", exact: true }),
+  ).toBeEnabled();
+  await journal
+    .getByLabel("Show the exact signed bytes", { exact: false })
+    .check();
+  const body = journal.getByLabel(`Body of ${hook.id}`);
+  await expect(body).toHaveText(hook.body);
+  await expect(body).not.toContainText("scenario");
+  await page.setViewportSize({ width: 1200, height: 1000 });
+  await journal.screenshot({
+    path: test.info().outputPath("webhook-scenario-inspector.png"),
+  });
 });

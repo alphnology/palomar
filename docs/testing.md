@@ -210,3 +210,82 @@ in SSE snapshots. Inspect them through the HTTP controls; existing portal fault
 panels manage outbound-message faults only. Media upload/download bytes, product
 catalog contents, Graph writes, and arbitrary response bodies/headers are outside
 this supported fault subset.
+
+## Manual business time
+
+Start an isolated instance with `palomar --manual-time --manual-time-start 1000`.
+The optional start value is Unix seconds (otherwise the startup clock supplies it).
+Business time starts at elapsed zero and moves only through these local controls:
+
+| Control | JSON body | Effect |
+|---|---|---|
+| `GET /_palomar/time` | none | Mode, wall seconds, elapsed milliseconds and timer counts |
+| `POST /_palomar/time/advance` | `{"to_ms":20000}` | Advance to an absolute elapsed millisecond target |
+| `POST /_palomar/time/drain` | `{}` | Run queued business deadlines until idle or a budget stops the run |
+
+Both writes accept `max_steps` (1–1024, default 256). Commands advance at most
+31 days and spend at most 500 ms waiting for jobs to settle. Check `completed` and
+`stop_reason`: a step budget, active external I/O, or timer capacity can leave work
+unfinished. Retry the same absolute target after settlement; time cannot regress.
+Concurrent advances are rejected. Timer capacity is 4096; exhaustion is reported
+until reset. Drain means scheduled work is idle; an offline user's undelivered
+message can still be waiting for an external action.
+
+Message transitions, automatic reads, typing expiry, template review, callback
+retry backoff and call deadlines use this clock. Due work commits at its deadline
+before the next deadline runs, including callbacks it creates. Wall timestamps,
+service windows and signed URL expiry use the same business time. Real network
+requests, request timeouts, Graph HTTP fault delays, startup and shutdown retain
+real deadlines. A blocked callback can therefore return `completed:false`.
+
+Reset cancels queued work and clears timer failures but preserves monotonic elapsed
+time. Manual mode is transient: checkpoints and `--persist` are unsupported, and a
+restart creates a fresh clock. Live instances reject advance/drain; runtime clock
+switching is not supported.
+
+Owned SDK processes accept TypeScript `{ manualTime: true, timeOriginSeconds: 1000 }`
+or Python `manual_time=True, time_origin_seconds=1000`. Use the clients' generic
+`request` method for these controls; polling helpers do not advance time implicitly.
+
+## Seeded callback scenarios
+
+Manual-time instances support `GET/PUT/DELETE /_palomar/scenarios`. Configure a finite
+batch before generating inputs:
+
+```json
+{"seed":42,"captures":20,"drop_bps":2500,"duplicate_bps":5000,"max_delay_ms":1000}
+```
+
+`seed` is an unsigned 32-bit integer. Probabilities are basis points (0–10000,
+10000 means always); delay is selected from 0 through `max_delay_ms`
+(0–60000). `captures` is 1–1000, default 100; other knobs default to zero.
+Choices use SplitMix64 with three draws per eligible capture: loss, duplication,
+then delay. Matching seed/configuration and serialized eligible input order produce
+matching plans. Concurrent callers must control their request acceptance order.
+
+A capture is eligible only after callback/subscription checks and acquisition of a
+delivery permit. Ineligible captures do not consume the batch. Loss suppresses the
+whole run immediately: the local capture becomes `dropped`, with zero attempts and
+no retry. This does not reject a Graph send or alter message status. Other captures
+wait their selected initial delay and produce one or two copies. Latency can reorder
+arrivals across captures without reversing message transitions or rewriting their
+original timestamps. Copies of one capture run sequentially; each gets the normal
+bounded retry budget. Delivery succeeds if any copy succeeds. A failed extra copy
+does not undo an earlier success; attempts record their zero-based `scenario_copy`.
+
+Capture `scenario` metadata records the seed, batch sequence, delay, copy count and
+loss decision. It appears in local controls, SSE and the portal inspector, outside
+the immutable signed body and callback headers. Diagnostics expose configuration,
+remaining budget and retained loss findings. No test metadata is sent to receivers.
+The same 32 delivery permits bound queued/delayed runs; no extra worker pool is
+created. A duplicate batch can make at most twice the normal request attempts.
+
+Exhaustion restores normal delivery. Replacing or deleting configuration affects
+future eligible captures; queued runs keep their selected plans. Manual redelivery
+selects a new plan and preserves the original body/signature. Reset cancels pending
+arrivals and clears configuration. Restart drops configuration; scenarios cannot be
+used in live-time or checkpointed instances. These are local transport tests, not
+claims about Meta's delivery probabilities or native timing.
+
+[Portal scenario inspector example](../assets/screenshots/webhook-scenario-inspector.png)
+shows a synthetic browser fixture with a dropped local plan and its separate signed payload.

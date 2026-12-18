@@ -1,5 +1,13 @@
 # Webhooks
 
+The webhook tester supports `messages` scenarios `user_changed_number` and
+`user_changed_user_id`, using Meta's two system-message privacy shapes. These are
+explicit synthetic samples: they preserve simulator sessions, routing identities,
+service windows and accepted message history. The number-hidden variant contains
+no `from`, `wa_id` or contacts block. Parent BSUID enrollment is not modeled.
+Actual number migration and BSUID alias resolution remain pending; these test
+events do not claim that a user's identity has changed in the live emulator.
+
 ## Webhook delivery
 
 Start the included local receiver in a separate terminal:

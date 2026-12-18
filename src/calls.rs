@@ -271,13 +271,16 @@ impl AppState {
     fn spawn_business_connect(&self, call_id: String) {
         let state = self.clone();
         let epoch = self.inner.engine.epoch.lock().clone();
-        let due = tokio::time::Instant::now() + CONNECT_DELAY;
+        let due = self.inner.scheduler.now() + CONNECT_DELAY;
+        let job = self.inner.scheduler.job();
+        let sleeping = self.inner.scheduler.cancellable(due, &epoch);
         self.inner.engine.tasks.spawn(async move {
-            tokio::select! {
+            let _job = job;
+            let _tick = tokio::select! {
                 biased;
                 () = epoch.cancelled() => return,
-                () = tokio::time::sleep_until(due) => {}
-            }
+                tick = sleeping => match tick { Ok(tick) => tick, Err(_) => return },
+            };
             let result = state.mutate(|db, events| -> Result<(), EngineError> {
                 let Some(call) = db.calls.iter().find(|call| call.id == call_id).cloned() else {
                     return Ok(());
@@ -324,13 +327,16 @@ impl AppState {
     fn spawn_ring_timeout(&self, call_id: String) {
         let state = self.clone();
         let epoch = self.inner.engine.epoch.lock().clone();
-        let due = tokio::time::Instant::now() + Duration::from_secs(RING_TIMEOUT_SECONDS);
+        let due = self.inner.scheduler.now() + Duration::from_secs(RING_TIMEOUT_SECONDS);
+        let job = self.inner.scheduler.job();
+        let sleeping = self.inner.scheduler.cancellable(due, &epoch);
         self.inner.engine.tasks.spawn(async move {
-            tokio::select! {
+            let _job = job;
+            let _tick = tokio::select! {
                 biased;
                 () = epoch.cancelled() => return,
-                () = tokio::time::sleep_until(due) => {}
-            }
+                tick = sleeping => match tick { Ok(tick) => tick, Err(_) => return },
+            };
             let result = state.mutate(|db, events| {
                 let Some(mut call) = db.calls.iter().find(|call| call.id == call_id).cloned()
                 else {

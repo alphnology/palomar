@@ -248,15 +248,18 @@ impl AppState {
         let state = self.clone();
         let id = template.id.clone();
         let revision = template.revision;
-        let deadline = tokio::time::Instant::now()
+        let deadline = self.inner.scheduler.now()
             + std::time::Duration::from_millis(self.settings().template_review_delay_ms);
+        let job = self.inner.scheduler.job();
+        let sleeping = self.inner.scheduler.cancellable(deadline, &epoch);
         self.inner.engine.tasks.spawn(async move {
+            let _job = job;
             let _permit = permit;
-            tokio::select! {
+            let _tick = tokio::select! {
                 biased;
                 () = epoch.cancelled() => return,
-                () = tokio::time::sleep_until(deadline) => {}
-            }
+                tick = sleeping => match tick { Ok(tick) => tick, Err(_) => return },
+            };
             if let Err(error) = state.auto_review(&id, revision, &epoch) {
                 tracing::error!(%error, "template review failed");
             }

@@ -50,3 +50,5 @@ history and do not reconstruct historical transitions. There is no SSE cursor or
 virtual-time API. Use predicates scoped to the intended phone/user/direction,
 especially when tests share an explicitly attached instance. Cancellation is
 available through `AbortSignal`.
+
+Owned processes support manual business time; see [testing controls](../../docs/testing.md#manual-business-time). Advance or drain explicitly through `request`; polling does not advance time.

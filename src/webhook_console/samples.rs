@@ -47,6 +47,63 @@ pub(super) struct TestCommand {
     flow_id: Option<String>,
 }
 impl TestCommand {
+    fn message_value(&self, db: &Db, id: &str, timestamp: &str) -> Result<Value, EngineError> {
+        let phone = self.phone_number_id.as_ref().ok_or(EngineError::Missing(
+            "Choose a business phone for message tests.",
+        ))?;
+        let mut value =
+            json!({"messaging_product":"whatsapp", "metadata":crate::webhook::metadata(db,phone)});
+        // Same BSUID rules as live webhooks: a failed status to a phone number
+        // carries neither contacts nor recipient_user_id.
+        let user_id = db.user_id(&self.waba_id, TEST_USER);
+        let contacts =
+            json!([{"profile":{"name":"Palomar test user"},"wa_id":TEST_USER,"user_id":user_id}]);
+        if matches!(
+            self.scenario.as_str(),
+            "user_changed_number" | "user_changed_user_id"
+        ) {
+            let current =
+                palomar_domain::bsuid::derive(db.bsuid_scope(&self.waba_id), "15551239999")?;
+            let notice = if self.scenario == "user_changed_number" {
+                palomar_domain::user_changes::Notice::number(
+                    TEST_USER,
+                    "15551239999",
+                    "Palomar test user",
+                    user_id.as_deref(),
+                    Some(&current),
+                )?
+            } else {
+                palomar_domain::user_changes::Notice::user_id(user_id.as_deref(), &current)?
+            };
+            let mut message = serde_json::to_value(notice)
+                .map_err(|_| EngineError::Internal("System notice serialization failed."))?;
+            message["id"] = json!(format!("wamid.test.{id}"));
+            message["timestamp"] = json!(timestamp);
+            message["type"] = json!("system");
+            value["messages"] = json!([message]);
+        } else if self.scenario == "received" {
+            value["contacts"] = contacts;
+            value["messages"] = json!([{"from":TEST_USER,"from_user_id":user_id,"id":format!("wamid.test.{id}"),"timestamp":timestamp,"type":"text","text":{"body":"Hello from the Palomar webhook tester"}}]);
+        } else if self.scenario == "call_permission_reply" {
+            // The user allows calls for 7 days in answer to a request.
+            let expires =
+                seconds(timestamp)? + palomar_domain::call_permissions::PERMISSION_SECONDS;
+            value["contacts"] = contacts;
+            value["messages"] = json!([{"from":TEST_USER,"from_user_id":user_id,"id":format!("wamid.test.{id}"),"timestamp":timestamp,"type":"interactive",
+                        "context":{"from":metadata_number(db, phone),"id":"wamid.test.call_permission_request"},
+                        "interactive":{"type":"call_permission_reply","call_permission_reply":{"response":"accept","is_permanent":false,"expiration_timestamp":expires.to_string(),"response_source":"user_action"}}}]);
+        } else {
+            let mut status = json!({"id":format!("wamid.test.{id}"),"recipient_id":TEST_USER,"status":self.scenario,"timestamp":timestamp});
+            if self.scenario == "failed" {
+                status["errors"] = json!([{"code":131_026,"title":"Message undeliverable","message":"Message undeliverable","error_data":{"details":"Synthetic test failure"}}]);
+            } else {
+                status["recipient_user_id"] = json!(user_id);
+                value["contacts"] = contacts;
+            }
+            value["statuses"] = json!([status]);
+        }
+        Ok(value)
+    }
     /// The chosen phone and Flow must belong to the test WABA.
     fn check_owners(&self, db: &Db, flow: Option<&str>) -> Result<(), EngineError> {
         if self.phone_number_id.as_ref().is_some_and(|phone| {
@@ -96,38 +153,7 @@ impl TestCommand {
             "This webhook field has no verified payload builder yet.",
         ))?;
         let value = match field {
-            WebhookField::Messages => {
-                let phone = self.phone_number_id.as_ref().ok_or(EngineError::Missing(
-                    "Choose a business phone for message tests.",
-                ))?;
-                let mut value = json!({"messaging_product":"whatsapp", "metadata":crate::webhook::metadata(db,phone)});
-                // Same BSUID rules as live webhooks: a failed status to a phone number
-                // carries neither contacts nor recipient_user_id.
-                let user_id = db.user_id(&self.waba_id, TEST_USER);
-                let contacts = json!([{"profile":{"name":"Palomar test user"},"wa_id":TEST_USER,"user_id":user_id}]);
-                if self.scenario == "received" {
-                    value["contacts"] = contacts;
-                    value["messages"] = json!([{"from":TEST_USER,"from_user_id":user_id,"id":format!("wamid.test.{id}"),"timestamp":timestamp,"type":"text","text":{"body":"Hello from the Palomar webhook tester"}}]);
-                } else if self.scenario == "call_permission_reply" {
-                    // The user allows calls for 7 days in answer to a request.
-                    let expires =
-                        seconds(&timestamp)? + palomar_domain::call_permissions::PERMISSION_SECONDS;
-                    value["contacts"] = contacts;
-                    value["messages"] = json!([{"from":TEST_USER,"from_user_id":user_id,"id":format!("wamid.test.{id}"),"timestamp":timestamp,"type":"interactive",
-                        "context":{"from":metadata_number(db, phone),"id":"wamid.test.call_permission_request"},
-                        "interactive":{"type":"call_permission_reply","call_permission_reply":{"response":"accept","is_permanent":false,"expiration_timestamp":expires.to_string(),"response_source":"user_action"}}}]);
-                } else {
-                    let mut status = json!({"id":format!("wamid.test.{id}"),"recipient_id":TEST_USER,"status":self.scenario,"timestamp":timestamp});
-                    if self.scenario == "failed" {
-                        status["errors"] = json!([{"code":131_026,"title":"Message undeliverable","message":"Message undeliverable","error_data":{"details":"Synthetic test failure"}}]);
-                    } else {
-                        status["recipient_user_id"] = json!(user_id);
-                        value["contacts"] = contacts;
-                    }
-                    value["statuses"] = json!([status]);
-                }
-                value
-            }
+            WebhookField::Messages => self.message_value(db, &id, &timestamp)?,
             WebhookField::AccountUpdate => match self.scenario.as_str() {
                 "account_restriction" => {
                     json!({"event":"ACCOUNT_RESTRICTION","restriction_info":[{"restriction_type":"RESTRICTED_BIZ_INITIATED_MESSAGING","expiration":timestamp.parse::<u64>().map_err(|_| EngineError::Internal("Webhook timestamp is invalid."))?}]})

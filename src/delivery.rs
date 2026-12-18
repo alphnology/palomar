@@ -42,6 +42,7 @@ impl AppState {
     }
 
     fn prepare_delivery(&self, db: &Db, webhook: &mut Webhook) -> Option<OwnedSemaphorePermit> {
+        webhook.scenario = None;
         webhook.destination = None;
         webhook.endpoint = None;
         webhook.missing_subscription = None;
@@ -66,6 +67,11 @@ impl AppState {
             webhook.status = CaptureStatus::QueueFull;
             return None;
         };
+        webhook.scenario = self.inner.scenarios.next();
+        if webhook.scenario.as_ref().is_some_and(|plan| plan.dropped) {
+            webhook.status = CaptureStatus::Dropped;
+            return None;
+        }
         webhook.destination = Some(endpoint);
         webhook.status = CaptureStatus::Pending;
         Some(permit)
@@ -79,12 +85,12 @@ impl AppState {
                 return Err(EngineError::Invalid("A delivery run is already active for this webhook."));
             }
             let permit = self.prepare_delivery(db, &mut webhook);
-            let Some(permit) = permit else { return Err(EngineError::Invalid("Configure a subscribed callback with available delivery capacity before redelivery.")); };
+            if permit.is_none() && !matches!(webhook.status, CaptureStatus::Dropped) { return Err(EngineError::Invalid("Configure a subscribed callback with available delivery capacity before redelivery.")); }
             let slot = db.webhooks.iter_mut().find(|item| item.id == id).ok_or(EngineError::Invalid("Webhook is no longer retained."))?;
             *slot = webhook.clone();
             events.publish(EventKind::WebhookUpdated(webhook.clone()));
 
-            self.spawn_delivery(webhook, permit);
+            if let Some(permit) = permit { self.spawn_delivery(webhook, permit); }
             Ok(())
         })
     }
@@ -92,23 +98,54 @@ impl AppState {
     fn spawn_delivery(&self, webhook: Webhook, permit: OwnedSemaphorePermit) {
         let state = self.clone();
         let epoch = self.inner.engine.epoch.lock().clone();
+        let job = self.inner.scheduler.job();
+        let delay = webhook.scenario.as_ref().map_or(0, |p| p.delay_ms);
+        // Register before spawning so equal deadlines follow capture acceptance order.
+        let sleeping = self.inner.scheduler.manual().then(|| {
+            self.inner.scheduler.cancellable(
+                self.inner.scheduler.now() + Duration::from_millis(u64::from(delay)),
+                &epoch,
+            )
+        });
         self.inner.engine.tasks.spawn(async move {
+            let _job = job;
             let _permit = permit;
+            if let Some(sleeping) = sleeping {
+                let tick = tokio::select! { biased; () = epoch.cancelled() => return,
+                tick = sleeping => match tick { Ok(tick) => tick, Err(_) => return } };
+                drop(tick);
+            }
             state.deliver(webhook, epoch).await;
         });
     }
 
     async fn deliver(&self, webhook: Webhook, epoch: CancellationToken) {
+        let copies = webhook.scenario.as_ref().map_or(1, |p| p.copies);
+        let mut delivered = false;
+        for copy in 0..copies {
+            delivered |= self.deliver_copy(&webhook, &epoch, copy).await;
+        }
+        self.update_delivery(&webhook.id, &epoch, |entry| {
+            entry.status = if delivered {
+                CaptureStatus::Delivered
+            } else {
+                CaptureStatus::Failed
+            };
+        });
+    }
+
+    async fn deliver_copy(&self, webhook: &Webhook, epoch: &CancellationToken, copy: u8) -> bool {
         let Some(destination) = &webhook.destination else {
-            return;
+            return false;
         };
         let settings = self.settings();
+        let mut wake = None;
         for attempt in 0..settings.webhook_max_attempts {
-            let active = self.update_delivery(&webhook.id, &epoch, |entry| {
+            let active = self.update_delivery(&webhook.id, epoch, |entry| {
                 entry.status = CaptureStatus::Sending;
             });
             if !active {
-                return;
+                return false;
             }
             let started = tokio::time::Instant::now();
             let timestamp = self.now().to_string();
@@ -120,7 +157,7 @@ impl AppState {
             };
             let result = tokio::select! {
                 biased;
-                () = epoch.cancelled() => return,
+                () = epoch.cancelled() => return false,
                 result = tokio::time::timeout(Duration::from_millis(settings.webhook_timeout_ms), self.inner.transport.execute(request)) => result.unwrap_or(Err(TransportError::Timeout)),
             };
             let status_code = result.as_ref().ok().map(|response| response.status);
@@ -134,36 +171,43 @@ impl AppState {
                 );
             let retry = !delivered && retryable && attempt + 1 < settings.webhook_max_attempts;
             let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-            let retained = self.update_delivery(&webhook.id, &epoch, |entry| {
+            let retained = self.update_delivery(&webhook.id, epoch, |entry| {
                 entry.total_attempts += 1;
                 if entry.attempts.len() == 16 {
                     entry.attempts.remove(0);
                 }
                 entry.attempts.push(Attempt {
                     number: entry.total_attempts,
+                    scenario_copy: webhook.scenario.as_ref().map(|_| copy),
                     endpoint: destination.display(),
                     timestamp,
                     duration_ms,
                     status_code,
                     error,
                 });
-                entry.status = if delivered {
-                    CaptureStatus::Delivered
-                } else if retry {
+                entry.status = if retry {
                     CaptureStatus::Retrying
                 } else {
-                    CaptureStatus::Failed
+                    CaptureStatus::Sending
                 };
             });
             if !retained || !retry {
-                return;
+                return delivered;
             }
             let delay = settings
                 .webhook_retry_delay_ms
                 .saturating_mul(1 << attempt)
                 .min(30000);
-            tokio::select! { biased; () = epoch.cancelled() => return, () = tokio::time::sleep(Duration::from_millis(delay)) => {} }
+            let sleeping = self.inner.scheduler.cancellable(
+                self.inner.scheduler.now() + Duration::from_millis(delay),
+                epoch,
+            );
+            drop(wake.take());
+            wake = Some(
+                tokio::select! { biased; () = epoch.cancelled() => return false, tick = sleeping => match tick { Ok(tick) => tick, Err(_) => return false } },
+            );
         }
+        false
     }
 
     fn update_delivery(

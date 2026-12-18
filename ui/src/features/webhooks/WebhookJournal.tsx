@@ -177,6 +177,7 @@ export function WebhookJournal({
                 "sending",
                 "retrying",
                 "queue_full",
+                "dropped",
               ].map((status) => (
                 <option key={status}>{status}</option>
               ))}
@@ -244,6 +245,15 @@ export function WebhookJournal({
                   <p className="notice">
                     Synthetic test · {current.test.field} ·{" "}
                     {current.test.version} · {current.test.scenario}
+                  </p>
+                )}
+                {current.scenario && (
+                  <p className="notice">
+                    Local scenario · seed {current.scenario.seed} · capture{" "}
+                    {current.scenario.sequence} ·{" "}
+                    {current.scenario.dropped
+                      ? "dropped"
+                      : `${current.scenario.copies} copies, ${current.scenario.delay_ms} ms initial delay`}
                   </p>
                 )}
                 <p className="muted">

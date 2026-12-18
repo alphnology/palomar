@@ -275,3 +275,47 @@ it("accepts Rust-serialized catalog, product and carousel templates", () => {
   expect(products?.carousel).toHaveLength(3);
   expect(products?.carousel?.[2]?.header.type).toBe("product");
 });
+
+it("rejects malformed local callback scenario metadata", () => {
+  const hook = {
+    id: 1,
+    type: "webhook_recorded",
+    data: {
+      id: "hook",
+      timestamp: "1000",
+      status: "dropped",
+      body: "{}",
+      endpoint: null,
+      headers: {},
+      attempts: [],
+      total_attempts: 0,
+      scenario: {
+        seed: 42,
+        sequence: 1,
+        delay_ms: 0,
+        copies: 0,
+        dropped: true,
+      },
+    },
+  };
+  expect(parseEvent(JSON.stringify(hook)).type).toBe("webhook_recorded");
+  for (const change of [
+    { copies: 3 },
+    { dropped: false },
+    { delay_ms: 60001 },
+    { seed: -1 },
+    { sequence: 0 },
+  ]) {
+    expect(() =>
+      parseEvent(
+        JSON.stringify({
+          ...hook,
+          data: {
+            ...hook.data,
+            scenario: { ...hook.data.scenario, ...change },
+          },
+        }),
+      ),
+    ).toThrow();
+  }
+});
