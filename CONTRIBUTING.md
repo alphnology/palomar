@@ -176,7 +176,7 @@ and Windows and attaches the archives and SHA-256 checksums to the GitHub Releas
 the Release workflow by hand to build the same archives without publishing anything.
 
 Successful tagged releases also publish versioned multi-platform Docker Hub/GHCR images and
-open a signed Homebrew tap update PR. See [Release distribution](docs/distribution.md)
+open a Homebrew tap update PR. See [Release distribution](docs/distribution.md)
 for one-time credentials, tap initialization, package visibility and publishing dry runs.
 
 ## Review and change management

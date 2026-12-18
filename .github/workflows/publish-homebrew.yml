@@ -10,7 +10,7 @@ on:
         type: boolean
         default: false
     secrets:
-      HOMEBREW_APP_PRIVATE_KEY:
+      GH_TOKEN:
         required: false
   workflow_dispatch:
     inputs:
@@ -67,24 +67,12 @@ jobs:
       - name: Check tap publishing configuration
         if: inputs.publish
         env:
-          APP_ID: ${{ vars.HOMEBREW_APP_ID }}
-          APP_KEY: ${{ secrets.HOMEBREW_APP_PRIVATE_KEY }}
+          TAP_TOKEN: ${{ secrets.GH_TOKEN }}
         run: |
-          if [ -z "$APP_ID" ] || [ -z "$APP_KEY" ]; then
-            echo '::error::Set HOMEBREW_APP_ID and HOMEBREW_APP_PRIVATE_KEY; see docs/distribution.md.'
+          if [ -z "$TAP_TOKEN" ]; then
+            echo '::error::Set GH_TOKEN with access to alphnology/homebrew-tap; see docs/distribution.md.'
             exit 1
           fi
-      - name: Create tap token
-        if: inputs.publish
-        id: tap-token
-        uses: actions/create-github-app-token@v2
-        with:
-          app-id: ${{ vars.HOMEBREW_APP_ID }}
-          private-key: ${{ secrets.HOMEBREW_APP_PRIVATE_KEY }}
-          owner: alphnology
-          repositories: homebrew-tap
-          permission-contents: write
-          permission-pull-requests: write
       - name: Check out tap
         if: inputs.publish
         uses: actions/checkout@v4
@@ -92,23 +80,22 @@ jobs:
           repository: alphnology/homebrew-tap
           ref: main
           path: tap
-          token: ${{ steps.tap-token.outputs.token }}
+          token: ${{ secrets.GH_TOKEN }}
       - name: Update tap formula
         if: inputs.publish
         run: |
           mkdir -p tap/Formula
           cp "$RUNNER_TEMP/formula/palomar.rb" tap/Formula/palomar.rb
-      - name: Open signed tap update PR
+      - name: Open tap update PR
         if: inputs.publish
         uses: peter-evans/create-pull-request@v7
         with:
-          token: ${{ steps.tap-token.outputs.token }}
+          token: ${{ secrets.GH_TOKEN }}
           path: tap
           add-paths: Formula/palomar.rb
           base: main
           branch: feat/palomar-${{ inputs.tag }}
           signoff: true
-          sign-commits: true
           commit-message: 'chore(palomar): update to ${{ inputs.tag }}'
           title: 'chore(palomar): update to ${{ inputs.tag }}'
           body: |

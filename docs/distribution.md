@@ -74,17 +74,19 @@ architecture; Linux and Intel macOS installation tests are not claimed.
 
 1. Initialize `alphnology/homebrew-tap` with a signed, signed-off commit on `main`
    (a README is sufficient). An empty repository cannot receive an update PR.
-2. Create a GitHub App installed **only on `alphnology/homebrew-tap`**, granting
-   **Contents: read/write** and **Pull requests: read/write**.
-3. In the **Palomar** repository, set the Actions variable `HOMEBREW_APP_ID` and
-   Actions secret `HOMEBREW_APP_PRIVATE_KEY` to that App's ID and PEM private key.
-   Allow the App to create PRs under organization policy.
-4. Merge the generated tap PR after validation. Tap update commits are signed by
-   the App through GitHub and include a sign-off. The normal repository token
-   cannot write to the separate tap repository.
+2. Create a personal access token for **`alphnology/homebrew-tap`** with
+   **Contents: read/write** and **Pull requests: read/write**. For a fine-grained
+   token, select the `alphnology` resource owner and this repository; complete any
+   organization approval required for the token. Its account must have tap access.
+3. In the **Palomar** repository, save the token as the Actions secret `GH_TOKEN`.
+   This matches the token-based Homebrew flow in `floci-cli`; no GitHub App or
+   App private key is needed. The normal `GITHUB_TOKEN` cannot write to the
+   separate tap repository.
+4. Merge the generated tap PR after validation. Automated tap commits include a
+   sign-off; this PAT-based workflow does not add a cryptographic signature.
 
-The tap was empty when this workflow was implemented. App credentials are not
-created or stored by the repository. Missing configuration fails the publishing
+The tap was empty when this workflow was implemented. The token is supplied through
+Actions secrets, never committed. Missing configuration fails the publishing
 step explicitly after retaining and testing the formula.
 
 ## Validate without publishing
@@ -99,7 +101,7 @@ go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
 Both publishing workflows accept **manual** runs with an existing stable release
 tag. Manual container runs build and smoke-test both architectures without logging
 in or pushing. Manual Homebrew runs verify, install, test and retain the formula
-without accessing the tap or App credentials. These are separate from the Release
+without accessing the tap or its token. These are separate from the Release
 workflow's manual build matrix, which does not upload release assets.
 
 For a local formula preview, download a published release and render it under the

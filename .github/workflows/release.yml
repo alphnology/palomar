@@ -48,7 +48,7 @@ jobs:
       tag: ${{ github.ref_name }}
       publish: true
     secrets:
-      HOMEBREW_APP_PRIVATE_KEY: ${{ secrets.HOMEBREW_APP_PRIVATE_KEY }}
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}
 
   build:
     name: build (${{ matrix.target }})
