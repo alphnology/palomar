@@ -51,17 +51,45 @@ webhooks to `localhost`, and lets you script the user's side of the conversation
 
 ## Quick start
 
-**1. Run it.** From a checkout, with Rust installed (the repo pins 1.94):
+**1. Install and run.** Choose one of the following. Release builds include the API,
+developer portal and phone simulator.
+
+**Homebrew (macOS and Linux)**
 
 ```sh
-make run                                   # API, developer portal and phone simulator
-cargo run --locked                         # API only, no Node needed
-docker build -t palomar:local . && docker run --rm -p 127.0.0.1:4590:4590 palomar:local
+brew install alphnology/tap/palomar
+palomar
 ```
 
-`make run` needs Node 24 for the UI build. Palomar listens on `http://127.0.0.1:4590`.
-See [Release distribution](docs/distribution.md) for Docker Hub/GHCR images, Homebrew installation
-and the publishing setup required to make those channels available.
+**Docker**
+
+```sh
+docker run --rm -p 127.0.0.1:4590:4590 alphnology/palomar:0.1.2
+```
+
+**Binary download (macOS, Linux and Windows)**
+
+Download the archive matching your operating system and architecture from
+[GitHub Releases](https://github.com/alphnology/palomar/releases/latest), extract it,
+and run `./palomar` (`.\palomar.exe` in Windows PowerShell).
+
+<details>
+<summary>Build from source</summary>
+
+With Rust 1.94 and Node 24.22.1 installed:
+
+```sh
+git clone https://github.com/alphnology/palomar.git
+cd palomar
+make run
+```
+
+For an API-only build, use `cargo run --locked`. See
+[Contributing](CONTRIBUTING.md) for development commands.
+
+</details>
+
+Palomar listens on `http://127.0.0.1:4590`. Keep it running while you try the steps below.
 
 **2. Point your code at it.** Replace `https://graph.facebook.com` with
 `http://127.0.0.1:4590` and use the seeded resources:
