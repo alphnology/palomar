@@ -255,6 +255,9 @@ pub(crate) struct Message {
     #[serde(flatten)]
     pub content: MessageContent,
     pub status: MessageStatus,
+    /// Local observations; omitted means no journal was retained by an older writer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status_journal: Option<palomar_domain::messages::history::Journal>,
     pub timestamp: String,
     pub error: Option<DeliveryError>,
     pub callback_data: Option<String>,
@@ -269,4 +272,26 @@ pub(crate) struct Message {
     pub delivery_due: Option<tokio::time::Instant>,
     #[serde(skip)]
     pub read_due: Option<tokio::time::Instant>,
+}
+
+impl Message {
+    pub(crate) fn record_status(
+        &mut self,
+        timestamp: u64,
+        origin: palomar_domain::messages::history::Origin,
+    ) -> Result<(), palomar_domain::validation::ValidationError> {
+        use palomar_domain::messages::history::{Entry, Journal};
+        let entry = Entry {
+            status: self.status,
+            timestamp,
+            origin,
+            error_code: self.error.as_ref().map(|error| error.code),
+        };
+        if let Some(journal) = &mut self.status_journal {
+            journal.record(entry)
+        } else {
+            self.status_journal = Some(Journal::observed(entry)?);
+            Ok(())
+        }
+    }
 }

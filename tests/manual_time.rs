@@ -711,3 +711,49 @@ async fn delayed_status_arrivals_can_reverse_while_domain_state_stays_read() {
     state.shutdown();
     state.wait_for_shutdown().await;
 }
+
+#[tokio::test]
+async fn journal_observations_follow_business_deadlines_despite_callback_reordering() {
+    let (app, state, _) = application(true);
+    inbound(&app).await;
+    callback(&app).await;
+    ok(
+        &app,
+        "PUT",
+        "/_palomar/scenarios",
+        json!({"seed":42,"captures":3,"max_delay_ms":60000}),
+    )
+    .await;
+    let accepted = send(&app).await;
+    let id = accepted["messages"][0]["id"].as_str().unwrap();
+    assert_eq!(
+        ok(&app, "POST", "/_palomar/time/drain", json!({})).await["completed"],
+        true
+    );
+    let messages = ok(&app, "GET", "/_palomar/conversations", Value::Null).await;
+    let message = messages["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["id"] == id)
+        .unwrap();
+    assert_eq!(
+        message["status_journal"],
+        json!({"complete":true,"entries":[
+            {"status":"accepted","timestamp":1000,"origin":"transition"},
+            {"status":"sent","timestamp":1001,"origin":"transition"},
+            {"status":"delivered","timestamp":1003,"origin":"transition"},
+            {"status":"read","timestamp":1006,"origin":"transition"}
+        ]})
+    );
+    let hooks = ok(&app, "GET", "/_palomar/webhooks", Value::Null).await;
+    assert!(
+        hooks["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|h| !h["body"].as_str().unwrap().contains("status_journal"))
+    );
+    state.shutdown();
+    state.wait_for_shutdown().await;
+}

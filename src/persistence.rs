@@ -278,6 +278,17 @@ impl Checkpoint {
         use crate::model::MessageContent;
         let db = &self.data;
         for message in &db.messages {
+            if message.status_journal.as_ref().is_some_and(|journal| {
+                journal
+                    .validate(
+                        message.direction,
+                        message.status,
+                        message.error.as_ref().map(|error| error.code),
+                    )
+                    .is_err()
+            }) {
+                return Err(invalid("Checkpoint message status journal is invalid."));
+            }
             let invalid_reply = message.reply_to.as_ref().is_some_and(|id| {
                 db.messages
                     .iter()
@@ -604,7 +615,7 @@ impl Checkpoint {
         }
         Ok(())
     }
-    fn prepare(&mut self) -> io::Result<()> {
+    fn prepare(&mut self, observed_at: u64) -> io::Result<()> {
         let db = &mut self.data;
         for (id, pin) in std::mem::take(&mut self.pins) {
             db.phone_settings
@@ -653,6 +664,12 @@ impl Checkpoint {
                             .into(),
                     },
                 });
+                message
+                    .record_status(
+                        observed_at,
+                        palomar_domain::messages::history::Origin::Recovery,
+                    )
+                    .map_err(|_| invalid("Checkpoint recovery status journal is invalid."))?;
             }
         }
         self.prepare_webhooks()
@@ -838,7 +855,7 @@ impl AppState {
             flow.endpoint_uri = Some(uri);
         }
         checkpoint.validate(self)?;
-        checkpoint.prepare()?;
+        checkpoint.prepare(self.now())?;
         let mut blobs = BTreeMap::new();
         let root = media_dir(path);
         if !checkpoint.data.media.is_empty() && !fs::symlink_metadata(&root)?.is_dir() {

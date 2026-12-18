@@ -1,4 +1,5 @@
 //! Message lifecycle rules and failures do not schedule work or render HTTP responses.
+pub mod history;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

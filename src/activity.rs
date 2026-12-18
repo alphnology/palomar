@@ -82,14 +82,35 @@ impl AppState {
                     && !crate::contacts::is_blocked(db, phone, &recipient)
             });
             // Validation completes before read receipts or typing state change.
-            for message in db.messages.iter_mut().take(index + 1).filter(|message| {
-                message.direction == Direction::Inbound
-                    && message.phone_number_id == phone
-                    && message.wa_id == recipient
-                    && message.status == MessageStatus::Delivered
-            }) {
-                message.status = MessageStatus::Read;
-                events.publish(EventKind::MessageChanged(message.clone()));
+            let observed_at = self.now();
+            let updates = db
+                .messages
+                .iter()
+                .enumerate()
+                .take(index + 1)
+                .filter(|(_, message)| {
+                    message.direction == Direction::Inbound
+                        && message.phone_number_id == phone
+                        && message.wa_id == recipient
+                        && message.status == MessageStatus::Delivered
+                })
+                .map(|(index, message)| {
+                    let mut message = message.clone();
+                    message.status = MessageStatus::Read;
+                    message
+                        .record_status(
+                            observed_at,
+                            palomar_domain::messages::history::Origin::Transition,
+                        )
+                        .map_err(|_| {
+                            EngineError::Internal("Message status journal is inconsistent.")
+                        })?;
+                    Ok((index, message))
+                })
+                .collect::<Result<Vec<_>, EngineError>>()?;
+            for (index, message) in updates {
+                db.messages[index] = message.clone();
+                events.publish(EventKind::MessageChanged(message));
             }
             if indicator.is_some() {
                 let deadline = self.inner.scheduler.now() + Duration::from_secs(25);

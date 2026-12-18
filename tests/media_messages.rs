@@ -729,6 +729,16 @@ async fn playing_a_delivered_voice_message_reads_it_then_reports_played_once() {
         .find(|message| message["id"] == id)
         .unwrap();
     assert_eq!(voice["status"], "played");
+    assert_eq!(voice["status_journal"]["complete"], true);
+    assert_eq!(
+        voice["status_journal"]["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry["status"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["accepted", "sent", "delivered", "read", "played"]
+    );
 }
 
 async fn assert_play_rejected(app: &Router, path: &str, body: Value) {

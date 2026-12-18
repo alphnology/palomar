@@ -136,8 +136,11 @@ crash. The version-2 JSON manifest is bounded to 64 MiB. Media lives in the adja
 `state.json.media/` directory, named by SHA-256 and checked against the configured
 media budget. Keep the manifest and this directory together when copying checkpoints.
 
-A crash can lose changes since the last successful checkpoint (usually under a second), including allocations
-after that checkpoint; IDs issued only in that lost interval may be reused after a
+A crash can lose changes since the last successful checkpoint: usually under a second
+after traffic pauses, but up to the five-second scheduling delay plus save time under
+continuous traffic. The scheduling delay controls when saving starts; it does not
+bound serialization, media verification or filesystem sync time. Lost changes include
+allocations after that checkpoint; IDs issued only in that lost interval may be reused after a
 process restart. Do not treat checkpoints as a durable production message ledger.
 Files are staged, flushed, and renamed before the manifest commits. Obsolete media
 is collected after that commit; interrupted staging files can remain after a crash.
@@ -205,3 +208,32 @@ Omit it for the existing nonexpiring behavior. Metadata lists include `issued_at
 (null when unset); expiry does not remove the retained credential record, so revoke
 expired credentials to reclaim capacity. Issued tokens remain ephemeral across
 reset, restart, checkpoint restore, and deletion of their owning WABA.
+
+### Retained message status journal
+
+New messages include `status_journal` in local conversation records and live
+message updates. It is part of the existing JSON checkpoint. Each journal has
+`complete` and an `entries` array containing the observed `status`, Unix-second
+`timestamp`, `origin` (`transition` or `recovery`), and an optional `error_code`.
+The message itself supplies the owning WABA, phone, user and accepted template
+snapshot, so later template edits cannot reassign its history.
+
+`complete: true` means observation began at local message creation. Older
+checkpoints can omit the field entirely. Their earlier history remains unknown;
+when a new transition occurs, Palomar starts a `complete: false` journal with only
+that observation. Original message timestamps, including simulated backdated
+inbound timestamps, remain separate from journal observation times. Entries stay
+in recording order even if the supplied wall clock moves backward.
+
+The lifecycle bounds each journal to five entries, with at most 1024 retained
+messages (5120 entries). Evicting a message evicts its journal; reset clears both.
+Repeated reads/plays do not add entries. Restore rejects invalid sequences,
+oversized journals or histories that disagree with their owning message before
+changing live state. Interrupted outbound delivery appends one local recovery
+failure (`131000`) at restore time and emits no fabricated webhook. Restoring that
+already failed message again does not append another failure.
+
+These observations provide local history for future reporting. They do not expose
+Meta's Graph message-history/analytics endpoints or choose their status mapping,
+bucket attribution or webhook-delivery reporting rules. Persistence keeps the
+existing checkpoint save cadence and crash-loss window.

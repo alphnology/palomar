@@ -382,12 +382,14 @@ async fn calls_record_phone_interactions_but_not_bsuid_only_business_calls() {
 struct Workspace(std::path::PathBuf);
 impl Workspace {
     fn new() -> Self {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let sequence = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let unique = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
         let path = std::env::temp_dir().join(format!(
-            "palomar-contact-book-{}-{unique}",
+            "palomar-contact-book-{}-{unique}-{sequence}",
             std::process::id()
         ));
         std::fs::create_dir(&path).unwrap();

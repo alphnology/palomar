@@ -1,0 +1,34 @@
+[
+  {
+    "id": 1,
+    "type": "message_changed",
+    "data": {
+      "waba_id": "1000000000000101",
+      "id": "wamid.journal",
+      "phone_number_id": "1000000000000201",
+      "wa_id": "15551230001",
+      "direction": "outbound",
+      "body": "Hello",
+      "status": "sent",
+      "status_journal": {
+        "complete": true,
+        "entries": [
+          {
+            "status": "accepted",
+            "timestamp": 1700000000,
+            "origin": "transition"
+          },
+          {
+            "status": "sent",
+            "timestamp": 1700000005,
+            "origin": "transition"
+          }
+        ]
+      },
+      "timestamp": "1700000000",
+      "error": null,
+      "callback_data": null,
+      "reply_to": null
+    }
+  }
+]
