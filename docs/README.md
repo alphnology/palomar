@@ -14,6 +14,7 @@ New here? Start with [Getting started](getting-started.md).
 | [Portal and simulator](simulator.md) | Themes, one user's chat link, loading a large instance |
 | [Testing](testing.md) | Fault injection, runtime settings, client compatibility with Paloma and Pywa |
 | [Containers](containers.md) | The container image, probes, persistence in a container, distribution builds |
+| [Release distribution](distribution.md) | GHCR publishing, Homebrew tap setup, version tags and dry runs |
 
 ## Reference
 

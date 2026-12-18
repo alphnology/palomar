@@ -1,0 +1,117 @@
+name: Publish Homebrew formula
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+      publish:
+        type: boolean
+        default: false
+    secrets:
+      HOMEBREW_APP_PRIVATE_KEY:
+        required: false
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing stable release tag to generate and test (no tap PR)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-homebrew-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  formula:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          python3 -c 'import os,re; assert re.fullmatch(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", os.environ["RELEASE_TAG"]), "Expected a stable release tag"'
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern '*.tar.gz' --pattern '*.sha256' --dir "$RUNNER_TEMP/release-assets"
+      - name: Generate verified formula
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          python3 scripts/homebrew-formula.py --tag "$RELEASE_TAG" \
+            --assets "$RUNNER_TEMP/release-assets" --output "$RUNNER_TEMP/formula/palomar.rb"
+          ruby -c "$RUNNER_TEMP/formula/palomar.rb"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: homebrew-formula-${{ inputs.tag }}
+          path: ${{ runner.temp }}/formula/palomar.rb
+          if-no-files-found: error
+      - name: Install and test formula
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          brew tap-new --no-git palomar/release-test
+          formula_dir="$(brew --repository)/Library/Taps/palomar/homebrew-release-test/Formula"
+          cp "$RUNNER_TEMP/formula/palomar.rb" "$formula_dir/palomar.rb"
+          brew install palomar/release-test/palomar
+          brew test palomar/release-test/palomar
+      - name: Check tap publishing configuration
+        if: inputs.publish
+        env:
+          APP_ID: ${{ vars.HOMEBREW_APP_ID }}
+          APP_KEY: ${{ secrets.HOMEBREW_APP_PRIVATE_KEY }}
+        run: |
+          if [ -z "$APP_ID" ] || [ -z "$APP_KEY" ]; then
+            echo '::error::Set HOMEBREW_APP_ID and HOMEBREW_APP_PRIVATE_KEY; see docs/distribution.md.'
+            exit 1
+          fi
+      - name: Create tap token
+        if: inputs.publish
+        id: tap-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.HOMEBREW_APP_ID }}
+          private-key: ${{ secrets.HOMEBREW_APP_PRIVATE_KEY }}
+          owner: alphnology
+          repositories: homebrew-tap
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Check out tap
+        if: inputs.publish
+        uses: actions/checkout@v4
+        with:
+          repository: alphnology/homebrew-tap
+          ref: main
+          path: tap
+          token: ${{ steps.tap-token.outputs.token }}
+      - name: Update tap formula
+        if: inputs.publish
+        run: |
+          mkdir -p tap/Formula
+          cp "$RUNNER_TEMP/formula/palomar.rb" tap/Formula/palomar.rb
+      - name: Open signed tap update PR
+        if: inputs.publish
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ steps.tap-token.outputs.token }}
+          path: tap
+          add-paths: Formula/palomar.rb
+          base: main
+          branch: feat/palomar-${{ inputs.tag }}
+          signoff: true
+          sign-commits: true
+          commit-message: 'chore(palomar): update to ${{ inputs.tag }}'
+          title: 'chore(palomar): update to ${{ inputs.tag }}'
+          body: |
+            Install Palomar ${{ inputs.tag }} from its embedded-UI release binaries.
+            All four archive checksums were verified; the formula was installed and tested on macOS.
+            Release: https://github.com/alphnology/palomar/releases/tag/${{ inputs.tag }}

@@ -1,0 +1,9 @@
+# Release binaries are statically linked musl builds with the UI embedded.
+# The publishing workflow verifies their release checksums before building.
+FROM gcr.io/distroless/static-debian12:nonroot
+ARG TARGETARCH
+COPY ${TARGETARCH}/palomar /usr/local/bin/palomar
+ENV PALOMAR_HOST=0.0.0.0 PALOMAR_PORT=4590
+EXPOSE 4590
+USER 65532:65532
+ENTRYPOINT ["/usr/local/bin/palomar"]
