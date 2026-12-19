@@ -33,6 +33,35 @@ Compare results on the same host, build mode and workload when assessing a stora
 change or adding retained history. These observations do not establish crash
 recovery guarantees or cold-cache/media performance.
 
+## Retained-media checkpoint stage profile
+
+To separate snapshot capture and JSON encoding from media verification costs:
+
+```sh
+mkdir -p local/tmp/reports
+PALOMAR_CHECKPOINT_PROFILE_OUT=local/tmp/reports/checkpoint-stages.json \
+  cargo test --release --locked --lib retained_media_stage_profile -- --ignored --nocapture
+```
+
+The ignored manual profile seeds 1024 messages with 4096 ASCII or Unicode characters
+and pairs zero media with 64 MiB of synthetic retained media. Five samples measure
+capture, JSON encoding, manifest hashing, in-memory media hashing, existing-file
+read/hash verification, production changed/unchanged saves and restore. It compares
+the allocating read/hash operation with streaming verification. Each restore checks
+all retained message bodies and media hashes. Temporary checkpoints are removed.
+
+Stages run independently with warm caches; their durations are not additive and do
+not isolate allocator RSS, cold storage behavior or worker scheduling. The JSON
+report includes platform/build mode and raw timings, without pass/fail thresholds.
+Use the sustained load diagnostic below for request latency, sampled RSS and
+checkpoint age before attributing an end-to-end improvement.
+
+Changed saves stream existing media verification through a 64 KiB scratch buffer.
+They still verify every retained in-memory blob and existing media file, enforce
+regular-file/size checks and atomically replace the JSON manifest. This bounds the
+verification read buffer; it does not remove hashing, alter the checkpoint format,
+cache file integrity results or imply that all persistence memory costs are fixed.
+
 ## Sustained persistence load
 
 Build the release server, then run the standalone Python 3.10+ diagnostic:
