@@ -164,6 +164,9 @@ curl -X POST $B/_palomar/reset
   between tests.
 - **Webhooks you can trust.** HMAC-SHA256 signatures over the exact bytes, Meta's
   callback precedence (phone, then WABA, then app), bounded retries and redelivery.
+- **Local traffic visibility.** [Bounded summaries](docs/testing.md#local-traffic-summaries)
+  group requests, status observations and callback attempts by account and time,
+  with explicit coverage limits.
 - **One small dependency.** A single Rust binary with the UI embedded, or a distroless
   container image. State lives in memory, or in a file with `--persist`.
 - **Checked against real clients.** CI replays requests from
