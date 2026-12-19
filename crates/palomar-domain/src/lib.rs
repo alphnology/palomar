@@ -14,6 +14,7 @@ pub mod compliance;
 pub mod error_codes;
 pub mod flows;
 pub mod messages;
+pub mod onboarding;
 pub mod phone;
 pub mod pricing;
 pub mod sessions;

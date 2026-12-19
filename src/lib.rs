@@ -29,6 +29,7 @@ mod media_links;
 mod media_send;
 mod model;
 mod multipart;
+mod onboarding;
 mod origin;
 mod params;
 pub mod persistence;
@@ -142,6 +143,7 @@ pub fn router(state: AppState) -> Router {
             post(webhook_console::preview),
         )
         .route("/_palomar/webhook-tests", post(webhook_console::send))
+        .route("/_palomar/signup-events/preview", post(onboarding::preview))
         .route("/_palomar/webhooks", get(control::webhooks))
         .route(
             "/_palomar/media",

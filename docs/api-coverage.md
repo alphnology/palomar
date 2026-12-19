@@ -170,6 +170,11 @@ Local administration and SSE use `/_palomar/*`.
 - `GET /_palomar/templates`: current template records.
 - `POST /_palomar/templates/{id}/review`: manually simulate a review decision.
 
+`POST /_palomar/signup-events/preview` generates documented Embedded Signup session
+event fixtures from existing phone ownership or explicit synthetic cancel/error
+inputs. This local control issues no codes or tokens; native signup/OAuth adapters
+remain unavailable. See [Signup event fixtures](signup-events.md).
+
 Any numeric `vNN.N` version is accepted. Node reads support comma-separated `fields`;
 `id` is always included. Unsupported Graph operations return an explicit error.
 Responses include `x-request-id`; Graph errors use the same value as `fbtrace_id`.
