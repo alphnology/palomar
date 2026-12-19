@@ -16,6 +16,7 @@ pub mod error_codes;
 pub mod flows;
 pub mod marketing_preferences;
 pub mod messages;
+pub mod messaging_limits;
 pub mod onboarding;
 pub mod phone;
 pub mod pricing;
