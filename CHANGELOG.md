@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.3](https://github.com/alphnology/palomar/compare/v0.1.2...v0.1.3) - 2026-12-19
+
+### Added
+
+- *(messages)* model portfolio messaging allowances ([#49](https://github.com/alphnology/palomar/pull/49))
+- *(messages)* model marketing preference transitions ([#48](https://github.com/alphnology/palomar/pull/48))
+- *(accounts)* model coexistence onboarding and sync lifecycle ([#47](https://github.com/alphnology/palomar/pull/47))
+- *(core)* add signup grant models and session event previews ([#46](https://github.com/alphnology/palomar/pull/46))
+- *(persistence)* add portable synthetic reproduction bundles ([#45](https://github.com/alphnology/palomar/pull/45))
+
+### Fixed
+
+- *(distribution)* publish version and latest image tags ([#41](https://github.com/alphnology/palomar/pull/41))
+
+### Other
+
+- *(readme)* lead quick start with released installations ([#43](https://github.com/alphnology/palomar/pull/43))
+- skip full validation for documentation-only changes ([#44](https://github.com/alphnology/palomar/pull/44))
+
 ## [0.1.2](https://github.com/alphnology/palomar/compare/v0.1.1...v0.1.2) - 2026-12-18
 
 ### Added
