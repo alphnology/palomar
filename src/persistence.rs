@@ -19,7 +19,10 @@ use std::{
 };
 
 const MAX_MANIFEST: u64 = 64 * 1024 * 1024;
+mod bundle;
 mod migrate;
+pub use bundle::SharingPolicy;
+pub(crate) use bundle::{export_http, import_http};
 const VERSION: u32 = 2;
 
 // Deliberately has no Debug implementation: PINs and callback query credentials are private.
@@ -178,6 +181,49 @@ fn write_atomic(path: &Path, bytes: &[u8], state: &AppState) -> io::Result<()> {
 }
 
 impl Checkpoint {
+    fn decode(value: serde_json::Value, state: &AppState) -> io::Result<Self> {
+        validate_flow_asset_sizes(&value)?;
+        let view: crate::subscriptions::SubscriptionView =
+            serde_json::from_value(value["data"]["subscriptions"].clone())
+                .map_err(|_| invalid("Invalid subscription settings."))?;
+        let mut checkpoint: Self =
+            serde_json::from_value(value).map_err(|_| invalid("Invalid checkpoint schema."))?;
+        checkpoint.restore_private_settings();
+        checkpoint.data.subscriptions = Subscriptions::restore_view(view)
+            .map_err(|_| invalid("Invalid scoped subscriptions."))?;
+        checkpoint.restore_flow_previews()?;
+        for (id, asset) in std::mem::take(&mut checkpoint.flow_assets) {
+            checkpoint
+                .data
+                .flows
+                .get_mut(&id)
+                .ok_or_else(|| invalid("Checkpoint contains a Flow asset without its Flow."))?
+                .asset = Some(asset.into());
+        }
+        for (phone, key) in std::mem::take(&mut checkpoint.flow_keys) {
+            if !checkpoint.data.phone_numbers.contains_key(&phone) {
+                return Err(invalid("Flow encryption key has no owning phone."));
+            }
+            let (canonical, _) = crate::flows::endpoint::validate_key(&key)
+                .map_err(|_| invalid("Invalid Flow public key in checkpoint."))?;
+            if key != canonical {
+                return Err(invalid("Flow public key is not canonical."));
+            }
+            checkpoint.data.flow_keys.insert(phone, key);
+        }
+        for (id, uri) in std::mem::take(&mut checkpoint.flow_message_endpoints) {
+            let Some(message) = checkpoint.data.messages.iter_mut().find(|m| m.id == id) else {
+                return Err(invalid("Orphaned Flow invitation endpoint."));
+            };
+            let Some(flow) = message.content.flow_mut() else {
+                return Err(invalid("Endpoint belongs to a non-Flow message."));
+            };
+            flow.endpoint_uri = Some(uri);
+        }
+        checkpoint.validate(state)?;
+        checkpoint.prepare(state.now())?;
+        Ok(checkpoint)
+    }
     fn capture(state: &AppState) -> (Self, BTreeMap<String, Bytes>) {
         // A capture must not signal a change, or the worker would wake itself forever.
         state.locked(|db, _events| {
@@ -824,47 +870,7 @@ impl AppState {
         };
         let legacy = serde_json::from_slice::<serde_json::Value>(&bytes)
             .is_ok_and(|value| value["version"] == 1);
-        let value = migrate::decode(&bytes)?;
-        validate_flow_asset_sizes(&value)?;
-        let view: crate::subscriptions::SubscriptionView =
-            serde_json::from_value(value["data"]["subscriptions"].clone())
-                .map_err(|_| invalid("Invalid subscription settings."))?;
-        let mut checkpoint: Checkpoint =
-            serde_json::from_value(value).map_err(|_| invalid("Invalid checkpoint schema."))?;
-        checkpoint.restore_private_settings();
-        checkpoint.data.subscriptions = Subscriptions::restore_view(view)
-            .map_err(|_| invalid("Invalid scoped subscriptions."))?;
-        checkpoint.restore_flow_previews()?;
-        for (id, asset) in std::mem::take(&mut checkpoint.flow_assets) {
-            checkpoint
-                .data
-                .flows
-                .get_mut(&id)
-                .ok_or_else(|| invalid("Checkpoint contains a Flow asset without its Flow."))?
-                .asset = Some(asset.into());
-        }
-        for (phone, key) in std::mem::take(&mut checkpoint.flow_keys) {
-            if !checkpoint.data.phone_numbers.contains_key(&phone) {
-                return Err(invalid("Flow encryption key has no owning phone."));
-            }
-            let (canonical, _) = crate::flows::endpoint::validate_key(&key)
-                .map_err(|_| invalid("Invalid Flow public key in checkpoint."))?;
-            if key != canonical {
-                return Err(invalid("Flow public key is not canonical."));
-            }
-            checkpoint.data.flow_keys.insert(phone, key);
-        }
-        for (id, uri) in std::mem::take(&mut checkpoint.flow_message_endpoints) {
-            let Some(message) = checkpoint.data.messages.iter_mut().find(|m| m.id == id) else {
-                return Err(invalid("Orphaned Flow invitation endpoint."));
-            };
-            let Some(flow) = message.content.flow_mut() else {
-                return Err(invalid("Endpoint belongs to a non-Flow message."));
-            };
-            flow.endpoint_uri = Some(uri);
-        }
-        checkpoint.validate(self)?;
-        checkpoint.prepare(self.now())?;
+        let checkpoint = Checkpoint::decode(migrate::decode(&bytes)?, self)?;
         let mut blobs = BTreeMap::new();
         let root = media_dir(path);
         if !checkpoint.data.media.is_empty() && !fs::symlink_metadata(&root)?.is_dir() {
@@ -893,6 +899,11 @@ impl AppState {
                 file.sync_all()?;
             }
         }
+        self.install_checkpoint(checkpoint, blobs);
+        Ok(())
+    }
+
+    fn install_checkpoint(&self, checkpoint: Checkpoint, blobs: BTreeMap<String, Bytes>) {
         self.mutate(|db, events| {
             self.inner.engine.reset(&self.inner.shutdown);
             self.inner.media.restore(blobs);
@@ -914,7 +925,6 @@ impl AppState {
                 },
             ));
         });
-        Ok(())
     }
 }
 

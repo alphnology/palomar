@@ -11,6 +11,8 @@ Local administration and SSE use `/_palomar/*`.
 - `GET /`: redirects to the developer portal (`/portal`).
 - `GET /_palomar/state`: seeded resource data and auth mode, without credentials.
 - `POST /_palomar/reset`: restore seeded resources.
+- `POST /_palomar/bundles/export` and `POST /_palomar/bundles/import`: bounded
+  [synthetic reproduction bundles](reproduction-bundles.md) with media and atomic restore.
 - `GET /_palomar/requests`: latest 256 completed requests (method, route template,
   status, correlation ID, and server-resolved WABA attribution when applicable). Raw URLs, headers, bodies, and tokens are omitted.
 - `GET /_palomar/events`: live Server-Sent Events (SSE) for both UIs.
@@ -169,6 +171,11 @@ Local administration and SSE use `/_palomar/*`.
 - `POST /{version}/{template-id}/unpause`: return a paused template to `APPROVED`.
 - `GET /_palomar/templates`: current template records.
 - `POST /_palomar/templates/{id}/review`: manually simulate a review decision.
+
+`POST /_palomar/signup-events/preview` generates documented Embedded Signup session
+event fixtures from existing phone ownership or explicit synthetic cancel/error
+inputs. This local control issues no codes or tokens; native signup/OAuth adapters
+remain unavailable. See [Signup event fixtures](signup-events.md).
 
 Any numeric `vNN.N` version is accepted. Node reads support comma-separated `fields`;
 `id` is always included. Unsupported Graph operations return an explicit error.

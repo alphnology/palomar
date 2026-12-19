@@ -29,6 +29,7 @@ mod media_links;
 mod media_send;
 mod model;
 mod multipart;
+mod onboarding;
 mod origin;
 mod params;
 pub mod persistence;
@@ -130,6 +131,8 @@ pub fn router(state: AppState) -> Router {
                 .delete(scenarios::clear),
         )
         .route("/_palomar/reset", post(control::reset))
+        .route("/_palomar/bundles/export", post(persistence::export_http))
+        .route("/_palomar/bundles/import", post(persistence::import_http))
         .route("/_palomar/requests", get(control::requests))
         .route("/_palomar/events", get(live::events))
         .route("/_palomar/conversations", get(control::conversations))
@@ -142,6 +145,7 @@ pub fn router(state: AppState) -> Router {
             post(webhook_console::preview),
         )
         .route("/_palomar/webhook-tests", post(webhook_console::send))
+        .route("/_palomar/signup-events/preview", post(onboarding::preview))
         .route("/_palomar/webhooks", get(control::webhooks))
         .route(
             "/_palomar/media",
