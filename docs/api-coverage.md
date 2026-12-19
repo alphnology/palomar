@@ -38,6 +38,9 @@ Local administration and SSE use `/_palomar/*`.
   [Accounts](accounts.md#updating-a-waba)). Template insights and
   `disable_marketing_messages_on_cloud_api` are not emulated and are refused.
 - `POST /{version}/{phone}/messages`: send text, media, location, contacts, reply buttons/lists, CTA URL buttons, location requests, voice call buttons, address messages, contact requests, media and product carousels, product, product list and catalog messages, reactions, or approved templates (see [Messaging](messaging.md#voice-call-buttons-address-messages-contact-requests-and-carousels)); mark inbound messages read. A Direct Send `category` other than `service` is refused (see [Messaging](messaging.md#direct-send-category)).
+  Native `/{phone}/message_history` and `/{history-id}/events` are not emulated;
+  [message history compatibility](message-history.md) explains the implemented
+  local status journals and the remaining native contract evidence.
 - `POST /{version}/{phone}/marketing_messages`: send an approved MARKETING template through the Marketing Messages API. Other types and requests containing `status` fail with #100; other template categories fail with #134100. Mark messages read through `/messages`. `product_policy` (`CLOUD_API_FALLBACK` or `STRICT`) and boolean `message_activity_sharing` are validated; every number counts as onboarded, so the policy never reroutes.
 - `GET/POST /_palomar/sessions`: list/create simulated users.
 - `PATCH/DELETE /_palomar/sessions/{wa_id}`: rename, change online status, or delete safely.
