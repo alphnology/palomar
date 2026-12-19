@@ -11,6 +11,8 @@ Local administration and SSE use `/_palomar/*`.
 - `GET /`: redirects to the developer portal (`/portal`).
 - `GET /_palomar/state`: seeded resource data and auth mode, without credentials.
 - `POST /_palomar/reset`: restore seeded resources.
+- `POST /_palomar/bundles/export` and `POST /_palomar/bundles/import`: bounded
+  [synthetic reproduction bundles](reproduction-bundles.md) with media and atomic restore.
 - `GET /_palomar/requests`: latest 256 completed requests (method, route template,
   status, correlation ID, and server-resolved WABA attribution when applicable). Raw URLs, headers, bodies, and tokens are omitted.
 - `GET /_palomar/events`: live Server-Sent Events (SSE) for both UIs.

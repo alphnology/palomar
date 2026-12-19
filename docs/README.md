@@ -13,6 +13,7 @@ New here? Start with [Getting started](getting-started.md).
 | [Configuration](configuration.md) | Flags and environment variables, auth modes, browser access rules, scoped credentials, persistence |
 | [Portal and simulator](simulator.md) | Themes, one user's chat link, loading a large instance |
 | [Testing](testing.md) | Fault injection, runtime settings, client compatibility with Paloma and Pywa |
+| [Reproduction bundles](reproduction-bundles.md) | Portable synthetic state/media fixtures, sharing policy and atomic restore |
 | [Containers](containers.md) | The container image, probes, persistence in a container, distribution builds |
 | [Release distribution](distribution.md) | Docker Hub/GHCR publishing, Homebrew tap setup, version tags and dry runs |
 
