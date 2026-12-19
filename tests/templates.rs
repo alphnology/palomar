@@ -77,6 +77,82 @@ async fn webhooks(app: &Router) -> Value {
 }
 
 #[tokio::test]
+async fn library_creation_inputs_fail_without_creating_ordinary_templates() {
+    let app = manual();
+    for (field, value) in [
+        ("library_template_name", json!("delivery_update_1")),
+        ("library_template_button_inputs", json!([])),
+        ("library_template_body_inputs", json!({})),
+        ("library_template_body_param_inputs", json!([])),
+        ("library_template_name", json!(null)),
+    ] {
+        let mut body = draft("not_from_library", "en_US");
+        body[field] = value;
+        let (status, error) = call(&app, Method::POST, WABA, Some(body)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{field}: {error}");
+        assert_eq!(error["error"]["code"], 100);
+        assert!(
+            error["error"]["error_data"]["details"]
+                .as_str()
+                .unwrap()
+                .contains("Template Library")
+        );
+        let listed = call(&app, Method::GET, WABA, None).await.1;
+        assert!(listed["data"].as_array().unwrap().is_empty());
+        assert!(webhooks(&app).await.as_array().unwrap().is_empty());
+    }
+    // The failed attempts do not reserve the name or alter ordinary creation.
+    let _ = create(&app, "not_from_library", "en_US").await;
+}
+
+#[tokio::test]
+async fn library_inputs_cannot_mutate_templates_through_edits_or_actions() {
+    let app = manual();
+    let id = create(&app, "ordinary", "en_US").await;
+    let before = get(&app, &id).await;
+    let captures = webhooks(&app).await;
+    for (uri, mut body) in [
+        (format!("/v26.0/{id}"), json!({"category":"MARKETING"})),
+        (format!("/v26.0/{id}/unpause"), json!({})),
+        (format!("{WABA}/archive"), json!({"hsm_ids":[id]})),
+        (format!("{WABA}/unarchive"), json!({"hsm_ids":[id]})),
+    ] {
+        body["library_template_name"] = json!("delivery_update_1");
+        let (status, error) = call(&app, Method::POST, &uri, Some(body)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
+        assert_eq!(error["error"]["code"], 100);
+        assert_eq!(get(&app, &id).await, before);
+        assert_eq!(webhooks(&app).await, captures);
+    }
+}
+
+#[tokio::test]
+async fn form_library_inputs_fail_before_component_validation_or_side_effects() {
+    let app = manual();
+    let response = app.clone().oneshot(Request::builder().method(Method::POST).uri(WABA)
+        .header("host", "localhost:4590").header("authorization", "Bearer EMULATOR_TOKEN")
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body(Body::from("name=not_from_library&category=UTILITY&language=en_US&library_template_name=delivery_update_1")).unwrap()).await.unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let error: Value =
+        serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(error["error"]["code"], 100);
+    assert!(
+        error["error"]["error_data"]["details"]
+            .as_str()
+            .unwrap()
+            .contains("Template Library")
+    );
+    assert!(
+        call(&app, Method::GET, WABA, None).await.1["data"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert!(webhooks(&app).await.as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn optimization_writes_fail_before_creating_or_changing_templates() {
     let app = manual();
     for optimization in [

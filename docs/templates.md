@@ -1,5 +1,13 @@
 # Templates
 
+## Template Library
+
+Catalogue browsing and creation from `library_template_name` are not emulated.
+Library-specific inputs in template POST operations are rejected before mutation,
+including when ordinary components are present. See
+[Template Library compatibility](template-library.md) for the supported boundary,
+verified SDK input names and outstanding native contracts.
+
 ## Template management
 
 Create a text template using Paloma's request shape:

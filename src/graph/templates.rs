@@ -11,6 +11,13 @@ use axum::http::Method;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
+const LIBRARY_INPUTS: [&str; 4] = [
+    "library_template_name",
+    "library_template_button_inputs",
+    "library_template_body_inputs",
+    "library_template_body_param_inputs",
+];
+
 pub(super) fn dispatch(
     state: &AppState,
     version: &str,
@@ -25,6 +32,13 @@ pub(super) fn dispatch(
     if *method == Method::POST && params.contains("optimization_spec") {
         return Err(EngineError::Parameter(
             "Optimized template delivery is not emulated; optimization_spec cannot be applied.",
+        ));
+    }
+    // Library creation cannot be represented by ordinary components. Reject the
+    // unsupported mode before any template write rather than silently ignoring it.
+    if *method == Method::POST && LIBRARY_INPUTS.iter().any(|field| params.contains(field)) {
+        return Err(EngineError::Parameter(
+            "Template Library creation is not emulated; library inputs cannot be applied.",
         ));
     }
     match (is_node, method) {

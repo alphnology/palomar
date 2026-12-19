@@ -152,6 +152,9 @@ Local administration and SSE use `/_palomar/*`.
   media and product card carousels. Booking appointment templates support literal notes
   and fixed or suffix-based booking links; parameterized notes remain unsupported.
   Template sends also take `tap_target_configuration`.
+  Template Library browsing/creation is not emulated. Library inputs on template
+  POST operations are rejected before mutation; see
+  [Template Library compatibility](template-library.md).
 - `POST /{version}/{waba}/message_templates/archive` and `/unarchive`: archive or
   restore up to 100 templates.
 - `POST /{version}/{waba}/upsert_message_templates`: create or update a copy code
