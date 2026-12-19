@@ -9,6 +9,7 @@ pub mod bsuid;
 pub mod call_permissions;
 pub mod calling;
 pub mod calls;
+pub mod coexistence;
 pub mod commerce;
 pub mod compliance;
 pub mod error_codes;
