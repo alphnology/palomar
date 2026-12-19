@@ -49,6 +49,7 @@ mod template_components;
 mod template_groups;
 mod template_send;
 mod templates;
+mod traffic;
 pub mod transport;
 mod ui;
 mod uploads;
@@ -82,6 +83,7 @@ pub fn router(state: AppState) -> Router {
         .route("/health", get(control::health))
         .route("/_palomar/health", get(control::health))
         .route("/_palomar/diagnostics", get(diagnostics::probe))
+        .route("/_palomar/traffic", get(traffic::summary))
         .route("/_palomar/time", get(scheduler::get))
         .route("/_palomar/time/advance", post(scheduler::advance))
         .route("/_palomar/time/drain", post(scheduler::drain))

@@ -66,6 +66,10 @@ impl Journal {
         })
     }
     #[must_use]
+    pub const fn is_complete(&self) -> bool {
+        self.complete
+    }
+    #[must_use]
     pub fn entries(&self) -> &[Entry] {
         &self.entries
     }

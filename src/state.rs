@@ -20,7 +20,7 @@ use crate::{
     model::Db,
 };
 
-const REQUEST_LOG_CAPACITY: usize = 256;
+pub(crate) const REQUEST_LOG_CAPACITY: usize = 256;
 
 /// Cheap application handle; each constructed instance owns isolated state.
 #[derive(Clone, Debug)]
@@ -41,6 +41,8 @@ pub(crate) struct Inner {
     pub flow_endpoint: crate::flows::endpoint::Runtime,
     requests: Mutex<VecDeque<RequestLog>>,
     sequence: AtomicU64,
+    pub(crate) request_evictions: AtomicU64,
+    pub(crate) traffic_epoch: Mutex<crate::traffic::Epoch>,
     // Mutation order: event bus, then database/logs. Never reverse this lock order.
     events: Mutex<EventBus>,
     pub shutdown: CancellationToken,
@@ -177,6 +179,8 @@ impl AppState {
                 flow_endpoint: crate::flows::endpoint::Runtime::new(),
                 requests: Mutex::new(VecDeque::with_capacity(REQUEST_LOG_CAPACITY)),
                 sequence: AtomicU64::new(1),
+                request_evictions: AtomicU64::new(0),
+                traffic_epoch: Mutex::new(crate::traffic::Epoch::new(scheduler.seconds(&*clock))),
                 events: Mutex::new(EventBus::new()),
                 shutdown,
                 connections: crate::live::Connections::new(),
@@ -237,6 +241,7 @@ impl AppState {
         let mut requests = self.inner.requests.lock();
         if requests.len() == REQUEST_LOG_CAPACITY {
             requests.pop_front();
+            self.inner.request_evictions.fetch_add(1, Ordering::Relaxed);
         }
         requests.push_back(entry.clone());
         events.publish(EventKind::RequestRecorded(entry));
@@ -342,6 +347,7 @@ impl AppState {
             self.inner.http_faults.clear();
             self.inner.scenarios.clear();
         }
+        self.inner.traffic_epoch.lock().replace(self.now(), "reset");
         events.publish(EventKind::StateReset(self.snapshot()));
         self.inner.changed.notify_one();
     }

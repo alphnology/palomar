@@ -137,6 +137,39 @@ always `unknown`: this operation performs no verification, delivery or configura
 changes. Ordinary HTTP request logging still applies. Like the other local controls,
 this endpoint is instance-admin tooling, not a tenant permission boundary.
 
+### Local traffic summaries
+
+`GET /_palomar/traffic` summarizes bounded retained observations by WABA:
+HTTP response codes, observed message statuses and callback attempt outcomes.
+Optional `waba_id`, `since` and `until` parameters select an owner and an inclusive
+Unix-second interval. Invalid numeric bounds or `since > until` return HTTP 400.
+Requests without an attributable WABA have a separate `waba_id: null` row and are
+excluded when filtering for a WABA. This is instance-admin tooling.
+
+```sh
+curl 'http://127.0.0.1:4590/_palomar/traffic?waba_id=1000000000000101&since=1700000000'
+```
+
+These are local observations, not Meta analytics, billing totals or unique message
+delivery counts. Each recorded callback attempt counts once, including retries and
+explicit replay attempts; rereading the summary does not accumulate counts. Status
+counts come only from retained journal entries, including separately counted recovery
+observations. Missing or partial journals do not imply earlier statuses.
+
+Coverage lists retained record counts before time filtering, capacities, process
+request evictions, missing/partial journals and evicted attempts in retained captures.
+Message and whole-capture evictions are unknown; `complete_history` is always false.
+Even a narrow interval cannot prove completeness. The instance request eviction count
+is global, including with an owner filter; it does not infer which owner lost records.
+
+Observation metadata declares process startup and the latest state boundary
+(`startup`, `reset` or `restore`). Requests remain process-local across reset/restore;
+message journals and callback attempts follow the replaced or restored state and may
+predate process startup. Nothing reconstructs pre-startup request history. Wall-clock
+filtering uses recorded seconds, including clock changes. Callback URLs, bodies,
+credentials, phone numbers and raw request URLs are excluded. Ordinary request logging
+still records this read after its response snapshot.
+
 Fail the next two text sends to Ana asynchronously:
 
 ```sh
