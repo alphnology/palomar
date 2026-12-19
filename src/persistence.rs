@@ -917,6 +917,10 @@ impl AppState {
             self.inner.credentials.lock().clear();
             self.inner.http_faults.clear();
             *db = checkpoint.data;
+            self.inner
+                .traffic_epoch
+                .lock()
+                .replace(self.now(), "restore");
             events.publish(crate::events::EventKind::StateReset(
                 crate::events::Snapshot {
                     data: db.clone(),
