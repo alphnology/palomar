@@ -14,6 +14,7 @@ pub mod commerce;
 pub mod compliance;
 pub mod error_codes;
 pub mod flows;
+pub mod marketing_preferences;
 pub mod messages;
 pub mod onboarding;
 pub mod phone;
