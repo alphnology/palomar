@@ -21,6 +21,8 @@ use std::{
 const MAX_MANIFEST: u64 = 64 * 1024 * 1024;
 mod bundle;
 mod migrate;
+#[cfg(test)]
+mod profile;
 pub use bundle::SharingPolicy;
 pub(crate) use bundle::{export_http, import_http};
 const VERSION: u32 = 2;
@@ -153,6 +155,32 @@ fn read_bounded(path: &Path, maximum: u64) -> io::Result<Vec<u8>> {
         return Err(invalid("Checkpoint grew beyond its size limit."));
     }
     Ok(bytes)
+}
+
+/// Verify existing media with bounded scratch memory, including size and regular-file checks.
+fn verify_media(path: &Path, maximum: u64, expected_hash: &str) -> io::Result<bool> {
+    let metadata = fs::symlink_metadata(path)?;
+    if !metadata.is_file() || metadata.len() > maximum {
+        return Err(invalid(
+            "Checkpoint file is not regular or exceeds its size limit.",
+        ));
+    }
+    let mut file = File::open(path)?.take(maximum.saturating_add(1));
+    let mut buffer = vec![0u8; 64 * 1024];
+    let mut hasher = Sha256::new();
+    let mut length = 0u64;
+    loop {
+        let read = file.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        length += read as u64;
+        hasher.update(&buffer[..read]);
+    }
+    if length > maximum {
+        return Err(invalid("Checkpoint grew beyond its size limit."));
+    }
+    Ok(length == maximum && format!("{:x}", hasher.finalize()) == expected_hash)
 }
 
 fn write_atomic(path: &Path, bytes: &[u8], state: &AppState) -> io::Result<()> {
@@ -836,7 +864,7 @@ impl AppState {
             let destination = root.join(&media.sha256);
             if !destination.exists() {
                 write_atomic(&destination, bytes, self)?;
-            } else if digest(&read_bounded(&destination, media.file_size)?) != media.sha256 {
+            } else if !verify_media(&destination, media.file_size, &media.sha256)? {
                 return Err(invalid(
                     "Existing checkpoint media is corrupt; preserve the checkpoint and media directory, then restore a known-good backup or use a new checkpoint path.",
                 ));
