@@ -4,6 +4,13 @@ Message types, interactive messages, replies and reactions, and the user IDs tha
 webhooks carry. The basic lifecycle (`sent`, `delivered`, `read`, offline users) is
 in [Getting started](getting-started.md#text-round-trip).
 
+## Message history
+
+Native Graph message-history lookup and events reads are not emulated. Persisted
+local status observations remain available through local state snapshots; they do
+not reconstruct missing history or callback associations. See
+[Message history compatibility](message-history.md) for coverage and source evidence.
+
 ## Structured messages and inbound attachments
 
 Graph sends and `POST /_palomar/sessions/{wa_id}/messages` now accept `location`
