@@ -64,3 +64,12 @@ shows users side by side only while 8 or fewer are listed; search narrows the li
 An account with more than 5 business numbers lists them in a searchable table on
 **Phone numbers**, where **Manage** opens one number's settings; the overview shows the
 first 3 phone number IDs and links to the full list.
+
+## Terminal customer simulator
+
+The [Python test-control SDK](../sdks/python/README.md#terminal-customer-simulator)
+includes `palomar-simulator`, a dependency-free line interface for an existing local
+instance. Select a business number and simulated user, send text, reply and mark
+messages read. It never starts, stops or resets the server. Use `--once` for a
+read-only snapshot or `/watch` to poll the latest retained conversation. This is
+developer tooling rather than a native Graph API.

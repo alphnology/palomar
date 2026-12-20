@@ -47,3 +47,31 @@ shared attached instances. A `threading.Event` cancels expectation polling;
 an in-flight request remains bounded by its own deadline.
 
 Owned processes support manual business time; see [testing controls](../../docs/testing.md#manual-business-time). Advance or drain explicitly through `request`; polling does not advance time.
+
+## Terminal customer simulator
+
+Install this package, start Palomar separately, then run `palomar-simulator` (or
+`python -m palomar_test.terminal`). The client attaches only to a literal loopback
+HTTP origin and never resets or stops the server.
+
+```sh
+palomar-simulator --base-url http://127.0.0.1:4590
+# Read-only noninteractive snapshot:
+palomar-simulator --phone 1000000000000201 --user 15551230001 --once
+```
+
+Use `/list`, `/use PHONE_ID WA_ID`, `/refresh`, `/watch`, `/read`,
+`/reply MESSAGE_ID TEXT`, `/online on|off` and `/quit`. Plain text sends as the
+selected simulated user; `/send /start` sends a literal slash command. `/online`
+changes that user across business numbers. Mutations revalidate current resources
+and owner; missing resources or changed ownership require reselection.
+
+The line-oriented interface works with ordinary stdin, screen readers and pipes,
+without a curses dependency, raw terminal mode or ANSI screen control. Display is
+bounded to 100 messages and 512 printable characters per body. Business messages
+appear only after delivery, as in the browser simulator; control sequences
+are escaped. History reflects retained snapshots, not a complete archive. `/watch`
+polls fresh snapshots once per second; Ctrl-C returns to the prompt. After a
+connection failure, use `/refresh` to reconnect. Sends are never automatically
+retried, and no SSE replay guarantee is implied. EOF or Ctrl-C at the main prompt
+leaves the server running. No real account or credential profiles are discovered.
