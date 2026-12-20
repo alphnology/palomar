@@ -1,0 +1,110 @@
+[
+  {
+    "scenario": "thread",
+    "value": {
+      "messaging_product": "whatsapp",
+      "metadata": {
+        "display_phone_number": "15550100001",
+        "phone_number_id": "1000000000000201"
+      },
+      "history": [
+        {
+          "metadata": {
+            "phase": 0,
+            "chunk_order": 1,
+            "progress": 55
+          },
+          "threads": [
+            {
+              "context": {
+                "user_id": "US.01002758161833993199",
+                "wa_id": "15551230001"
+              },
+              "messages": [
+                {
+                  "from_user_id": "US.01002758161833993199",
+                  "id": "wamid.test.preview",
+                  "timestamp": "1700000000",
+                  "type": "text",
+                  "text": {
+                    "body": "Synthetic history message"
+                  },
+                  "history_context": {
+                    "status": "READ"
+                  },
+                  "from": "15551230001"
+                }
+              ],
+              "id": "15551230001"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "scenario": "thread_private",
+    "value": {
+      "messaging_product": "whatsapp",
+      "metadata": {
+        "display_phone_number": "15550100001",
+        "phone_number_id": "1000000000000201"
+      },
+      "history": [
+        {
+          "metadata": {
+            "phase": 0,
+            "chunk_order": 1,
+            "progress": 55
+          },
+          "threads": [
+            {
+              "context": {
+                "user_id": "US.01002758161833993199",
+                "username": "palomar.test.user"
+              },
+              "messages": [
+                {
+                  "from_user_id": "US.01002758161833993199",
+                  "id": "wamid.test.preview",
+                  "timestamp": "1700000000",
+                  "type": "text",
+                  "text": {
+                    "body": "Synthetic history message"
+                  },
+                  "history_context": {
+                    "status": "READ"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "scenario": "declined",
+    "value": {
+      "messaging_product": "whatsapp",
+      "metadata": {
+        "display_phone_number": "15550100001",
+        "phone_number_id": "1000000000000201"
+      },
+      "history": [
+        {
+          "errors": [
+            {
+              "code": 2593109,
+              "title": "History sync is turned off by the business from the WhatsApp Business App",
+              "message": "History sync is turned off by the business from the WhatsApp Business App",
+              "error_data": {
+                "details": "History sharing is turned off by the business"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+]

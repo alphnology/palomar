@@ -245,6 +245,21 @@
       ]
     },
     {
+      "description": "Synthetic business-app history and consent notifications; does not import history",
+      "live": false,
+      "name": "history",
+      "requires_flow": false,
+      "requires_phone": true,
+      "scenarios": [
+        "thread",
+        "thread_private",
+        "declined"
+      ],
+      "versions": [
+        "v26.0"
+      ]
+    },
+    {
       "description": "Security events (not implemented)",
       "live": false,
       "name": "security",

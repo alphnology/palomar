@@ -34,6 +34,7 @@ const fn field(
                 | b"user_preferences"
                 | b"smb_message_echoes"
                 | b"smb_app_state_sync"
+                | b"history"
         ),
         requires_flow: matches!(name.as_bytes(), b"flows"),
         scenarios,
@@ -173,6 +174,12 @@ pub(super) const FIELDS: &[Field] = &[
         "Synthetic business-app contact sync; does not change contacts",
         false,
         &["add", "remove", "add_private", "remove_private"],
+    ),
+    field(
+        "history",
+        "Synthetic business-app history and consent notifications; does not import history",
+        false,
+        &["thread", "thread_private", "declined"],
     ),
     field("security", "Security events (not implemented)", false, &[]),
 ];

@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 mod coexistence_contacts;
 mod coexistence_echo;
+mod coexistence_history;
 
 const TEST_USER: &str = "15551230001";
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -33,6 +34,7 @@ impl TestEvent {
                 | "user_preferences"
                 | "smb_message_echoes"
                 | "smb_app_state_sync"
+                | "history"
         ) || self
             .phone_number_id
             .as_ref()
@@ -178,6 +180,7 @@ impl TestCommand {
         let builder = match field {
             WebhookField::SmbEcho => coexistence_echo::value,
             WebhookField::SmbStateSync => coexistence_contacts::value,
+            WebhookField::History => coexistence_history::value,
             _ => {
                 return Err(EngineError::Invalid(
                     "Unsupported Coexistence sample field.",
@@ -203,6 +206,7 @@ impl TestCommand {
                     | "user_preferences"
                     | "smb_message_echoes"
                     | "smb_app_state_sync"
+                    | "history"
             ))
             .then(|| self.phone_number_id.clone())
             .flatten(),
@@ -221,7 +225,7 @@ impl TestCommand {
         ))?;
         let value = match field {
             WebhookField::Messages => self.message_value(db, &id, &timestamp)?,
-            WebhookField::SmbEcho | WebhookField::SmbStateSync => {
+            WebhookField::SmbEcho | WebhookField::SmbStateSync | WebhookField::History => {
                 self.coexistence_value(db, field, &id, &timestamp)?
             }
             WebhookField::UserPreferences => self.preference_value(db, &timestamp)?,
