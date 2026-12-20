@@ -17,3 +17,6 @@ per-phone allowances and per-message receipts, legacy checkpoint behavior,
 independent current/historical fixtures and resolved status-object placement.
 The existing wire behavior remains pending correction until those adapters can
 use established inputs without guessing billing or account policy.
+
+The placement ambiguity and required independent fixture matrix are recorded in
+[pricing status evidence](../validation/pricing-status-contracts.md).
