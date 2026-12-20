@@ -206,3 +206,19 @@ supplies `Last-Event-ID`; this is not a durable event replay API.
 Heartbeats run every 15 seconds, and browsers retry disconnected streams after
 1.5 seconds. Both UIs show connection loss and retain the previous view while
 reconnecting. Shutdown cancels live streams before draining HTTP connections.
+
+## Marketing preference samples
+
+The webhook console offers synthetic `user_preferences` stop/resume samples.
+Select an owned WABA and phone number. These samples use the app callback,
+independent of WABA and phone callback overrides, and sign the exact captured
+body. Their entry has no `time`; each preference has an integer Unix timestamp.
+Only available identity fields are included. Samples survive checkpoint restore
+and can be redelivered without changing their signed body.
+
+Sending or previewing a sample does not change user preferences or enforce
+marketing delivery restrictions. Interested/not-interested feedback is not a
+stop/resume notification. Live preference scope and native delivery enforcement
+remain gated pending verified multi-number behavior. See Meta's
+[user preferences reference](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/user_preferences)
+and [callback routing reference](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/override).

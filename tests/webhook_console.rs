@@ -239,6 +239,8 @@ async fn test_provenance_and_field_versions_survive_checkpoint_and_redelivery() 
     for (field, scenario) in [
         ("account_update", "account_violation"),
         ("phone_number_quality_update", "throughput_upgrade"),
+        ("user_preferences", "stop"),
+        ("user_preferences", "resume"),
     ] {
         assert_eq!(
             call(
@@ -787,4 +789,119 @@ async fn system_change_samples_obey_privacy_without_migrating_live_users() {
     }
     state.shutdown();
     state.wait_for_shutdown().await;
+}
+
+#[tokio::test]
+async fn preference_samples_use_app_routing_exact_integer_times_and_do_not_change_preferences() {
+    use hmac::{Hmac, Mac};
+    let (app, _, receiver) = app();
+    configure(&app).await;
+    for scope in ["waba", "phone"] {
+        assert_eq!(
+            call(
+                &app,
+                "PUT",
+                "/_palomar/webhook",
+                json!({"scope":scope,
+            "phone_number_id":"1000000000000201", "callback_url":"http://receiver.test/override",
+            "verify_token":"verify", "preserve_fields":true})
+            )
+            .await
+            .0,
+            StatusCode::OK
+        );
+    }
+    let before = snapshot(&app).await;
+    for (scenario, detail) in [
+        ("stop", "User requested to stop marketing messages"),
+        ("resume", "User requested to resume marketing messages"),
+    ] {
+        let preview = call(
+            &app,
+            "POST",
+            "/_palomar/webhook-tests/preview",
+            command("user_preferences", scenario),
+        )
+        .await;
+        assert_eq!(preview.0, StatusCode::OK, "{}", preview.1);
+        assert_eq!(preview.1["endpoint"], "http://receiver.test/cb");
+        let raw = preview.1["body"].as_str().unwrap();
+        let body: Value = serde_json::from_str(raw).unwrap();
+        let entry = &body["entry"][0];
+        assert!(entry.get("time").is_none());
+        assert_eq!(entry["changes"][0]["field"], "user_preferences");
+        let value = &entry["changes"][0]["value"];
+        assert_eq!(value["metadata"]["phone_number_id"], "1000000000000201");
+        let preference = &value["user_preferences"][0];
+        assert_eq!(preference["wa_id"], "15551230001");
+        assert_eq!(preference["value"], scenario);
+        assert_eq!(preference["detail"], detail);
+        assert_eq!(preference["category"], "marketing_messages");
+        assert_eq!(preference["timestamp"], 1_700_000_000_u64);
+        assert!(preference.get("parent_user_id").is_none());
+        assert_eq!(value["contacts"][0]["user_id"], preference["user_id"]);
+        assert_eq!(
+            call(
+                &app,
+                "POST",
+                "/_palomar/webhook-tests",
+                command("user_preferences", scenario)
+            )
+            .await
+            .0,
+            StatusCode::OK
+        );
+        tokio::task::yield_now().await;
+    }
+    let after = snapshot(&app).await;
+    for hook in after["data"]["webhooks"].as_array().unwrap() {
+        let mut signer = Hmac::<sha2::Sha256>::new_from_slice(b"emulator-app-secret").unwrap();
+        signer.update(hook["body"].as_str().unwrap().as_bytes());
+        assert_eq!(
+            hook["headers"]["X-Hub-Signature-256"],
+            format!("sha256={:x}", signer.finalize().into_bytes())
+        );
+    }
+    for key in [
+        "messages",
+        "sessions",
+        "phone_settings",
+        "wabas",
+        "templates",
+    ] {
+        assert_eq!(before["data"][key], after["data"][key], "{key}");
+    }
+    assert_eq!(after["data"]["webhooks"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        receiver
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| r.method == Method::Post)
+            .count(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn preference_samples_require_owned_phone_and_reject_interest_feedback() {
+    let (app, _, _) = app();
+    configure(&app).await;
+    let mut missing = command("user_preferences", "stop");
+    missing.as_object_mut().unwrap().remove("phone_number_id");
+    let mut wrong = command("user_preferences", "stop");
+    wrong["phone_number_id"] = json!("unknown");
+    for value in [
+        missing,
+        wrong,
+        command("user_preferences", "not_interested"),
+        command("user_preferences", "interested"),
+    ] {
+        assert_eq!(
+            call(&app, "POST", "/_palomar/webhook-tests", value).await.0,
+            StatusCode::BAD_REQUEST
+        );
+    }
+    assert_eq!(snapshot(&app).await["data"]["webhooks"], json!([]));
 }

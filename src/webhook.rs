@@ -90,6 +90,7 @@ pub(crate) enum WebhookField {
     NameUpdate,
     Calls,
     Flows,
+    UserPreferences,
 }
 impl WebhookField {
     /// Only fields with implemented payload builders are accepted as captures.
@@ -102,6 +103,7 @@ impl WebhookField {
             "phone_number_name_update" => Some(Self::NameUpdate),
             "calls" => Some(Self::Calls),
             "flows" => Some(Self::Flows),
+            "user_preferences" => Some(Self::UserPreferences),
             _ => None,
         }
     }
@@ -115,6 +117,7 @@ impl WebhookField {
             Self::NameUpdate => "phone_number_name_update",
             Self::Calls => "calls",
             Self::Flows => "flows",
+            Self::UserPreferences => "user_preferences",
         }
     }
 }
@@ -136,7 +139,8 @@ impl Webhook {
             | WebhookField::AccountUpdate
             | WebhookField::PhoneQuality
             | WebhookField::NameUpdate
-            | WebhookField::Flows => subscriptions.app.clone(),
+            | WebhookField::Flows
+            | WebhookField::UserPreferences => subscriptions.app.clone(),
         }
     }
 
@@ -166,7 +170,10 @@ impl Webhook {
         secret: &str,
     ) -> Result<Self, EngineError> {
         let mut envelope = json!({"object": "whatsapp_business_account", "entry": [{"id": waba_id, "changes": [{"field": field.as_str(), "value": value}]}]});
-        if !matches!(field, WebhookField::Messages) {
+        if !matches!(
+            field,
+            WebhookField::Messages | WebhookField::UserPreferences
+        ) {
             envelope["entry"][0]["time"] = json!(
                 timestamp
                     .parse::<u64>()
