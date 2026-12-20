@@ -1,6 +1,35 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 
+interface AudioMeasurement {
+  bytes: number;
+  samples: number;
+  rms: number;
+  frequency: number;
+  codec?: string;
+  states: RTCPeerConnectionState[];
+}
+interface AudioProof {
+  close(): Promise<void>;
+  measure(): Promise<AudioMeasurement>;
+  resources(): {
+    peers: RTCPeerConnectionState[];
+    tracks: MediaStreamTrackState[];
+    contexts: AudioContextState[];
+  };
+}
+declare global {
+  interface Window {
+    startAudioProof(options?: {
+      tone?: boolean;
+      codec?: string;
+      signal?: AbortSignal;
+    }): Promise<AudioProof>;
+    proofReady: Promise<void>;
+    proof: AudioProof;
+  }
+}
+
 // Explicit diagnostic: host ICE/audio support depends on the browser environment.
 test.skip(
   process.env.PALOMAR_AUDIO_PROOF !== "1",
@@ -23,21 +52,18 @@ test("two local peers decode an Opus tone and release all media resources", asyn
   });
   await page.evaluate(() => {
     document.querySelector("button")!.addEventListener("click", () => {
-      // @ts-expect-error Diagnostic browser fixture, intentionally outside the app.
       window.proofReady = window.startAudioProof().then((proof) => {
         window.proof = proof;
       });
     });
   });
   await page.getByRole("button").click();
-  // @ts-expect-error Diagnostic fixture.
   await page.evaluate(() => window.proofReady);
   try {
     await expect
       .poll(
         async () =>
           page.evaluate(async () => {
-            // @ts-expect-error Diagnostic fixture.
             const value = await window.proof.measure();
             return (
               value.bytes > 0 &&
@@ -50,17 +76,14 @@ test("two local peers decode an Opus tone and release all media resources", asyn
         { timeout: 10000 },
       )
       .toBe(true);
-    // @ts-expect-error Diagnostic fixture.
     const measurement = await page.evaluate(() => window.proof.measure());
     await testInfo.attach("decoded-audio", {
       body: JSON.stringify(measurement, null, 2),
       contentType: "application/json",
     });
   } finally {
-    // @ts-expect-error Diagnostic fixture.
     await page.evaluate(() => window.proof.close());
   }
-  // @ts-expect-error Diagnostic fixture.
   expect(await page.evaluate(() => window.proof.resources())).toEqual({
     peers: ["closed", "closed"],
     tracks: ["ended", "ended"],
@@ -68,7 +91,6 @@ test("two local peers decode an Opus tone and release all media resources", asyn
   });
   await expect(
     page.evaluate(async () => {
-      // @ts-expect-error Diagnostic fixture.
       await window.startAudioProof({ codec: "audio/unsupported-proof-codec" });
     }),
   ).rejects.toThrow("Requested audio codec is unavailable");
@@ -90,7 +112,6 @@ test("transport bytes alone do not establish audible decoded content", async ({
   });
   await page.evaluate(() => {
     document.querySelector("button")!.addEventListener("click", () => {
-      // @ts-expect-error Diagnostic fixture.
       window.proofReady = window
         .startAudioProof({ tone: false })
         .then((proof) => {
@@ -99,14 +120,12 @@ test("transport bytes alone do not establish audible decoded content", async ({
     });
   });
   await page.getByRole("button").click();
-  // @ts-expect-error Diagnostic fixture.
   await page.evaluate(() => window.proofReady);
   try {
     await expect
       .poll(
         async () =>
           page.evaluate(async () => {
-            // @ts-expect-error Diagnostic fixture.
             const value = await window.proof.measure();
             return value.bytes > 0 && value.samples > 0 && value.rms < 0.001;
           }),
@@ -114,7 +133,6 @@ test("transport bytes alone do not establish audible decoded content", async ({
       )
       .toBe(true);
   } finally {
-    // @ts-expect-error Diagnostic fixture.
     await page.evaluate(() => window.proof.close());
   }
 });
@@ -138,21 +156,17 @@ test("cancelling a negotiated proof closes both peers and audio contexts", async
   await page.evaluate(() => {
     document.querySelector("button")!.addEventListener("click", () => {
       const controller = new AbortController();
-      // @ts-expect-error Diagnostic browser fixture.
       window.proofReady = window
         .startAudioProof({ signal: controller.signal })
         .then(async (proof) => {
           controller.abort();
           await proof.close();
-          // @ts-expect-error Diagnostic browser fixture.
           window.proof = proof;
         });
     });
   });
   await page.getByRole("button").click();
-  // @ts-expect-error Diagnostic browser fixture.
   await page.evaluate(() => window.proofReady);
-  // @ts-expect-error Diagnostic browser fixture.
   expect(await page.evaluate(() => window.proof.resources())).toEqual({
     peers: ["closed", "closed"],
     tracks: ["ended", "ended"],
