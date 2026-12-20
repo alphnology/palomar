@@ -71,6 +71,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "std"] }
 
 [dev-dependencies]
+jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
 quircs = "0.10"
 roxmltree = "0.21"
 tokio = { version = "1", features = ["test-util"] }

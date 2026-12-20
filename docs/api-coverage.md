@@ -193,3 +193,7 @@ Set `RUST_LOG=debug` for structured request diagnostics on stderr.
 
 Local portfolio delivery observations and checkpoint behavior are described in
 [portfolio usage](plans/portfolio-usage.md). Native tier enforcement remains gated.
+
+Account-local non-template delivery observations are available through the local
+[service usage report](plans/service-pricing.md#account-local-delivery-observations).
+These counters do not change native pricing or infer billing eligibility.
