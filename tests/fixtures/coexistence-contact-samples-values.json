@@ -1,0 +1,98 @@
+[
+  {
+    "scenario": "add",
+    "value": {
+      "messaging_product": "whatsapp",
+      "metadata": {
+        "display_phone_number": "15550100001",
+        "phone_number_id": "1000000000000201"
+      },
+      "state_sync": [
+        {
+          "type": "contact",
+          "contact": {
+            "user_id": "US.01002758161833993199",
+            "phone_number": "15551230001",
+            "first_name": "Palomar",
+            "full_name": "Palomar test user"
+          },
+          "action": "add",
+          "metadata": {
+            "timestamp": "1700000000"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "scenario": "remove",
+    "value": {
+      "messaging_product": "whatsapp",
+      "metadata": {
+        "display_phone_number": "15550100001",
+        "phone_number_id": "1000000000000201"
+      },
+      "state_sync": [
+        {
+          "type": "contact",
+          "contact": {
+            "user_id": "US.01002758161833993199",
+            "phone_number": "15551230001"
+          },
+          "action": "remove",
+          "metadata": {
+            "timestamp": "1700000000"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "scenario": "add_private",
+    "value": {
+      "messaging_product": "whatsapp",
+      "metadata": {
+        "display_phone_number": "15550100001",
+        "phone_number_id": "1000000000000201"
+      },
+      "state_sync": [
+        {
+          "type": "contact",
+          "contact": {
+            "user_id": "US.01002758161833993199",
+            "username": "palomar.test.user",
+            "first_name": "Palomar",
+            "full_name": "Palomar test user"
+          },
+          "action": "add",
+          "metadata": {
+            "timestamp": "1700000000"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "scenario": "remove_private",
+    "value": {
+      "messaging_product": "whatsapp",
+      "metadata": {
+        "display_phone_number": "15550100001",
+        "phone_number_id": "1000000000000201"
+      },
+      "state_sync": [
+        {
+          "type": "contact",
+          "contact": {
+            "user_id": "US.01002758161833993199",
+            "username": "palomar.test.user"
+          },
+          "action": "remove",
+          "metadata": {
+            "timestamp": "1700000000"
+          }
+        }
+      ]
+    }
+  }
+]

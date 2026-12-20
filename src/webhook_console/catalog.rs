@@ -33,6 +33,7 @@ const fn field(
                 | b"phone_number_quality_update"
                 | b"user_preferences"
                 | b"smb_message_echoes"
+                | b"smb_app_state_sync"
         ),
         requires_flow: matches!(name.as_bytes(), b"flows"),
         scenarios,
@@ -166,6 +167,12 @@ pub(super) const FIELDS: &[Field] = &[
         "Synthetic marketing stop/resume notifications; do not change delivery preferences",
         false,
         &["stop", "resume"],
+    ),
+    field(
+        "smb_app_state_sync",
+        "Synthetic business-app contact sync; does not change contacts",
+        false,
+        &["add", "remove", "add_private", "remove_private"],
     ),
     field("security", "Security events (not implemented)", false, &[]),
 ];

@@ -92,6 +92,7 @@ pub(crate) enum WebhookField {
     Flows,
     UserPreferences,
     SmbEcho,
+    SmbStateSync,
 }
 impl WebhookField {
     /// Only fields with implemented payload builders are accepted as captures.
@@ -106,6 +107,7 @@ impl WebhookField {
             "flows" => Some(Self::Flows),
             "user_preferences" => Some(Self::UserPreferences),
             "smb_message_echoes" => Some(Self::SmbEcho),
+            "smb_app_state_sync" => Some(Self::SmbStateSync),
             _ => None,
         }
     }
@@ -121,6 +123,7 @@ impl WebhookField {
             Self::Flows => "flows",
             Self::UserPreferences => "user_preferences",
             Self::SmbEcho => "smb_message_echoes",
+            Self::SmbStateSync => "smb_app_state_sync",
         }
     }
 }
@@ -133,9 +136,10 @@ impl Webhook {
         subscriptions: &crate::subscriptions::Subscriptions,
     ) -> Option<crate::subscriptions::Endpoint> {
         match self.field {
-            WebhookField::Messages | WebhookField::Calls | WebhookField::SmbEcho => {
-                subscriptions.endpoint(&self.phone, &self.waba_id)
-            }
+            WebhookField::Messages
+            | WebhookField::Calls
+            | WebhookField::SmbEcho
+            | WebhookField::SmbStateSync => subscriptions.endpoint(&self.phone, &self.waba_id),
             WebhookField::TemplateStatus
             | WebhookField::AccountUpdate
             | WebhookField::PhoneQuality
@@ -173,7 +177,10 @@ impl Webhook {
         let mut envelope = json!({"object": "whatsapp_business_account", "entry": [{"id": waba_id, "changes": [{"field": field.as_str(), "value": value}]}]});
         if !matches!(
             field,
-            WebhookField::Messages | WebhookField::UserPreferences | WebhookField::SmbEcho
+            WebhookField::Messages
+                | WebhookField::UserPreferences
+                | WebhookField::SmbEcho
+                | WebhookField::SmbStateSync
         ) {
             envelope["entry"][0]["time"] = json!(
                 timestamp

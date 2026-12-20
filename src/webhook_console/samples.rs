@@ -10,6 +10,7 @@ use palomar_domain::calls::{Direction, Ending};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+mod coexistence_contacts;
 mod coexistence_echo;
 
 const TEST_USER: &str = "15551230001";
@@ -28,7 +29,10 @@ impl TestEvent {
     pub fn valid(&self) -> bool {
         (!matches!(
             self.field.as_str(),
-            "phone_number_quality_update" | "user_preferences" | "smb_message_echoes"
+            "phone_number_quality_update"
+                | "user_preferences"
+                | "smb_message_echoes"
+                | "smb_app_state_sync"
         ) || self
             .phone_number_id
             .as_ref()
@@ -161,6 +165,27 @@ impl TestCommand {
                     "contacts":[contact], "user_preferences":[notification]}),
         )
     }
+    fn coexistence_value(
+        &self,
+        db: &Db,
+        field: WebhookField,
+        id: &str,
+        timestamp: &str,
+    ) -> Result<Value, EngineError> {
+        let phone = self.phone_number_id.as_deref().ok_or(EngineError::Missing(
+            "Choose a business phone for Coexistence samples.",
+        ))?;
+        let builder = match field {
+            WebhookField::SmbEcho => coexistence_echo::value,
+            WebhookField::SmbStateSync => coexistence_contacts::value,
+            _ => {
+                return Err(EngineError::Invalid(
+                    "Unsupported Coexistence sample field.",
+                ));
+            }
+        };
+        builder(db, &self.waba_id, phone, &self.scenario, id, timestamp)
+    }
     pub(super) fn prepare(
         &self,
         db: &Db,
@@ -174,7 +199,10 @@ impl TestCommand {
             scenario: self.scenario.clone(),
             phone_number_id: (matches!(
                 self.field.as_str(),
-                "phone_number_quality_update" | "user_preferences" | "smb_message_echoes"
+                "phone_number_quality_update"
+                    | "user_preferences"
+                    | "smb_message_echoes"
+                    | "smb_app_state_sync"
             ))
             .then(|| self.phone_number_id.clone())
             .flatten(),
@@ -193,16 +221,9 @@ impl TestCommand {
         ))?;
         let value = match field {
             WebhookField::Messages => self.message_value(db, &id, &timestamp)?,
-            WebhookField::SmbEcho => coexistence_echo::value(
-                db,
-                &self.waba_id,
-                self.phone_number_id.as_deref().ok_or(EngineError::Missing(
-                    "Choose a business phone for Coexistence samples.",
-                ))?,
-                &self.scenario,
-                &id,
-                &timestamp,
-            )?,
+            WebhookField::SmbEcho | WebhookField::SmbStateSync => {
+                self.coexistence_value(db, field, &id, &timestamp)?
+            }
             WebhookField::UserPreferences => self.preference_value(db, &timestamp)?,
             WebhookField::AccountUpdate => match self.scenario.as_str() {
                 "account_restriction" => {
