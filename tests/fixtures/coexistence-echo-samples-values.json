@@ -1,0 +1,90 @@
+[
+  {
+    "scenario": "text",
+    "value": {
+      "messaging_product": "whatsapp",
+      "metadata": {
+        "display_phone_number": "15550100001",
+        "phone_number_id": "1000000000000201"
+      },
+      "contacts": [
+        {
+          "user_id": "US.01002758161833993199",
+          "wa_id": "15551230001"
+        }
+      ],
+      "message_echoes": [
+        {
+          "from": "15550100001",
+          "to_user_id": "US.01002758161833993199",
+          "id": "wamid.test.preview",
+          "timestamp": "1700000000",
+          "type": "text",
+          "text": {
+            "body": "Hello from the synthetic Business app"
+          },
+          "to": "15551230001"
+        }
+      ]
+    }
+  },
+  {
+    "scenario": "text_private",
+    "value": {
+      "messaging_product": "whatsapp",
+      "metadata": {
+        "display_phone_number": "15550100001",
+        "phone_number_id": "1000000000000201"
+      },
+      "contacts": [
+        {
+          "user_id": "US.01002758161833993199",
+          "profile": {
+            "username": "palomar.test.user"
+          }
+        }
+      ],
+      "message_echoes": [
+        {
+          "from": "15550100001",
+          "to_user_id": "US.01002758161833993199",
+          "id": "wamid.test.preview",
+          "timestamp": "1700000000",
+          "type": "text",
+          "text": {
+            "body": "Hello from the synthetic Business app"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "scenario": "revoke",
+    "value": {
+      "messaging_product": "whatsapp",
+      "metadata": {
+        "display_phone_number": "15550100001",
+        "phone_number_id": "1000000000000201"
+      },
+      "contacts": [
+        {
+          "user_id": "US.01002758161833993199",
+          "wa_id": "15551230001"
+        }
+      ],
+      "message_echoes": [
+        {
+          "from": "15550100001",
+          "to_user_id": "US.01002758161833993199",
+          "id": "wamid.test.preview",
+          "timestamp": "1700000000",
+          "type": "revoke",
+          "to": "15551230001",
+          "revoke": {
+            "original_message_id": "wamid.test.original"
+          }
+        }
+      ]
+    }
+  }
+]

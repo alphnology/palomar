@@ -10,6 +10,8 @@ use palomar_domain::calls::{Direction, Ending};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+mod coexistence_echo;
+
 const TEST_USER: &str = "15551230001";
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -26,7 +28,7 @@ impl TestEvent {
     pub fn valid(&self) -> bool {
         (!matches!(
             self.field.as_str(),
-            "phone_number_quality_update" | "user_preferences"
+            "phone_number_quality_update" | "user_preferences" | "smb_message_echoes"
         ) || self
             .phone_number_id
             .as_ref()
@@ -172,7 +174,7 @@ impl TestCommand {
             scenario: self.scenario.clone(),
             phone_number_id: (matches!(
                 self.field.as_str(),
-                "phone_number_quality_update" | "user_preferences"
+                "phone_number_quality_update" | "user_preferences" | "smb_message_echoes"
             ))
             .then(|| self.phone_number_id.clone())
             .flatten(),
@@ -191,6 +193,16 @@ impl TestCommand {
         ))?;
         let value = match field {
             WebhookField::Messages => self.message_value(db, &id, &timestamp)?,
+            WebhookField::SmbEcho => coexistence_echo::value(
+                db,
+                &self.waba_id,
+                self.phone_number_id.as_deref().ok_or(EngineError::Missing(
+                    "Choose a business phone for Coexistence samples.",
+                ))?,
+                &self.scenario,
+                &id,
+                &timestamp,
+            )?,
             WebhookField::UserPreferences => self.preference_value(db, &timestamp)?,
             WebhookField::AccountUpdate => match self.scenario.as_str() {
                 "account_restriction" => {

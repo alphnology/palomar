@@ -91,6 +91,7 @@ pub(crate) enum WebhookField {
     Calls,
     Flows,
     UserPreferences,
+    SmbEcho,
 }
 impl WebhookField {
     /// Only fields with implemented payload builders are accepted as captures.
@@ -104,6 +105,7 @@ impl WebhookField {
             "calls" => Some(Self::Calls),
             "flows" => Some(Self::Flows),
             "user_preferences" => Some(Self::UserPreferences),
+            "smb_message_echoes" => Some(Self::SmbEcho),
             _ => None,
         }
     }
@@ -118,21 +120,20 @@ impl WebhookField {
             Self::Calls => "calls",
             Self::Flows => "flows",
             Self::UserPreferences => "user_preferences",
+            Self::SmbEcho => "smb_message_echoes",
         }
     }
 }
 
 impl Webhook {
-    /// Meta applies phone/WABA callback overrides only to override-capable fields
-    /// (of those implemented here, `messages` and `calls`; Meta's calling FAQ overrides
-    /// the callback per account or number for calls). Template, account, phone-quality,
-    /// name-update and Flow webhooks always use the app callback.
+    /// Override-capable captures use phone, WABA, then app callbacks.
+    /// Management notifications use the app callback.
     pub fn endpoint(
         &self,
         subscriptions: &crate::subscriptions::Subscriptions,
     ) -> Option<crate::subscriptions::Endpoint> {
         match self.field {
-            WebhookField::Messages | WebhookField::Calls => {
+            WebhookField::Messages | WebhookField::Calls | WebhookField::SmbEcho => {
                 subscriptions.endpoint(&self.phone, &self.waba_id)
             }
             WebhookField::TemplateStatus
@@ -172,7 +173,7 @@ impl Webhook {
         let mut envelope = json!({"object": "whatsapp_business_account", "entry": [{"id": waba_id, "changes": [{"field": field.as_str(), "value": value}]}]});
         if !matches!(
             field,
-            WebhookField::Messages | WebhookField::UserPreferences
+            WebhookField::Messages | WebhookField::UserPreferences | WebhookField::SmbEcho
         ) {
             envelope["entry"][0]["time"] = json!(
                 timestamp

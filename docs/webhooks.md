@@ -222,3 +222,8 @@ stop/resume notification. Live preference scope and native delivery enforcement
 remain gated pending verified multi-number behavior. See Meta's
 [user preferences reference](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/user_preferences)
 and [callback routing reference](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/override).
+
+## Business-app echo samples
+
+The console supports synthetic `smb_message_echoes` samples. See
+[business-app echo samples](plans/coexistence-echo-samples.md) for scenarios, privacy omissions and scope.

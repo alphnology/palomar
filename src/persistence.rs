@@ -805,7 +805,10 @@ impl Checkpoint {
                 .into();
             if matches!(
                 webhook.field,
-                WebhookField::Messages | WebhookField::Calls | WebhookField::UserPreferences
+                WebhookField::Messages
+                    | WebhookField::Calls
+                    | WebhookField::UserPreferences
+                    | WebhookField::SmbEcho
             ) && db
                 .phone_numbers
                 .get(&webhook.phone)
@@ -815,13 +818,16 @@ impl Checkpoint {
                     "Webhook phone does not belong to its signed owner.",
                 ));
             }
-            if matches!(webhook.field, WebhookField::UserPreferences)
-                && webhook.test.as_ref().is_some_and(|test| {
-                    test.phone_number_id.as_deref() != Some(webhook.phone.as_str())
-                })
+            if matches!(
+                webhook.field,
+                WebhookField::UserPreferences | WebhookField::SmbEcho
+            ) && webhook
+                .test
+                .as_ref()
+                .is_some_and(|test| test.phone_number_id.as_deref() != Some(webhook.phone.as_str()))
             {
                 return Err(invalid(
-                    "Preference test provenance does not match its phone metadata.",
+                    "Phone test provenance does not match its phone metadata.",
                 ));
             }
             if matches!(webhook.field, WebhookField::PhoneQuality) {

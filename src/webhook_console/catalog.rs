@@ -28,7 +28,11 @@ const fn field(
         live,
         requires_phone: matches!(
             name.as_bytes(),
-            b"messages" | b"calls" | b"phone_number_quality_update" | b"user_preferences"
+            b"messages"
+                | b"calls"
+                | b"phone_number_quality_update"
+                | b"user_preferences"
+                | b"smb_message_echoes"
         ),
         requires_flow: matches!(name.as_bytes(), b"flows"),
         scenarios,
@@ -153,9 +157,9 @@ pub(super) const FIELDS: &[Field] = &[
     ),
     field(
         "smb_message_echoes",
-        "WhatsApp Business app message echoes (not implemented)",
+        "Synthetic business-app message echoes; do not send or modify messages",
         false,
-        &[],
+        &["text", "text_private", "revoke"],
     ),
     field(
         "user_preferences",
