@@ -363,7 +363,10 @@ credential locks across awaits. Test mode/permission matrices and all entry poin
 
 `crates/palomar-domain/src/` owns account/session values, identity validation, phone
 lifecycle commands, template definitions/components, and message state transitions.
-It depends only on serde, thiserror, and secrecy; serde_json is test-only. Run
+Use transport-independent validation, resource and calendar dependencies here;
+serde_json is test-only. Keep HTTP clients, async runtimes, application state and
+network/filesystem adapters in the root package. Validate dependency changes with
+`cargo deny check` and preserve the pinned MSRV. Run
 `cargo test -p palomar-domain` for fast synchronous checks without building the
 server/frontend. Prefer immutable reads and validated commands; managed phone state
 is private, so adapters cannot assign registration/verification/profile fields directly.
