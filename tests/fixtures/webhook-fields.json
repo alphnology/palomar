@@ -211,12 +211,15 @@
       ]
     },
     {
-      "description": "User preferences (not implemented)",
+      "description": "Synthetic marketing stop/resume notifications; do not change delivery preferences",
       "live": false,
       "name": "user_preferences",
       "requires_flow": false,
-      "requires_phone": false,
-      "scenarios": [],
+      "requires_phone": true,
+      "scenarios": [
+        "stop",
+        "resume"
+      ],
       "versions": [
         "v26.0"
       ]

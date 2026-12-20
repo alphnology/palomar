@@ -13,10 +13,11 @@ A future application adapter must check both before sending and before delivery.
 
 ## Application integration gate
 
-This is a tested domain foundation, not an enabled control route or live webhook.
-The existing catalog correctly continues to mark `user_preferences` unavailable.
-Application ownership, persistence/reset and session deletion, signed full envelopes,
-app-only callback routing, retry delivery and send-engine integration remain work.
+The webhook console now offers signed, app-routed synthetic stop/resume samples
+with owned phone metadata and checkpoint/redelivery support; see
+[webhook samples](../webhooks.md#marketing-preference-samples). Samples do not
+mutate delivery preferences. Live preference controls, persistence/reset, session
+deletion and send-engine enforcement remain work.
 The adapter must establish the exact preference scope across multiple numbers and
 accounts in one portfolio before sharing a preference between those resources.
 The source's phrase “from your business” alone does not establish that boundary.

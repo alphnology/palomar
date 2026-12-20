@@ -28,7 +28,7 @@ const fn field(
         live,
         requires_phone: matches!(
             name.as_bytes(),
-            b"messages" | b"calls" | b"phone_number_quality_update"
+            b"messages" | b"calls" | b"phone_number_quality_update" | b"user_preferences"
         ),
         requires_flow: matches!(name.as_bytes(), b"flows"),
         scenarios,
@@ -159,9 +159,9 @@ pub(super) const FIELDS: &[Field] = &[
     ),
     field(
         "user_preferences",
-        "User preferences (not implemented)",
+        "Synthetic marketing stop/resume notifications; do not change delivery preferences",
         false,
-        &[],
+        &["stop", "resume"],
     ),
     field("security", "Security events (not implemented)", false, &[]),
 ];

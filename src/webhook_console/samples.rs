@@ -24,11 +24,13 @@ pub(crate) struct TestEvent {
 }
 impl TestEvent {
     pub fn valid(&self) -> bool {
-        (self.field != "phone_number_quality_update"
-            || self
-                .phone_number_id
-                .as_ref()
-                .is_some_and(|id| !id.is_empty()))
+        (!matches!(
+            self.field.as_str(),
+            "phone_number_quality_update" | "user_preferences"
+        ) || self
+            .phone_number_id
+            .as_ref()
+            .is_some_and(|id| !id.is_empty()))
             && (self.field != "flows" || self.flow_id.as_ref().is_some_and(|id| !id.is_empty()))
             && WebhookField::parse(&self.field).is_some()
             && self.version == VERSION
@@ -125,6 +127,38 @@ impl TestCommand {
         }
         Ok(())
     }
+    fn preference_value(&self, db: &Db, timestamp: &str) -> Result<Value, EngineError> {
+        use palomar_domain::marketing_preferences::{Identity, Preference, Record};
+        let phone = self.phone_number_id.as_ref().ok_or(EngineError::Missing(
+            "Choose a business phone for preference notification tests.",
+        ))?;
+        let preference = match self.scenario.as_str() {
+            "stop" => Preference::Stop,
+            "resume" => Preference::Resume,
+            _ => {
+                return Err(EngineError::Invalid(
+                    "Unsupported preference test scenario.",
+                ));
+            }
+        };
+        let user_id = db.user_id(&self.waba_id, TEST_USER);
+        let record = Record::new(preference, seconds(timestamp)?);
+        let notification = record
+            .notification(Identity {
+                wa_id: Some(TEST_USER),
+                user_id: user_id.as_deref(),
+                parent_user_id: None,
+            })
+            .map_err(|_| EngineError::Internal("Preference test identity is invalid."))?;
+        let mut contact = json!({"profile":{"name":"Palomar test user"}, "wa_id":TEST_USER});
+        if let Some(user_id) = &user_id {
+            contact["user_id"] = json!(user_id);
+        }
+        Ok(
+            json!({"messaging_product":"whatsapp", "metadata":crate::webhook::metadata(db,phone),
+                    "contacts":[contact], "user_preferences":[notification]}),
+        )
+    }
     pub(super) fn prepare(
         &self,
         db: &Db,
@@ -136,9 +170,12 @@ impl TestCommand {
             field: self.field.clone(),
             version: self.version.clone(),
             scenario: self.scenario.clone(),
-            phone_number_id: (self.field == "phone_number_quality_update")
-                .then(|| self.phone_number_id.clone())
-                .flatten(),
+            phone_number_id: (matches!(
+                self.field.as_str(),
+                "phone_number_quality_update" | "user_preferences"
+            ))
+            .then(|| self.phone_number_id.clone())
+            .flatten(),
             flow_id: (self.field == "flows")
                 .then(|| self.flow_id.clone())
                 .flatten(),
@@ -154,6 +191,7 @@ impl TestCommand {
         ))?;
         let value = match field {
             WebhookField::Messages => self.message_value(db, &id, &timestamp)?,
+            WebhookField::UserPreferences => self.preference_value(db, &timestamp)?,
             WebhookField::AccountUpdate => match self.scenario.as_str() {
                 "account_restriction" => {
                     json!({"event":"ACCOUNT_RESTRICTION","restriction_info":[{"restriction_type":"RESTRICTED_BIZ_INITIATED_MESSAGING","expiration":timestamp.parse::<u64>().map_err(|_| EngineError::Internal("Webhook timestamp is invalid."))?}]})
