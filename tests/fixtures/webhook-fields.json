@@ -200,12 +200,16 @@
       ]
     },
     {
-      "description": "WhatsApp Business app message echoes (not implemented)",
+      "description": "Synthetic business-app message echoes; do not send or modify messages",
       "live": false,
       "name": "smb_message_echoes",
       "requires_flow": false,
-      "requires_phone": false,
-      "scenarios": [],
+      "requires_phone": true,
+      "scenarios": [
+        "text",
+        "text_private",
+        "revoke"
+      ],
       "versions": [
         "v26.0"
       ]
