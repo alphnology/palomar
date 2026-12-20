@@ -9,6 +9,9 @@ description = "Isolated local Palomar controls and pytest fixtures"
 requires-python = ">=3.10"
 dependencies = []
 
+[project.scripts]
+palomar-simulator = "palomar_test.terminal:main"
+
 [project.optional-dependencies]
 test = ["pytest==8.4.2"]
 
