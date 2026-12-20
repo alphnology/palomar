@@ -227,3 +227,8 @@ and [callback routing reference](https://developers.facebook.com/documentation/b
 
 The console supports synthetic `smb_message_echoes` samples. See
 [business-app echo samples](plans/coexistence-echo-samples.md) for scenarios, privacy omissions and scope.
+
+## Business-app contact samples
+
+The console supports synthetic `smb_app_state_sync` samples. See
+[business-app contact samples](plans/coexistence-contact-samples.md) for scenarios, privacy omissions and scope.

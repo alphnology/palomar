@@ -244,6 +244,10 @@ async fn test_provenance_and_field_versions_survive_checkpoint_and_redelivery() 
         ("smb_message_echoes", "text"),
         ("smb_message_echoes", "text_private"),
         ("smb_message_echoes", "revoke"),
+        ("smb_app_state_sync", "add"),
+        ("smb_app_state_sync", "remove"),
+        ("smb_app_state_sync", "add_private"),
+        ("smb_app_state_sync", "remove_private"),
     ] {
         assert_eq!(
             call(
@@ -391,6 +395,7 @@ async fn every_catalogued_test_scenario_uses_the_selected_field_envelope() {
                 if field["name"] == "messages"
                     || field["name"] == "calls"
                     || field["name"] == "smb_message_echoes"
+                    || field["name"] == "smb_app_state_sync"
                 {
                     "http://receiver.test/phone"
                 } else {
@@ -913,7 +918,7 @@ async fn preference_samples_require_owned_phone_and_reject_interest_feedback() {
 }
 
 #[tokio::test]
-async fn coexistence_samples_match_published_shapes_and_never_mutate_business_state() {
+async fn coexistence_echo_samples_match_published_shapes_and_never_mutate_business_state() {
     use hmac::{Hmac, Mac};
     let samples: Vec<Value> = serde_json::from_str(include_str!(
         "fixtures/coexistence-echo-samples-values.json"
@@ -973,7 +978,7 @@ async fn coexistence_samples_match_published_shapes_and_never_mutate_business_st
     );
 }
 #[tokio::test]
-async fn coexistence_samples_reject_missing_foreign_phone_and_unknown_scenario() {
+async fn coexistence_echo_samples_reject_missing_foreign_phone_and_unknown_scenario() {
     let (app, _, _) = app();
     configure(&app).await;
     let owner = call(
@@ -993,6 +998,96 @@ async fn coexistence_samples_reject_missing_foreign_phone_and_unknown_scenario()
         missing,
         foreign,
         command("smb_message_echoes", "unsupported"),
+    ] {
+        assert_eq!(
+            call(&app, "POST", "/_palomar/webhook-tests", value).await.0,
+            StatusCode::BAD_REQUEST
+        );
+    }
+    assert_eq!(snapshot(&app).await["data"]["webhooks"], json!([]));
+}
+
+#[tokio::test]
+async fn coexistence_contact_samples_match_published_shapes_and_never_mutate_business_state() {
+    use hmac::{Hmac, Mac};
+    let samples: Vec<Value> = serde_json::from_str(include_str!(
+        "fixtures/coexistence-contact-samples-values.json"
+    ))
+    .unwrap();
+    let (app, _, receiver) = app();
+    configure(&app).await;
+    assert_eq!(call(&app,"PUT","/_palomar/webhook",json!({"scope":"phone","phone_number_id":"1000000000000201","callback_url":"http://receiver.test/coexistence","verify_token":"verify","preserve_fields":true})).await.0,StatusCode::OK);
+    let mut before = snapshot(&app).await["data"].clone();
+    before.as_object_mut().unwrap().remove("webhooks");
+    for sample in &samples {
+        let command = command("smb_app_state_sync", sample["scenario"].as_str().unwrap());
+        let preview = call(
+            &app,
+            "POST",
+            "/_palomar/webhook-tests/preview",
+            command.clone(),
+        )
+        .await;
+        assert_eq!(preview.0, StatusCode::OK, "{}", preview.1);
+        assert_eq!(preview.1["endpoint"], "http://receiver.test/coexistence");
+        let body: Value = serde_json::from_str(preview.1["body"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            body,
+            json!({"object":"whatsapp_business_account","entry":[{"id":"1000000000000101","changes":[{"field":"smb_app_state_sync","value":sample["value"]}]}]})
+        );
+        assert_eq!(
+            call(&app, "POST", "/_palomar/webhook-tests", command)
+                .await
+                .0,
+            StatusCode::OK
+        );
+        tokio::task::yield_now().await;
+    }
+    let mut after = snapshot(&app).await["data"].clone();
+    let captures = after.as_object_mut().unwrap().remove("webhooks").unwrap();
+    assert_eq!(after, before);
+    assert_eq!(captures.as_array().unwrap().len(), samples.len());
+    for hook in captures.as_array().unwrap() {
+        let mut signer = Hmac::<sha2::Sha256>::new_from_slice(b"emulator-app-secret").unwrap();
+        signer.update(hook["body"].as_str().unwrap().as_bytes());
+        assert_eq!(
+            hook["headers"]["X-Hub-Signature-256"],
+            format!("sha256={:x}", signer.finalize().into_bytes())
+        );
+        assert_eq!(hook["test"]["phone_number_id"], "1000000000000201");
+    }
+    assert_eq!(
+        receiver
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| r.method == Method::Post)
+            .count(),
+        samples.len()
+    );
+}
+#[tokio::test]
+async fn coexistence_contact_samples_reject_missing_foreign_phone_and_unknown_scenario() {
+    let (app, _, _) = app();
+    configure(&app).await;
+    let owner = call(
+        &app,
+        "POST",
+        "/_palomar/wabas",
+        json!({"name":"Other owner"}),
+    )
+    .await
+    .1["data"]["id"]
+        .clone();
+    let mut missing = command("smb_app_state_sync", "add");
+    missing.as_object_mut().unwrap().remove("phone_number_id");
+    let mut foreign = command("smb_app_state_sync", "add");
+    foreign["waba_id"] = owner;
+    for value in [
+        missing,
+        foreign,
+        command("smb_app_state_sync", "unsupported"),
     ] {
         assert_eq!(
             call(&app, "POST", "/_palomar/webhook-tests", value).await.0,

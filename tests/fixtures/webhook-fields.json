@@ -229,6 +229,22 @@
       ]
     },
     {
+      "description": "Synthetic business-app contact sync; does not change contacts",
+      "live": false,
+      "name": "smb_app_state_sync",
+      "requires_flow": false,
+      "requires_phone": true,
+      "scenarios": [
+        "add",
+        "remove",
+        "add_private",
+        "remove_private"
+      ],
+      "versions": [
+        "v26.0"
+      ]
+    },
+    {
       "description": "Security events (not implemented)",
       "live": false,
       "name": "security",

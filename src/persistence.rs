@@ -809,6 +809,7 @@ impl Checkpoint {
                     | WebhookField::Calls
                     | WebhookField::UserPreferences
                     | WebhookField::SmbEcho
+                    | WebhookField::SmbStateSync
             ) && db
                 .phone_numbers
                 .get(&webhook.phone)
@@ -820,7 +821,7 @@ impl Checkpoint {
             }
             if matches!(
                 webhook.field,
-                WebhookField::UserPreferences | WebhookField::SmbEcho
+                WebhookField::UserPreferences | WebhookField::SmbEcho | WebhookField::SmbStateSync
             ) && webhook
                 .test
                 .as_ref()
