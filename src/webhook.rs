@@ -93,6 +93,7 @@ pub(crate) enum WebhookField {
     UserPreferences,
     SmbEcho,
     SmbStateSync,
+    History,
 }
 impl WebhookField {
     /// Only fields with implemented payload builders are accepted as captures.
@@ -108,6 +109,7 @@ impl WebhookField {
             "user_preferences" => Some(Self::UserPreferences),
             "smb_message_echoes" => Some(Self::SmbEcho),
             "smb_app_state_sync" => Some(Self::SmbStateSync),
+            "history" => Some(Self::History),
             _ => None,
         }
     }
@@ -124,6 +126,7 @@ impl WebhookField {
             Self::UserPreferences => "user_preferences",
             Self::SmbEcho => "smb_message_echoes",
             Self::SmbStateSync => "smb_app_state_sync",
+            Self::History => "history",
         }
     }
 }
@@ -139,7 +142,8 @@ impl Webhook {
             WebhookField::Messages
             | WebhookField::Calls
             | WebhookField::SmbEcho
-            | WebhookField::SmbStateSync => subscriptions.endpoint(&self.phone, &self.waba_id),
+            | WebhookField::SmbStateSync
+            | WebhookField::History => subscriptions.endpoint(&self.phone, &self.waba_id),
             WebhookField::TemplateStatus
             | WebhookField::AccountUpdate
             | WebhookField::PhoneQuality
@@ -181,6 +185,7 @@ impl Webhook {
                 | WebhookField::UserPreferences
                 | WebhookField::SmbEcho
                 | WebhookField::SmbStateSync
+                | WebhookField::History
         ) {
             envelope["entry"][0]["time"] = json!(
                 timestamp

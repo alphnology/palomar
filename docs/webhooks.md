@@ -232,3 +232,8 @@ The console supports synthetic `smb_message_echoes` samples. See
 
 The console supports synthetic `smb_app_state_sync` samples. See
 [business-app contact samples](plans/coexistence-contact-samples.md) for scenarios, privacy omissions and scope.
+
+## Business-app history samples
+
+The console supports synthetic `history` samples. See
+[business-app history samples](plans/coexistence-history-samples.md) for scenarios, privacy omissions and scope.

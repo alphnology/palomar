@@ -56,6 +56,11 @@ it("accepts the Rust catalog and distinguishes available tests from unimplemente
     live: false,
     scenarios: ["add", "remove", "add_private", "remove_private"],
   });
+  expect(fields.find((field) => field.name === "history")).toMatchObject({
+    requires_phone: true,
+    live: false,
+    scenarios: ["thread", "thread_private", "declined"],
+  });
   expect(fields.every((field) => field.versions.includes("v26.0"))).toBe(true);
   expect(() =>
     fieldCatalog({ data: [{ name: "messages", versions: [] }] }),
