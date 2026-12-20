@@ -21,6 +21,7 @@ New here? Start with [Getting started](getting-started.md).
 
 | Doc | What it covers |
 |-----|----------------|
+| [Platform scope](platform-scope.md) | Current platform/provider boundaries, parity gates and source conflicts |
 | [API coverage](api-coverage.md) | Every Graph and control route Palomar implements |
 | [Messaging](messaging.md) | Structured messages, buttons and lists, CTA URLs, location requests, replies, reactions, business-scoped user IDs |
 | [Media](media.md) | Media library, sending by ID or link, resumable uploads, upload authentication |

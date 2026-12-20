@@ -5,6 +5,9 @@ the exact behavior: [messaging](messaging.md), [media](media.md),
 [templates](templates.md), [Flows](flows.md), [webhooks](webhooks.md) and
 [accounts](accounts.md).
 
+See [platform scope](platform-scope.md) for whole-workflow boundaries and native
+contract gates.
+
 Local administration and SSE use `/_palomar/*`.
 
 - `GET /health` and `GET /_palomar/health`: service health/version.
