@@ -834,6 +834,9 @@ impl AppState {
             &webhook::status_value(db, &message, &timestamp),
         )?;
         db.messages[index] = message.clone();
+        if next == MessageStatus::Delivered {
+            crate::portfolio_usage::observe(db, &message, observed_at);
+        }
         events.publish(EventKind::MessageChanged(message));
         self.record_webhook(db, events, webhook);
         Ok(())

@@ -256,6 +256,8 @@ async fn legacy_messages_get_partial_journals_only_when_a_new_transition_occurs(
     }
     std::fs::write(workspace.file(), serde_json::to_vec(&checkpoint).unwrap()).unwrap();
     let (restored_app, restored, clock) = application();
+    // Restored time must not precede the checkpoint's actual delivery observations.
+    clock.0.store(START + 2, Ordering::Relaxed);
     restored.restore_checkpoint(&workspace.file()).unwrap();
     assert!(
         stored(&restored_app, &id)

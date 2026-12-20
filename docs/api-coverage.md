@@ -190,3 +190,6 @@ Any numeric `vNN.N` version is accepted. Node reads support comma-separated `fie
 `id` is always included. Unsupported Graph operations return an explicit error.
 Responses include `x-request-id`; Graph errors use the same value as `fbtrace_id`.
 Set `RUST_LOG=debug` for structured request diagnostics on stderr.
+
+Local portfolio delivery observations and checkpoint behavior are described in
+[portfolio usage](plans/portfolio-usage.md). Native tier enforcement remains gated.

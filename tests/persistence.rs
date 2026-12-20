@@ -1513,3 +1513,56 @@ async fn media_expiry_survives_restore_and_legacy_records_derive_a_deadline() {
         StatusCode::NOT_FOUND
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn portfolio_delivery_observations_survive_checkpoint_and_old_files_start_incomplete() {
+    let workspace = Workspace::new();
+    let (app, state) = application(&["--sent-delay-ms", "0", "--delivered-delay-ms", "0"]);
+    let usage = |app: Router| async move {
+        call(&app, Method::GET, "/_palomar/portfolio-usage", None)
+            .await
+            .1
+    };
+    assert_eq!(
+        usage(app.clone()).await["owners"][0]["observed_unique_recipients"],
+        0
+    );
+    for _ in 0..2 {
+        assert_eq!(send(&app, json!({"messaging_product":"whatsapp", "to":"15551230001", "text":{"body":"observed"}})).await.0, StatusCode::OK);
+        for _ in 0..5 {
+            tokio::task::yield_now().await;
+            tokio::time::advance(std::time::Duration::from_millis(1)).await;
+        }
+    }
+    let before = usage(app.clone()).await;
+    assert_eq!(before["owners"][0]["observed_unique_recipients"], 1);
+    assert_eq!(before["owners"][0]["complete_local_window"], false);
+    state.save_checkpoint(&workspace.file()).unwrap();
+    let original = std::fs::read(workspace.file()).unwrap();
+    let (other, restored) = application(&[]);
+    restored.restore_checkpoint(&workspace.file()).unwrap();
+    let mut expected = before.clone();
+    expected["last_observation_gap_at"] = json!(1_700_000_000_u64);
+    assert_eq!(usage(other.clone()).await, expected);
+    let mut manifest: Value = serde_json::from_slice(&original).unwrap();
+    manifest["portfolio_usage"]["ledger"]["portfolios"][0]["id"] = json!("foreign-owner");
+    std::fs::write(workspace.file(), serde_json::to_vec(&manifest).unwrap()).unwrap();
+    assert!(restored.restore_checkpoint(&workspace.file()).is_err());
+    assert_eq!(usage(other.clone()).await, expected);
+    manifest = serde_json::from_slice(&original).unwrap();
+    manifest.as_object_mut().unwrap().remove("portfolio_usage");
+    std::fs::write(workspace.file(), serde_json::to_vec(&manifest).unwrap()).unwrap();
+    restored.restore_checkpoint(&workspace.file()).unwrap();
+    let legacy = usage(other.clone()).await;
+    assert_eq!(legacy["owners"][0]["observed_unique_recipients"], 0);
+    assert_eq!(legacy["owners"][0]["complete_local_window"], false);
+    call(&app, Method::POST, "/_palomar/reset", Some(json!({}))).await;
+    assert_eq!(
+        usage(app).await["owners"][0]["observed_unique_recipients"],
+        0
+    );
+    state.shutdown();
+    restored.shutdown();
+    state.wait_for_shutdown().await;
+    restored.wait_for_shutdown().await;
+}

@@ -247,6 +247,11 @@ impl Ledger {
             Admission::Available
         })
     }
+    /// Owners retained by the local ledger, for adapter ownership validation.
+    pub fn portfolio_ids(&self) -> impl Iterator<Item = &str> {
+        self.portfolios.keys().map(String::as_str)
+    }
+
     /// Forget an owner when its business portfolio is removed.
     pub fn remove(&mut self, portfolio: &str) {
         self.portfolios.remove(portfolio);
