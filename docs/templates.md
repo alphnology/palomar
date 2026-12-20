@@ -583,3 +583,16 @@ clickable. Viewing details emits no reply/webhook. The portal send form currentl
 directs booking sends to the Graph API so callers can supply the appointment fields.
 
 [Simulator booking details preview](../assets/screenshots/booking-details-mobile.png).
+
+## Sending an appointment from the portal
+
+Approved appointment templates expose structured start/end time, location, phone,
+email and URL suffix fields in the template sender. Times use the browser's local
+time zone and are converted to UTC for the booking status action. The sender
+requires a start time, a supported contact method and any required URL suffixes.
+Choose a business number belonging to the template's account.
+
+Booking details display static bold, italic, strikethrough, code, bullets and web
+links as safe text markup. Arbitrary HTML and non-web link schemes are not executed.
+Parameterized notes remain unsupported pending a consistent native contract; this
+form does not introduce new booking APIs.

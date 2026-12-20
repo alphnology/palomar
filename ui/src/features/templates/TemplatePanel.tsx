@@ -137,7 +137,8 @@ export function TemplatePanel({
       <p className="muted">
         Create templates, approve or reject them the way Meta’s review would,
         and send the approved ones. Headers can hold text, media, or a location.
-        Authentication templates aren’t supported yet.
+        Create authentication templates through the Graph API; approved ones can
+        be sent here.
       </p>
       <TokenField waba={state?.data.waba_id} disabled={disabled} />
       {/* Open the main action while this WABA has no templates yet. Keyed by WABA so the
