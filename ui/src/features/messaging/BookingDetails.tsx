@@ -1,3 +1,4 @@
+import { BookingNotes } from "./BookingNotes";
 import { useEffect, useRef, useState } from "react";
 import { Button, Dialog } from "../../components/ui/Primitives";
 import type { BookingDetails as Details } from "../../protocol";
@@ -88,7 +89,9 @@ export function BookingDetails({
             {booking.notes && (
               <>
                 <dt>Notes</dt>
-                <dd style={{ whiteSpace: "pre-wrap" }}>{booking.notes}</dd>
+                <dd>
+                  <BookingNotes text={booking.notes} />
+                </dd>
               </>
             )}
           </dl>

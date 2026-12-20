@@ -1,3 +1,10 @@
+import { BookingFields } from "./BookingFields";
+import {
+  appointmentValues,
+  bookingButton,
+  emptyAppointment,
+  type Appointment,
+} from "./booking";
 import { PhonePicker, resolvePhone } from "../phones/PhonePicker";
 import { Button, Choices } from "../../components/ui/Primitives";
 import { templatePreview, templateVariables } from "./preview";
@@ -219,6 +226,17 @@ export function templateOffer(template: Template) {
   );
   return offer?.type === "limited_time_offer" ? offer.limited_time_offer : null;
 }
+function bookingComponent(index: number, appointment: Appointment) {
+  return {
+    type: "button",
+    sub_type: "booking_status",
+    index: String(index),
+    parameters: [{ type: "action", action: { booking_status: appointment } }],
+  };
+}
+type SendButton =
+  | NonNullable<ReturnType<typeof buttonComponent>>
+  | ReturnType<typeof bookingComponent>;
 export function templateSendPayload(
   template: Template,
   to: string,
@@ -226,7 +244,11 @@ export function templateSendPayload(
   body: string[],
   buttons: string[] = [],
   offerExpiration?: number,
-  catalog: { catalogId?: string | null; cards?: string[] } = {},
+  catalog: {
+    catalogId?: string | null;
+    cards?: string[];
+    booking?: Appointment;
+  } = {},
 ) {
   const carousel = carouselComponent(
     template,
@@ -258,7 +280,9 @@ export function templateSendPayload(
     ...(body.length
       ? [{ type: "body", parameters: parameters(template, "BODY", body) }]
       : []),
-    ...templateButtons(template).flatMap((button, index) => {
+    ...templateButtons(template).flatMap<SendButton>((button, index) => {
+      if (button.type === "BOOKING_STATUS" && catalog.booking)
+        return [bookingComponent(index, catalog.booking)];
       const component = buttonComponent(
         button,
         index,
@@ -445,6 +469,13 @@ function SendForm({
   const [buttonValues, setButtonValues] = useState<string[]>([]);
   const [offerEnds, setOfferEnds] = useState("");
   const [cardValues, setCardValues] = useState<string[]>([]);
+  const [appointmentDraft, setAppointmentDraft] = useState({
+    ...emptyAppointment,
+  });
+  const booking = bookingButton(template);
+  const appointment = booking
+    ? appointmentValues(appointmentDraft, booking)
+    : null;
   const offer = templateOffer(template);
   const catalogId = state.data.wabas[template.waba_id]?.catalog_id;
   const cards = cardFields(template);
@@ -464,7 +495,12 @@ function SendForm({
   const bodyNames = templateVariables(componentText(template, "BODY"), format);
   const headerCount = headerLabels.length;
   const bodyCount = bodyNames.length;
-  const phone = resolvePhone(state.data.phone_numbers, phoneId);
+  const ownedPhones = Object.fromEntries(
+    Object.entries(state.data.phone_numbers).filter(
+      ([, phone]) => phone.waba_id === template.waba_id,
+    ),
+  );
+  const phone = resolvePhone(ownedPhones, phoneId);
   const headerParams = Array.from(
     { length: headerCount },
     (_, index) => headerValues[index] ?? "",
@@ -477,7 +513,7 @@ function SendForm({
     phone && state.data.phone_settings[phone.id]?.registration === "registered";
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!phone) return;
+    if (!phone || (booking && !appointment)) return;
     await run(
       `/v26.0/${phone.id}/messages`,
       "POST",
@@ -488,14 +524,15 @@ function SendForm({
         bodyParams,
         buttonValues,
         offerExpiration,
-        { catalogId, cards: cardValues },
+        {
+          catalogId,
+          cards: cardValues,
+          ...(appointment ? { booking: appointment } : {}),
+        },
       ),
     );
   }
-  const booking = templateButtons(template).some(
-    (button) => button.type === "BOOKING_STATUS",
-  );
-  const unavailable = disabled || !registered || booking;
+  const unavailable = disabled || !registered;
   return (
     <Form onSubmit={(event) => void submit(event)}>
       <div className="send-fields">
@@ -512,11 +549,19 @@ function SendForm({
         </label>
         <PhonePicker
           label="Sending business number"
-          phones={Object.values(state.data.phone_numbers)}
+          phones={Object.values(ownedPhones)}
           value={phoneId ?? phone?.id}
           onChange={setPhoneId}
           disabled={disabled}
         />
+        {booking && (
+          <BookingFields
+            value={appointmentDraft}
+            button={booking}
+            disabled={unavailable}
+            change={setAppointmentDraft}
+          />
+        )}
         {headerParams.map((value, index) => (
           <label key={`h${index}`}>
             {headerLabels[index]}
@@ -646,11 +691,6 @@ function SendForm({
           </ul>
         )}
       </div>
-      {booking && (
-        <p className="muted">
-          Send booking templates with appointment details through the Graph API.
-        </p>
-      )}
       {!registered && (
         <p className="muted">Register a business number before sending.</p>
       )}
@@ -658,6 +698,7 @@ function SendForm({
         variant="primary"
         disabled={
           unavailable ||
+          (!!booking && !appointment) ||
           headerParams.some(
             (value, index) =>
               !value.trim() && !headerLabels[index]?.endsWith("(optional)"),
