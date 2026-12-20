@@ -763,3 +763,9 @@
   font-size: var(--text-xs);
   font-weight: 600;
 }
+
+.audio-recorder audio {
+  display: block;
+  width: 100%;
+  max-width: 24rem;
+}

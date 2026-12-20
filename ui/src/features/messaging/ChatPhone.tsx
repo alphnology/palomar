@@ -28,6 +28,7 @@ import {
   TemplateCarousel,
 } from "./TemplateButtons";
 import { StructuredComposer, StructuredDetails } from "./StructuredMessages";
+import { AudioRecorder } from "../simulator/AudioRecorder";
 import { InboundMedia } from "../simulator/InboundMedia";
 import { CallControl } from "../simulator/CallControl";
 import { FlowMessage } from "../flows/FlowMessage";
@@ -339,12 +340,27 @@ export function ChatPhone({
       phone_number_id: phone?.id,
       message_id: messageId,
     });
+  const attachmentScope = `${phone?.waba_id}:${phone?.id}:${session.wa_id}:${historyVersion}`;
+  const currentAttachmentScope = useRef(attachmentScope);
+  currentAttachmentScope.current = attachmentScope;
+  const uploadJob = useRef<AbortController | null>(null);
+  useEffect(() => () => uploadJob.current?.abort(), [attachmentScope]);
   // A file picked with the paperclip is stored for the business number, then sent
   // as this user's media message, as WhatsApp does when a user shares a file.
-  async function attach(file: File) {
-    if (inFlight.current || !phone) return;
+  async function attach(
+    file: File,
+    voice?: boolean,
+    cancelled?: AbortSignal,
+  ): Promise<boolean> {
+    if (inFlight.current || !phone) return false;
     inFlight.current = true;
     const owner = phone.id;
+    const scope = attachmentScope;
+    const controller = new AbortController();
+    uploadJob.current = controller;
+    const signal = cancelled
+      ? AbortSignal.any([cancelled, controller.signal])
+      : controller.signal;
     setPending(true);
     setError(null);
     try {
@@ -359,22 +375,39 @@ export function ChatPhone({
         await readJson(
           await request(
             `/_palomar/media?phone_number_id=${encodeURIComponent(owner)}`,
-            { method: "POST", body: form },
+            { method: "POST", body: form, signal },
           ),
         ),
       );
       if (!id) throw new Error("The emulator returned no media ID.");
-      await sendJson(`/_palomar/sessions/${session.wa_id}/messages`, "POST", {
-        ...mediaSendPayload(kind, id, session.wa_id, "", ""),
-        phone_number_id: owner,
-      });
+      if (signal.aborted || currentAttachmentScope.current !== scope)
+        return false;
+      await readJson(
+        await request(`/_palomar/sessions/${session.wa_id}/messages`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal,
+          body: JSON.stringify({
+            ...mediaSendPayload(kind, id, session.wa_id, "", ""),
+            ...(voice !== undefined && kind === "audio"
+              ? { audio: { id, voice } }
+              : {}),
+            phone_number_id: owner,
+          }),
+        }),
+      );
+      return !signal.aborted && currentAttachmentScope.current === scope;
     } catch (error) {
-      if (currentPhone.current === owner) setError(failure(error));
+      if (!signal.aborted && currentAttachmentScope.current === scope)
+        setError(failure(error));
+      return false;
     } finally {
+      if (uploadJob.current === controller) uploadJob.current = null;
       inFlight.current = false;
       setPending(false);
     }
   }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (staleReply) return;
@@ -826,6 +859,9 @@ export function ChatPhone({
           </svg>
         </button>
       </form>
+      {ready && session.online && phone && (
+        <AudioRecorder key={attachmentScope} disabled={pending} send={attach} />
+      )}
     </>
   );
   if (variant === "web")
