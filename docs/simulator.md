@@ -38,6 +38,21 @@ In the simulator, **Open in its own window** and **Copy link** on each phone giv
 link. The page uses the same live connection as the portal, so it shows only this user,
 but it does not hide other users' data.
 
+## Recording customer audio
+
+In the simulator, expand **Record audio** and explicitly start microphone capture.
+Preview, discard or send the clip to the selected business. Permission is requested
+only when recording starts. Capture stops after 60 seconds or 5 MiB.
+
+The browser must encode supported Ogg/Opus or MP4 audio. Genuine Ogg/Opus is sent as
+a voice note; MP4 is ordinary audio. WebM is never relabeled. Unsupported browsers
+can still attach a supported audio file. Microphone access requires a secure browser
+context such as localhost.
+
+Resetting history or changing the conversation cancels pending capture and uploads.
+A failed upload preserves the preview for an explicit retry. Closing the recorder
+releases microphone tracks and temporary preview URLs.
+
 ## Load a large instance
 
 `scripts/seed-scale.mjs` fills a running server so the portal and simulator can be tried
