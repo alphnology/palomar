@@ -86,6 +86,7 @@ pub(crate) enum WebhookField {
     Messages,
     TemplateStatus,
     AccountUpdate,
+    AccountReview,
     PhoneQuality,
     NameUpdate,
     Calls,
@@ -102,6 +103,7 @@ impl WebhookField {
             "messages" => Some(Self::Messages),
             "message_template_status_update" => Some(Self::TemplateStatus),
             "account_update" => Some(Self::AccountUpdate),
+            "account_review_update" => Some(Self::AccountReview),
             "phone_number_quality_update" => Some(Self::PhoneQuality),
             "phone_number_name_update" => Some(Self::NameUpdate),
             "calls" => Some(Self::Calls),
@@ -119,6 +121,7 @@ impl WebhookField {
             Self::Messages => "messages",
             Self::TemplateStatus => "message_template_status_update",
             Self::AccountUpdate => "account_update",
+            Self::AccountReview => "account_review_update",
             Self::PhoneQuality => "phone_number_quality_update",
             Self::NameUpdate => "phone_number_name_update",
             Self::Calls => "calls",
@@ -146,6 +149,7 @@ impl Webhook {
             | WebhookField::History => subscriptions.endpoint(&self.phone, &self.waba_id),
             WebhookField::TemplateStatus
             | WebhookField::AccountUpdate
+            | WebhookField::AccountReview
             | WebhookField::PhoneQuality
             | WebhookField::NameUpdate
             | WebhookField::Flows

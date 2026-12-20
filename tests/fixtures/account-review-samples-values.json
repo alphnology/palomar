@@ -1,0 +1,26 @@
+[
+  {
+    "scenario": "approved",
+    "value": {
+      "decision": "APPROVED"
+    }
+  },
+  {
+    "scenario": "rejected",
+    "value": {
+      "decision": "REJECTED"
+    }
+  },
+  {
+    "scenario": "pending",
+    "value": {
+      "decision": "PENDING"
+    }
+  },
+  {
+    "scenario": "deferred",
+    "value": {
+      "decision": "DEFERRED"
+    }
+  }
+]
