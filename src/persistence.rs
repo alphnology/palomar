@@ -46,6 +46,8 @@ struct Checkpoint {
     storage_configuration: BTreeMap<String, palomar_domain::storage::Region>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     usernames: BTreeMap<String, palomar_domain::usernames::State>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    portfolio_usage: Option<crate::portfolio_usage::Snapshot>,
     /// Flow JSON by Flow ID, kept apart from `data` so snapshots carry only sizes.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     flow_assets: BTreeMap<String, String>,
@@ -217,6 +219,12 @@ impl Checkpoint {
         let mut checkpoint: Self =
             serde_json::from_value(value).map_err(|_| invalid("Invalid checkpoint schema."))?;
         checkpoint.restore_private_settings();
+        checkpoint.data.portfolio_usage = crate::portfolio_usage::Store::restore(
+            checkpoint.portfolio_usage.take(),
+            &checkpoint.data.businesses,
+            state.now(),
+        )
+        .map_err(|()| invalid("Invalid portfolio usage observations."))?;
         checkpoint.data.subscriptions = Subscriptions::restore_view(view)
             .map_err(|_| invalid("Invalid scoped subscriptions."))?;
         checkpoint.restore_flow_previews()?;
@@ -286,6 +294,7 @@ impl Checkpoint {
                     identity: db.identity.clone(),
                     storage_configuration: db.storage_configuration.clone(),
                     usernames: db.usernames.clone(),
+                    portfolio_usage: Some(db.portfolio_usage.snapshot()),
                     pins,
                     callbacks,
                     windows: db

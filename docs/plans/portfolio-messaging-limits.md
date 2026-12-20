@@ -25,9 +25,11 @@ portfolio's allowance is exhausted. Spam error 131048 and classification error
 131064 must not be substituted for this missing evidence. Enum names in the local
 snapshot are not claimed to be native field values.
 
-The application adapter must validate portfolio ownership, canonicalize BSUIDs to
-phone recipients, freeze customer-service-window state at delivery, persist/reset
-the ledger, remove deleted owners and record each real delivery exactly once.
+The application now records real deliveries in a private persisted ledger and
+provides a local observation report; see [portfolio usage](portfolio-usage.md).
+The send engine supplies resolved canonical phone recipients and the current
+customer-service-window state at delivery. This adapter does not enforce native
+allowances or claim complete historical usage.
 Snapshot restoration validates structure and bounds; the adapter must additionally
 validate its portfolio IDs against the current resource graph before installation.
 
