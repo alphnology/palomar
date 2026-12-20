@@ -1566,3 +1566,62 @@ async fn portfolio_delivery_observations_survive_checkpoint_and_old_files_start_
     state.wait_for_shutdown().await;
     restored.wait_for_shutdown().await;
 }
+
+#[tokio::test(start_paused = true)]
+async fn service_observations_persist_without_inventing_legacy_history_or_billing() {
+    let workspace = Workspace::new();
+    let (app, state) = application(&["--sent-delay-ms", "0", "--delivered-delay-ms", "0"]);
+    let usage = |app: Router| async move {
+        call(&app, Method::GET, "/_palomar/service-usage", None)
+            .await
+            .1
+    };
+    let unknown = usage(app.clone()).await;
+    assert!(unknown["phones"][0]["month"].is_null());
+    assert!(unknown["phones"][0]["observed_non_template_deliveries"].is_null());
+    assert_eq!(
+        call(
+            &app,
+            Method::POST,
+            "/v26.0/1000000000000101",
+            Some(json!({"timezone_id":"474"}))
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    for _ in 0..2 {
+        assert_eq!(send(&app, json!({"messaging_product":"whatsapp", "to":"15551230001", "text":{"body":"observed"}})).await.0, StatusCode::OK);
+        for _ in 0..5 {
+            tokio::task::yield_now().await;
+            tokio::time::advance(std::time::Duration::from_millis(1)).await;
+        }
+    }
+    let before = usage(app.clone()).await;
+    assert_eq!(before["phones"][0]["observed_non_template_deliveries"], 2);
+    assert_eq!(before["phones"][0]["complete_local_month"], false);
+    state.save_checkpoint(&workspace.file()).unwrap();
+    let original = std::fs::read(workspace.file()).unwrap();
+    let (other, restored) = application(&[]);
+    restored.restore_checkpoint(&workspace.file()).unwrap();
+    assert_eq!(usage(other.clone()).await, before);
+    let mut manifest: Value = serde_json::from_slice(&original).unwrap();
+    let entry = manifest["service_usage"]["phones"]["1000000000000201"].clone();
+    manifest["service_usage"]["phones"]["foreign-phone"] = entry;
+    std::fs::write(workspace.file(), serde_json::to_vec(&manifest).unwrap()).unwrap();
+    assert!(restored.restore_checkpoint(&workspace.file()).is_err());
+    assert_eq!(usage(other.clone()).await, before);
+    manifest = serde_json::from_slice(&original).unwrap();
+    manifest.as_object_mut().unwrap().remove("service_usage");
+    std::fs::write(workspace.file(), serde_json::to_vec(&manifest).unwrap()).unwrap();
+    restored.restore_checkpoint(&workspace.file()).unwrap();
+    let legacy = usage(other.clone()).await;
+    assert!(legacy["phones"][0]["observed_non_template_deliveries"].is_null());
+    assert_eq!(legacy["phones"][0]["complete_local_month"], false);
+    call(&app, Method::POST, "/_palomar/reset", Some(json!({}))).await;
+    assert!(usage(app).await["phones"][0]["observed_non_template_deliveries"].is_null());
+    state.shutdown();
+    restored.shutdown();
+    state.wait_for_shutdown().await;
+    restored.wait_for_shutdown().await;
+}

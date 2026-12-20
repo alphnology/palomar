@@ -7,8 +7,10 @@ standard policy and explicit billing availability. The model counts actual
 deliveries once through per-message receipts, resets on a later month, rejects
 new settlements in an earlier month and bounds its count to the free allowance.
 
-This is an internal foundation. It is not connected to live messages, checkpoint
-serialization or Graph/webhook pricing. Exempt and free-entry-point accounting
+The allowance classification remains an internal foundation, separate from
+Graph/webhook pricing. An independent live observation adapter now persists
+monthly non-template delivery counts; it does not apply the allowance or infer
+account eligibility. Exempt and free-entry-point accounting
 remain explicit unsupported inputs in this model. Monetary amounts are outside
 its scope.
 
@@ -20,3 +22,37 @@ use established inputs without guessing billing or account policy.
 
 The placement ambiguity and required independent fixture matrix are recorded in
 [pricing status evidence](../validation/pricing-status-contracts.md).
+
+## Account-local delivery observations
+
+`GET /_palomar/service-usage` reports observed outbound non-template deliveries per
+phone and account-local month. It records only actual delivered transitions;
+acceptance, sent, failure, read and callback retries do not increment counts.
+These are raw delivery observations, including any exempt/free-entry-point
+traffic: they are not chargeable counts, amounts or remaining free allowances.
+
+Timezone resolution uses the documented numeric ID table and a bundled IANA
+calendar database, including daylight saving changes. Missing timezone, ID 0,
+the table sentinel and unsupported IDs remain unknown. ID 474 resolves to UTC.
+The clock does not depend on the host timezone or a process environment override.
+The mapping's source is the
+[Meta timezone table](https://developers.facebook.com/documentation/business-messaging/whatsapp/timezone-ids).
+
+JSON checkpoints retain private constant-size current-period counters for up to
+1,024 phones independently of retained messages. Restore validates owners, calendar
+months and observation times before changing live state. Older checkpoints and
+untracked/unknown periods return null counts and incomplete coverage; retained
+messages are never used to manufacture history. Every restore starts a new
+coverage interval while retaining the saved counts; a snapshot cannot establish
+what happened after its capture. Reset clears observations.
+Changing timezone or observing a delivery with an unknown timezone restarts
+coverage. Clock regression/overflow marks a gap. `complete_local_month` requires
+observation beginning in an earlier account-local month without a current gap.
+It describes local deliveries only, never native account history or eligibility.
+These private counters are excluded from public state/live events; synthetic
+reproduction bundles include them under their existing synthetic-only declaration.
+
+Native service pricing still requires independently verified eligibility,
+exemption/FEP and billing inputs, persisted per-message settlement classification,
+and resolution of pricing placement. The wire renderer remains unchanged until
+these contracts are established.

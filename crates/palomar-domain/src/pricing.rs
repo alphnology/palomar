@@ -2,13 +2,18 @@
 //!
 //! The caller supplies the calendar month in the owning account's timezone and
 //! confirms standard service policy. Exemption/FEP eligibility, monetary rates,
-//! timezone resolution and status-object placement are deliberately not inferred.
+//! and status-object placement are deliberately not inferred. Calendar resolution
+//! is explicit through the documented account timezone mapping in `calendar`.
 //! Keep one allowance per phone and one receipt per accepted service message.
+
+pub mod calendar;
+use serde::{Deserialize, Serialize};
 
 /// Documented monthly free allowance from October 2026.
 pub const FREE_SERVICE_MESSAGES: u16 = 1_000;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "MonthSnapshot", into = "MonthSnapshot")]
 pub struct Month {
     year: u16,
     month: u8,
@@ -22,6 +27,27 @@ impl Month {
             return Err(Error::InvalidMonth);
         }
         Ok(Self { year, month })
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MonthSnapshot {
+    year: u16,
+    month: u8,
+}
+impl TryFrom<MonthSnapshot> for Month {
+    type Error = Error;
+    fn try_from(value: MonthSnapshot) -> Result<Self, Error> {
+        Self::new(value.year, value.month)
+    }
+}
+impl From<Month> for MonthSnapshot {
+    fn from(value: Month) -> Self {
+        Self {
+            year: value.year,
+            month: value.month,
+        }
     }
 }
 
@@ -59,6 +85,8 @@ pub enum Treatment {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
+    #[error("Account timezone is absent or unknown.")]
+    UnknownTimezone,
     #[error("Invalid calendar month.")]
     InvalidMonth,
     #[error("A previous accounting month cannot replace the current allowance.")]

@@ -48,6 +48,8 @@ struct Checkpoint {
     usernames: BTreeMap<String, palomar_domain::usernames::State>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     portfolio_usage: Option<crate::portfolio_usage::Snapshot>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    service_usage: Option<crate::service_usage::Store>,
     /// Flow JSON by Flow ID, kept apart from `data` so snapshots carry only sizes.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     flow_assets: BTreeMap<String, String>,
@@ -225,6 +227,15 @@ impl Checkpoint {
             state.now(),
         )
         .map_err(|()| invalid("Invalid portfolio usage observations."))?;
+        checkpoint.data.service_usage = checkpoint.service_usage.take().unwrap_or_default();
+        if !checkpoint
+            .data
+            .service_usage
+            .valid(&checkpoint.data, state.now())
+        {
+            return Err(invalid("Invalid service delivery observations."));
+        }
+        checkpoint.data.service_usage.restored(state.now());
         checkpoint.data.subscriptions = Subscriptions::restore_view(view)
             .map_err(|_| invalid("Invalid scoped subscriptions."))?;
         checkpoint.restore_flow_previews()?;
@@ -295,6 +306,7 @@ impl Checkpoint {
                     storage_configuration: db.storage_configuration.clone(),
                     usernames: db.usernames.clone(),
                     portfolio_usage: Some(db.portfolio_usage.snapshot()),
+                    service_usage: Some(db.service_usage.clone()),
                     pins,
                     callbacks,
                     windows: db

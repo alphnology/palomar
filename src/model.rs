@@ -29,6 +29,8 @@ pub(crate) struct Db {
     pub usernames: BTreeMap<String, palomar_domain::usernames::State>,
     #[serde(skip)]
     pub portfolio_usage: crate::portfolio_usage::Store,
+    #[serde(skip)]
+    pub service_usage: crate::service_usage::Store,
     pub blocked_users: BTreeMap<String, BTreeSet<String>>,
     pub qr_codes: BTreeMap<String, crate::qr::QrCode>,
     pub phone_settings: BTreeMap<String, crate::phone::ManagedPhone>,
@@ -127,6 +129,7 @@ impl Db {
             identity: crate::identity::State::default(),
             usernames: BTreeMap::new(),
             portfolio_usage: crate::portfolio_usage::Store::default(),
+            service_usage: crate::service_usage::Store::default(),
             phone_settings: BTreeMap::from([(
                 phone.id.clone(),
                 crate::phone::ManagedPhone::default(),
