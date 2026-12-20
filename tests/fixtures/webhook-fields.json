@@ -48,12 +48,17 @@
       ]
     },
     {
-      "description": "Account review updates (not implemented)",
+      "description": "Synthetic account review decisions; do not change account state",
       "live": false,
       "name": "account_review_update",
       "requires_flow": false,
       "requires_phone": false,
-      "scenarios": [],
+      "scenarios": [
+        "approved",
+        "rejected",
+        "pending",
+        "deferred"
+      ],
       "versions": [
         "v26.0"
       ]

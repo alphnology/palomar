@@ -70,9 +70,9 @@ pub(super) const FIELDS: &[Field] = &[
     ),
     field(
         "account_review_update",
-        "Account review updates (not implemented)",
+        "Synthetic account review decisions; do not change account state",
         false,
-        &[],
+        &["approved", "rejected", "pending", "deferred"],
     ),
     field(
         "account_settings_update",

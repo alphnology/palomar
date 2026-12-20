@@ -237,3 +237,10 @@ The console supports synthetic `smb_app_state_sync` samples. See
 
 The console supports synthetic `history` samples. See
 [business-app history samples](plans/coexistence-history-samples.md) for scenarios, privacy omissions and scope.
+
+## Account review samples
+
+The console supports synthetic `account_review_update` samples: `approved`, `rejected`, `pending`, `deferred`.
+They use the verified app callback, retain integer `entry.time`, and do not change business state.
+The selected WABA supplies `entry.id`; no phone selection is required.
+Payloads follow the [Meta reference](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/account_review_update).
