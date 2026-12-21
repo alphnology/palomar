@@ -64,9 +64,9 @@ pub(super) const FIELDS: &[Field] = &[
     ),
     field(
         "account_alerts",
-        "Account alerts (not implemented)",
+        "Synthetic deferred portfolio limit alert; does not change limits",
         false,
-        &[],
+        &["capabilities_deferred"],
     ),
     field(
         "account_review_update",

@@ -2921,12 +2921,15 @@ test("webhook fields save subscriptions and versions independently of callback v
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Test account_alerts", exact: true }),
+  ).toBeEnabled();
+  await expect(
+    page.getByRole("button", { name: "Test security", exact: true }),
   ).toHaveCount(0);
   await page
     .getByRole("button", { name: /^Show \d+ fields not supported yet$/ })
     .click();
   await expect(
-    page.getByRole("button", { name: "Test account_alerts", exact: true }),
+    page.getByRole("button", { name: "Test security", exact: true }),
   ).toBeDisabled();
   await page.setViewportSize({ width: 390, height: 844 });
   expect(

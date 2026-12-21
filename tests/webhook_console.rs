@@ -102,7 +102,8 @@ async fn fields_versions_are_atomic_app_wide_and_visible_through_graph() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|field| field["name"] == "account_alerts" && field["scenarios"] == json!([]))
+            .any(|field| field["name"] == "account_alerts"
+                && field["scenarios"] == json!(["capabilities_deferred"]))
     );
     configure(&app).await;
     let valid = json!({"fields":["messages"],"versions":{"messages":"v26.0"}});
@@ -238,6 +239,7 @@ async fn test_provenance_and_field_versions_survive_checkpoint_and_redelivery() 
     tokio::task::yield_now().await;
     for (field, scenario) in [
         ("account_update", "account_violation"),
+        ("account_alerts", "capabilities_deferred"),
         ("account_review_update", "approved"),
         ("account_review_update", "rejected"),
         ("account_review_update", "pending"),
@@ -1270,4 +1272,120 @@ async fn account_review_samples_reject_unknown_waba_and_scenario() {
         );
     }
     assert_eq!(snapshot(&app).await["data"]["webhooks"], json!([]));
+}
+
+#[tokio::test]
+async fn account_alert_samples_match_published_shapes_and_never_mutate_business_state() {
+    use hmac::{Hmac, Mac};
+    let samples: Vec<Value> =
+        serde_json::from_str(include_str!("fixtures/account-alert-samples-values.json")).unwrap();
+    let (app, _, receiver) = app();
+    configure(&app).await;
+    assert_eq!(call(&app,"PUT","/_palomar/webhook",json!({"scope":"phone","phone_number_id":"1000000000000201","callback_url":"http://receiver.test/coexistence","verify_token":"verify","preserve_fields":true})).await.0,StatusCode::OK);
+    assert_eq!(call(&app,"PUT","/_palomar/webhook",json!({"scope":"waba","waba_id":"1000000000000101","callback_url":"http://receiver.test/waba","verify_token":"verify","preserve_fields":true})).await.0,StatusCode::OK);
+    let mut before = snapshot(&app).await["data"].clone();
+    before.as_object_mut().unwrap().remove("webhooks");
+    for sample in &samples {
+        let mut command = command("account_alerts", sample["scenario"].as_str().unwrap());
+        command.as_object_mut().unwrap().remove("phone_number_id");
+        let preview = call(
+            &app,
+            "POST",
+            "/_palomar/webhook-tests/preview",
+            command.clone(),
+        )
+        .await;
+        assert_eq!(preview.0, StatusCode::OK, "{}", preview.1);
+        assert_eq!(preview.1["endpoint"], "http://receiver.test/cb");
+        let body: Value = serde_json::from_str(preview.1["body"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            body,
+            json!({"object":"whatsapp_business_account","entry":[{"id":"1000000000000101","time":1_700_000_000,"changes":[{"field":"account_alerts","value":sample["value"]}]}]})
+        );
+        assert_eq!(
+            call(&app, "POST", "/_palomar/webhook-tests", command)
+                .await
+                .0,
+            StatusCode::OK
+        );
+        tokio::task::yield_now().await;
+    }
+    let mut after = snapshot(&app).await["data"].clone();
+    let captures = after.as_object_mut().unwrap().remove("webhooks").unwrap();
+    assert_eq!(after, before);
+    assert_eq!(captures.as_array().unwrap().len(), samples.len());
+    for hook in captures.as_array().unwrap() {
+        let mut signer = Hmac::<sha2::Sha256>::new_from_slice(b"emulator-app-secret").unwrap();
+        signer.update(hook["body"].as_str().unwrap().as_bytes());
+        assert_eq!(
+            hook["headers"]["X-Hub-Signature-256"],
+            format!("sha256={:x}", signer.finalize().into_bytes())
+        );
+        assert!(hook["test"].get("phone_number_id").is_none());
+    }
+    assert_eq!(
+        receiver
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| r.method == Method::Post)
+            .count(),
+        samples.len()
+    );
+}
+
+#[tokio::test]
+async fn account_alert_samples_reject_unknown_waba_and_scenario() {
+    let (app, _, _) = app();
+    configure(&app).await;
+    let mut unknown = command("account_alerts", "capabilities_deferred");
+    unknown["waba_id"] = json!("unknown");
+    for request in [unknown, command("account_alerts", "unsupported")] {
+        assert_eq!(
+            call(&app, "POST", "/_palomar/webhook-tests", request)
+                .await
+                .0,
+            StatusCode::BAD_REQUEST
+        );
+    }
+    assert_eq!(snapshot(&app).await["data"]["webhooks"], json!([]));
+}
+
+#[tokio::test]
+async fn account_alert_samples_use_the_selected_wabas_portfolio() {
+    let (app, _, _) = app();
+    let business = call(
+        &app,
+        "POST",
+        "/_palomar/businesses",
+        json!({"name":"Second portfolio"}),
+    )
+    .await
+    .1["data"]["id"]
+        .clone();
+    assert!(business.is_string());
+    let waba = call(
+        &app,
+        "POST",
+        "/_palomar/wabas",
+        json!({"name":"Second WABA","business_id":business}),
+    )
+    .await
+    .1["data"]["id"]
+        .clone();
+    assert!(waba.is_string());
+    let request = json!({"field":"account_alerts","version":"v26.0","scenario":"capabilities_deferred","waba_id":waba});
+    let preview = call(&app, "POST", "/_palomar/webhook-tests/preview", request).await;
+    assert_eq!(preview.0, StatusCode::OK);
+    let body: Value = serde_json::from_str(preview.1["body"].as_str().unwrap()).unwrap();
+    assert_eq!(body["entry"][0]["id"], waba);
+    assert_eq!(
+        body["entry"][0]["changes"][0]["value"]["entity_id"],
+        business
+    );
+    assert_eq!(
+        body["entry"][0]["changes"][0]["value"]["alert_info"]["alert_description"],
+        "Limits cannot be increased for your business Second portfolio. Use WhatsApp Business platform actively for several days and follow our messaging policies."
+    );
 }

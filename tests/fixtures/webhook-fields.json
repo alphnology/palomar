@@ -37,12 +37,14 @@
       ]
     },
     {
-      "description": "Account alerts (not implemented)",
+      "description": "Synthetic deferred portfolio limit alert; does not change limits",
       "live": false,
       "name": "account_alerts",
       "requires_flow": false,
       "requires_phone": false,
-      "scenarios": [],
+      "scenarios": [
+        "capabilities_deferred"
+      ],
       "versions": [
         "v26.0"
       ]

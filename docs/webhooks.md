@@ -244,3 +244,11 @@ The console supports synthetic `account_review_update` samples: `approved`, `rej
 They use the verified app callback, retain integer `entry.time`, and do not change business state.
 The selected WABA supplies `entry.id`; no phone selection is required.
 Payloads follow the [Meta reference](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/account_review_update).
+
+## Account alert samples
+
+The console supports synthetic `account_alerts` samples: `capabilities_deferred`.
+They use the verified app callback, retain integer `entry.time`, and do not change business state.
+The selected WABA supplies `entry.id`; no phone selection is required.
+The deferred-limit example uses the owning business portfolio ID and name. It does not measure eligibility or model other alert severity/status combinations.
+Payloads follow the [Meta reference](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/account_alerts).

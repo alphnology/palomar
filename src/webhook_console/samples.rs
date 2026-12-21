@@ -10,6 +10,7 @@ use palomar_domain::calls::{Direction, Ending};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+mod account_alert;
 mod account_review;
 mod coexistence_contacts;
 mod coexistence_echo;
@@ -231,6 +232,7 @@ impl TestCommand {
             }
             WebhookField::UserPreferences => self.preference_value(db, &timestamp)?,
             WebhookField::AccountReview => account_review::value(&self.scenario)?,
+            WebhookField::AccountAlert => account_alert::value(db, &self.waba_id, &self.scenario)?,
             WebhookField::AccountUpdate => match self.scenario.as_str() {
                 "account_restriction" => {
                     json!({"event":"ACCOUNT_RESTRICTION","restriction_info":[{"restriction_type":"RESTRICTED_BIZ_INITIATED_MESSAGING","expiration":timestamp.parse::<u64>().map_err(|_| EngineError::Internal("Webhook timestamp is invalid."))?}]})
