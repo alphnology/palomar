@@ -138,12 +138,15 @@
       ]
     },
     {
-      "description": "Template category changes (not implemented)",
+      "description": "Synthetic category change notifications; do not recategorize templates",
       "live": false,
       "name": "template_category_update",
       "requires_flow": false,
       "requires_phone": false,
-      "scenarios": [],
+      "scenarios": [
+        "impending",
+        "changed"
+      ],
       "versions": [
         "v26.0"
       ]

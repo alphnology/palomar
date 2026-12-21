@@ -261,3 +261,12 @@ They retain integer `entry.time` and `message_template_id`, require only a WABA 
 and reference `palomar_test_template` with a synthetic template ID; no resource is created or modified.
 The sample preserves the published GREEN to YELLOW score change. It does not model native quality scoring or review transitions.
 Payloads follow the [Meta reference](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/message_template_quality_update).
+
+## Template category samples
+
+The console supports synthetic `template_category_update` notifications: `impending`, `changed`.
+Samples use the verified app callback, including when phone or WABA callback overrides exist.
+They retain integer `entry.time` and `message_template_id`, require only a WABA selection,
+and reference `palomar_test_template` with a synthetic template ID; no resource is created or modified.
+The impending sample keeps the current UTILITY category in `new_category`, includes `correct_category: MARKETING`, and sets an integer `category_update_timestamp` 24 hours after the sample trigger. The completed sample includes `previous_category` and the new MARKETING category, omitting the impending-only fields. Sending either sample does not schedule or perform recategorization.
+Payloads follow the [Meta reference](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/template_category_update).

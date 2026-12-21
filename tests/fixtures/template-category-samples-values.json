@@ -1,0 +1,23 @@
+[
+  {
+    "scenario": "impending",
+    "value": {
+      "message_template_id": 900000000000001,
+      "message_template_name": "palomar_test_template",
+      "message_template_language": "en-US",
+      "correct_category": "MARKETING",
+      "new_category": "UTILITY",
+      "category_update_timestamp": 1700086400
+    }
+  },
+  {
+    "scenario": "changed",
+    "value": {
+      "message_template_id": 900000000000001,
+      "message_template_name": "palomar_test_template",
+      "message_template_language": "en-US",
+      "previous_category": "UTILITY",
+      "new_category": "MARKETING"
+    }
+  }
+]
