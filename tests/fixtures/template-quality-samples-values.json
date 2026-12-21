@@ -1,0 +1,12 @@
+[
+  {
+    "scenario": "green_to_yellow",
+    "value": {
+      "message_template_id": 900000000000001,
+      "message_template_name": "palomar_test_template",
+      "message_template_language": "en-US",
+      "previous_quality_score": "GREEN",
+      "new_quality_score": "YELLOW"
+    }
+  }
+]

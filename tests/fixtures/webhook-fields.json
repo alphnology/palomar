@@ -125,12 +125,14 @@
       ]
     },
     {
-      "description": "Template quality changes (not implemented)",
+      "description": "Synthetic template quality notification; does not change templates",
       "live": false,
       "name": "message_template_quality_update",
       "requires_flow": false,
       "requires_phone": false,
-      "scenarios": [],
+      "scenarios": [
+        "green_to_yellow"
+      ],
       "versions": [
         "v26.0"
       ]
