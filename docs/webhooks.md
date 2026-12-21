@@ -252,3 +252,12 @@ They use the verified app callback, retain integer `entry.time`, and do not chan
 The selected WABA supplies `entry.id`; no phone selection is required.
 The deferred-limit example uses the owning business portfolio ID and name. It does not measure eligibility or model other alert severity/status combinations.
 Payloads follow the [Meta reference](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/account_alerts).
+
+## Template quality samples
+
+The console supports synthetic `message_template_quality_update` notifications: `green_to_yellow`.
+Samples use the verified app callback, including when phone or WABA callback overrides exist.
+They retain integer `entry.time` and `message_template_id`, require only a WABA selection,
+and reference `palomar_test_template` with a synthetic template ID; no resource is created or modified.
+The sample preserves the published GREEN to YELLOW score change. It does not model native quality scoring or review transitions.
+Payloads follow the [Meta reference](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/message_template_quality_update).

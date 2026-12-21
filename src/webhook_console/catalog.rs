@@ -110,9 +110,9 @@ pub(super) const FIELDS: &[Field] = &[
     ),
     field(
         "message_template_quality_update",
-        "Template quality changes (not implemented)",
+        "Synthetic template quality notification; does not change templates",
         false,
-        &[],
+        &["green_to_yellow"],
     ),
     field(
         "template_category_update",
