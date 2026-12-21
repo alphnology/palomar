@@ -121,6 +121,12 @@ pub(super) const FIELDS: &[Field] = &[
         &["impending", "changed"],
     ),
     field(
+        "message_template_components_update",
+        "Synthetic template component changes; do not edit templates",
+        false,
+        &["body_only", "with_buttons"],
+    ),
+    field(
         "phone_number_name_update",
         "Display name review outcomes; verified app callback required",
         true,

@@ -1,0 +1,34 @@
+[
+  {
+    "scenario": "body_only",
+    "value": {
+      "message_template_id": 900000000000001,
+      "message_template_name": "palomar_test_template",
+      "message_template_language": "en_US",
+      "message_template_element": "Your order {{1}} is confirmed."
+    }
+  },
+  {
+    "scenario": "with_buttons",
+    "value": {
+      "message_template_id": 900000000000001,
+      "message_template_name": "palomar_test_template",
+      "message_template_language": "en_US",
+      "message_template_element": "Your order {{1}} is confirmed.",
+      "message_template_title": "Order confirmation",
+      "message_template_footer": "Palomar test business",
+      "message_template_buttons": [
+        {
+          "message_template_button_type": "PHONE_NUMBER",
+          "message_template_button_text": "Phone support",
+          "message_template_button_phone_number": "+15550100001"
+        },
+        {
+          "message_template_button_type": "URL",
+          "message_template_button_text": "Order details",
+          "message_template_button_url": "https://example.com/orders"
+        }
+      ]
+    }
+  }
+]

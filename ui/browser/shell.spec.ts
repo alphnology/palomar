@@ -2935,6 +2935,12 @@ test("webhook fields save subscriptions and versions independently of callback v
     }),
   ).toBeEnabled();
   await expect(
+    page.getByRole("button", {
+      name: "Test message_template_components_update",
+      exact: true,
+    }),
+  ).toBeEnabled();
+  await expect(
     page.getByRole("button", { name: "Test security", exact: true }),
   ).toHaveCount(0);
   await page
