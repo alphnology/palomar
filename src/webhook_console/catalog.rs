@@ -116,9 +116,9 @@ pub(super) const FIELDS: &[Field] = &[
     ),
     field(
         "template_category_update",
-        "Template category changes (not implemented)",
+        "Synthetic category change notifications; do not recategorize templates",
         false,
-        &[],
+        &["impending", "changed"],
     ),
     field(
         "phone_number_name_update",

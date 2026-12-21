@@ -15,6 +15,7 @@ mod account_review;
 mod coexistence_contacts;
 mod coexistence_echo;
 mod coexistence_history;
+mod template_category;
 mod template_quality;
 
 const TEST_USER: &str = "15551230001";
@@ -232,6 +233,7 @@ impl TestCommand {
                 self.coexistence_value(db, field, &id, &timestamp)?
             }
             WebhookField::TemplateQuality => template_quality::value(&self.scenario)?,
+            WebhookField::TemplateCategory => template_category::value(&self.scenario, &timestamp)?,
             WebhookField::UserPreferences => self.preference_value(db, &timestamp)?,
             WebhookField::AccountReview => account_review::value(&self.scenario)?,
             WebhookField::AccountAlert => account_alert::value(db, &self.waba_id, &self.scenario)?,
