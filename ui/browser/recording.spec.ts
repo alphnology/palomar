@@ -14,7 +14,12 @@ async function microphone(
     const state = { opened: 0, closed: 0, chunks: 0 };
     Object.assign(window, { recordingTest: state });
     const open = async () => {
-      const context = new AudioContext();
+      // Render the synthetic feed without requiring an OS audio output device.
+      // The pinned DOM types do not yet declare Chromium's silent sink option.
+      const options: AudioContextOptions & { sinkId: { type: "none" } } = {
+        sinkId: { type: "none" },
+      };
+      const context = new AudioContext(options);
       const oscillator = context.createOscillator();
       const destination = context.createMediaStreamDestination();
       oscillator.connect(destination);

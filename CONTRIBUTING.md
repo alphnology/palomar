@@ -146,6 +146,9 @@ npm run build --prefix ui
 npm run test:browser --prefix ui
 ```
 
+Recorder browser checks generate real encoded audio from an oscillator with a silent
+AudioContext sink. They require no physical microphone or host audio output device.
+
 These cover portal data, simulator filtering, mobile overflow, and the approved-template
 send form, media-ID sending, on-demand attachment previews, session creation, runtime settings/fault forms, inbound locations, interactive selection, quoted replies, and reaction removal. Form tests use
 stable snapshot fixtures; Rust's in-process stream tests
