@@ -16,6 +16,7 @@ mod coexistence_contacts;
 mod coexistence_echo;
 mod coexistence_history;
 mod template_category;
+mod template_components;
 mod template_quality;
 
 const TEST_USER: &str = "15551230001";
@@ -232,6 +233,7 @@ impl TestCommand {
             WebhookField::SmbEcho | WebhookField::SmbStateSync | WebhookField::History => {
                 self.coexistence_value(db, field, &id, &timestamp)?
             }
+            WebhookField::TemplateComponents => template_components::value(&self.scenario)?,
             WebhookField::TemplateQuality => template_quality::value(&self.scenario)?,
             WebhookField::TemplateCategory => template_category::value(&self.scenario, &timestamp)?,
             WebhookField::UserPreferences => self.preference_value(db, &timestamp)?,

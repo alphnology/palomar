@@ -270,3 +270,16 @@ They retain integer `entry.time` and `message_template_id`, require only a WABA 
 and reference `palomar_test_template` with a synthetic template ID; no resource is created or modified.
 The impending sample keeps the current UTILITY category in `new_category`, includes `correct_category: MARKETING`, and sets an integer `category_update_timestamp` 24 hours after the sample trigger. The completed sample includes `previous_category` and the new MARKETING category, omitting the impending-only fields. Sending either sample does not schedule or perform recategorization.
 Payloads follow the [Meta reference](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/template_category_update).
+
+## Template component samples
+
+The console supports synthetic `message_template_components_update` samples:
+`body_only` and `with_buttons`. Both retain an integer template ID and entry timestamp,
+use the verified app callback despite WABA/phone overrides, and require only a WABA.
+They refer to a synthetic template without creating or editing resources.
+
+The body-only sample omits header, footer and buttons. The expanded sample includes
+a text header/footer plus phone and URL buttons; each button includes only its own
+phone-number or URL property. These are consumer-test fixtures rather than automatic
+notifications from template edits.
+Payloads follow the [Meta reference](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/message_template_components_update).

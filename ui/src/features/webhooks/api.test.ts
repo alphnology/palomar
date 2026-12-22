@@ -89,6 +89,13 @@ it("accepts the Rust catalog and distinguishes available tests from unimplemente
     live: false,
     scenarios: ["impending", "changed"],
   });
+  expect(
+    fields.find((field) => field.name === "message_template_components_update"),
+  ).toMatchObject({
+    requires_phone: false,
+    live: false,
+    scenarios: ["body_only", "with_buttons"],
+  });
   expect(fields.every((field) => field.versions.includes("v26.0"))).toBe(true);
   expect(() =>
     fieldCatalog({ data: [{ name: "messages", versions: [] }] }),
