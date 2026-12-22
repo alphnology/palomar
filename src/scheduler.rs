@@ -456,7 +456,8 @@ pub(crate) async fn drain(
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[tokio::test]
+    // Ordering must not depend on the host reaching the real-time settlement limit.
+    #[tokio::test(start_paused = true)]
     async fn deadlines_and_nested_ties_commit_before_time_advances() {
         let scheduler = Scheduler::new(true, 1000);
         let observed = Arc::new(Mutex::new(Vec::new()));
@@ -483,7 +484,7 @@ mod tests {
             });
         }
         let result = scheduler.drive(Some(3000), 10).await.unwrap();
-        assert!(result.completed);
+        assert!(result.completed, "{result:?}");
         assert_eq!(result.elapsed_ms, 3000);
         assert_eq!(
             *observed.lock(),
