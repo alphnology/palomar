@@ -127,6 +127,25 @@ The SDK, Pywa and container workflows retain their own path filters.
 
 Preflight checks formatting, compilation, strict Clippy, and tests. The configured
 CI repeats it on Linux, macOS, and Windows using the current MSRV, Rust 1.94.
+The macOS job uses one Apple Silicon runner: it validates ARM64 natively, then
+cross-builds `x86_64-apple-darwin` and executes its tests through Rosetta using
+[Cargo's target runner](https://doc.rust-lang.org/cargo/reference/config.html#targettriplerunner).
+Both passes run the full preflight, release build, and real loopback transport tests.
+The release binaries are checked with `lipo` and `--version` to verify their
+architecture and execution. Test debug symbols are disabled to keep both target
+trees within hosted runner disk limits.
+
+For the Intel pass locally, use an Apple Silicon Mac with Rosetta already installed:
+
+```sh
+rustup target add --toolchain 1.94 x86_64-apple-darwin
+sh scripts/preflight-macos-rosetta.sh
+```
+
+CI installs Rosetta on its disposable runner if missing; the local validation script
+reports a missing installation without changing the machine. Native host build tools
+remain ARM64; the tested executable code is x86-64.
+
 `PALOMAR_CHECK_UI=1` also checks frontend formatting, TypeScript, unit tests,
 the production bundle, and Rust with embedded assets; run `npm ci --prefix ui` first.
 `scripts/build.sh` performs a frozen frontend install and builds the distribution
