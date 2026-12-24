@@ -98,7 +98,7 @@ Run the generator contract tests and workflow lint locally:
 
 ```sh
 python3 scripts/test-homebrew-formula.py
-go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
+go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 ```
 
 Both publishing workflows accept **manual** runs with an existing stable release

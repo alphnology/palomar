@@ -5,6 +5,11 @@ round trip between a business number and a simulated user.
 
 ## Run locally
 
+Install a release with Homebrew or the [installation scripts](installation.md#install-scripts),
+then run `palomar`. Releases include the portal and simulator.
+
+### Build from source
+
 Install Rust through rustup; the repository selects Rust 1.94 with rustfmt and Clippy.
 The API server needs no Node installation or frontend build:
 

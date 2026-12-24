@@ -61,6 +61,23 @@ brew install alphnology/tap/palomar
 palomar
 ```
 
+**Install script (macOS and Linux)**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/alphnology/palomar/main/scripts/install.sh | sh
+```
+
+**Install script (Windows PowerShell)**
+
+```powershell
+& ([scriptblock]::Create((Invoke-RestMethod https://raw.githubusercontent.com/alphnology/palomar/main/scripts/install.ps1)))
+```
+
+The scripts verify release checksums and install for your user. Add the printed
+installation directory to `PATH`, then run `palomar --version`. For a pinned version,
+custom directory, or downloading the script for review, see
+[Installation](docs/installation.md#install-scripts).
+
 **Docker**
 
 ```sh

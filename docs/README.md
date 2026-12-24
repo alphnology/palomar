@@ -9,6 +9,7 @@ New here? Start with [Getting started](getting-started.md).
 
 | Doc | What it covers |
 |-----|----------------|
+| [Installation](installation.md) | Homebrew, release binaries, and macOS/Linux/Windows install scripts |
 | [Getting started](getting-started.md) | Run Palomar, the first message round trip, the message lifecycle and its limits |
 | [Configuration](configuration.md) | Flags and environment variables, auth modes, browser access rules, scoped credentials, persistence |
 | [Portal and simulator](simulator.md) | Themes, one user's chat link, loading a large instance |
