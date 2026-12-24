@@ -19,6 +19,6 @@ export CARGO_PROFILE_TEST_DEBUG=${CARGO_PROFILE_TEST_DEBUG:-0}
 sh scripts/preflight.sh
 cargo build --release --locked
 binary="${CARGO_TARGET_DIR:-target}/x86_64-apple-darwin/release/palomar"
-lipo -verify_arch x86_64 "$binary"
+lipo "$binary" -verify_arch x86_64
 arch -x86_64 "$binary" --version
 cargo test --locked --test http_transport --test media_links -- --ignored

@@ -59,8 +59,9 @@ from pathlib import Path
 args=sys.argv[1:]
 with open(os.environ['ROSETTA_TRACE'], 'a') as f:
     f.write(json.dumps({'tool':'lipo', 'args':args})+'\\n')
-assert args[:2] == ['-verify_arch','x86_64']
-assert Path(args[2]).is_file()
+# Apple's lipo treats every token after -verify_arch as an architecture.
+assert Path(args[0]).is_file()
+assert args[1:] == ['-verify_arch','x86_64']
 sys.exit(1 if os.environ.get('WRONG_BINARY_ARCH') else 0)
 ''')
 

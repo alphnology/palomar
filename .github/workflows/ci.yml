@@ -85,7 +85,7 @@ jobs:
       - name: Verify the native macOS binary
         if: runner.os == 'macOS'
         run: |
-          lipo -verify_arch arm64 target/release/palomar
+          lipo target/release/palomar -verify_arch arm64
           ./target/release/palomar --version
       - run: cargo test --locked --test http_transport --test media_links -- --ignored
       - name: Validate Intel binaries through Rosetta
