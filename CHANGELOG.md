@@ -7,6 +7,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.3](https://github.com/alphnology/palomar/compare/v0.1.2...v0.1.3) - 2026-12-24
+
+### Added
+
+- *(release)* add verified cross-platform installers
+- *(webhook)* add template component notification samples
+- *(webhook)* add template category notification samples ([#70](https://github.com/alphnology/palomar/pull/70))
+- *(webhook)* add template quality notification sample ([#69](https://github.com/alphnology/palomar/pull/69))
+- *(webhook)* add deferred portfolio limit alert sample ([#68](https://github.com/alphnology/palomar/pull/68))
+- *(webhook)* add account review notification samples ([#67](https://github.com/alphnology/palomar/pull/67))
+- *(webhook)* add business-app history sync samples ([#65](https://github.com/alphnology/palomar/pull/65))
+- *(webhook)* add business-app contact sync samples ([#64](https://github.com/alphnology/palomar/pull/64))
+- *(webhook)* add business-app message echo samples ([#63](https://github.com/alphnology/palomar/pull/63))
+- *(messages)* persist monthly service delivery observations ([#61](https://github.com/alphnology/palomar/pull/61))
+- *(messages)* persist portfolio delivery observations ([#60](https://github.com/alphnology/palomar/pull/60))
+- *(webhook)* add marketing preference test samples ([#59](https://github.com/alphnology/palomar/pull/59))
+- *(sdk)* add terminal customer simulator
+- *(ui)* send appointment templates from the portal
+- *(simulator)* add audio recording and preview
+- *(diagnostics)* summarize retained local traffic
+- *(messages)* model portfolio messaging allowances ([#49](https://github.com/alphnology/palomar/pull/49))
+- *(messages)* model marketing preference transitions ([#48](https://github.com/alphnology/palomar/pull/48))
+- *(accounts)* model coexistence onboarding and sync lifecycle ([#47](https://github.com/alphnology/palomar/pull/47))
+- *(core)* add signup grant models and session event previews ([#46](https://github.com/alphnology/palomar/pull/46))
+- *(persistence)* add portable synthetic reproduction bundles ([#45](https://github.com/alphnology/palomar/pull/45))
+
+### Fixed
+
+- *(templates)* reject unsupported library inputs before writes
+- *(distribution)* publish version and latest image tags ([#41](https://github.com/alphnology/palomar/pull/41))
+
+### Other
+
+- validate macOS on ARM and Rosetta ([#75](https://github.com/alphnology/palomar/pull/75))
+- *(scheduler)* isolate deadline ordering from wall-clock load
+- *(ui)* use a silent sink for browser recorder fixtures
+- clarify the domain dependency boundary ([#66](https://github.com/alphnology/palomar/pull/66))
+- *(webhook)* document pricing status placement evidence ([#62](https://github.com/alphnology/palomar/pull/62))
+- clarify platform support and parity boundaries
+- *(calls)* verify synthetic audio between local peers
+- *(messages)* record message history compatibility boundaries
+- *(persistence)* bound checkpoint media verification memory
+- *(readme)* lead quick start with released installations ([#43](https://github.com/alphnology/palomar/pull/43))
+- skip full validation for documentation-only changes ([#44](https://github.com/alphnology/palomar/pull/44))
+
 ## [0.1.2](https://github.com/alphnology/palomar/compare/v0.1.1...v0.1.2) - 2026-12-18
 
 ### Added
