@@ -9,7 +9,7 @@ use crate::{
     model::NodeKind,
     params::Params,
     state::AppState,
-    subscriptions::{Activation, Scope},
+    subscriptions::{Activation, Endpoint, Scope},
 };
 
 pub(super) async fn dispatch(
@@ -30,7 +30,11 @@ pub(super) async fn dispatch(
                     "object must be whatsapp_business_account.",
                 ));
             }
-            params.required("callback_url")?;
+            // Local controls can clear a callback with an empty URL. Graph POST
+            // configures a verified endpoint; deletion has its own operation.
+            // Validate before configure_callback's local empty-to-None handling
+            // can discard the previously saved endpoint and replace its fields.
+            Endpoint::parse(params.required("callback_url")?)?;
             state
                 .configure_callback(Scope::App, params, Activation::Preserve)
                 .await?;

@@ -51,6 +51,21 @@ curl -X POST -H 'Authorization: Bearer EMULATOR_TOKEN' \
 
 WABA registration accepts `override_callback_uri` plus `verify_token`. Phone overrides
 use `{"webhook_configuration":{"override_callback_uri":"...","verify_token":"..."}}`.
+
+App subscription `POST` requires a nonempty absolute HTTP(S) `callback_url`.
+An empty URL is rejected before any saved callback, fields or versions change;
+it is not the local control API's callback-clearing shortcut. Use
+`DELETE /{app-id}/subscriptions` for Graph subscription removal. Fields-only
+Graph updates remain unsupported pending a verified WhatsApp update contract.
+The separate local `PUT /_palomar/webhook-fields` operation changes fields and
+versions without altering saved callback URLs or their private query strings.
+
+The [WhatsApp endpoint guide](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/create-webhook-endpoint#configure-webhooks)
+permits App Subscriptions setup, but the linked generic
+[App reference](https://developers.facebook.com/docs/graph-api/reference/app/subscriptions/)
+excludes WhatsApp configuration. Generic update examples therefore do not settle
+WhatsApp fields-only merge, replacement or missing-callback behavior.
+
 Message and call delivery select **phone override → WABA override → app callback**. As on
 Meta, overrides apply only to override-capable fields (`messages` and `calls`); template
 status updates and the other implemented management fields always use the app callback.

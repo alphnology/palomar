@@ -114,6 +114,144 @@ fn command(field: &str, scenario: &str) -> Value {
 async fn configure(app: &Router) {
     assert_eq!(call(app,"PUT","/_palomar/webhook",json!({"scope":"app","callback_url":"http://receiver.test/cb?private=value","verify_token":"verify","fields":[]})).await.0,StatusCode::OK);
 }
+
+#[tokio::test]
+async fn refused_graph_subscription_updates_preserve_callback_fields_and_versions() {
+    let (app, _, receiver) = app();
+    configure(&app).await;
+    let settings = json!({"fields":["messages"],"versions":{"messages":"v26.0"}});
+    assert_eq!(
+        call(&app, "PUT", "/_palomar/webhook-fields", settings)
+            .await
+            .0,
+        StatusCode::OK
+    );
+    let path = "/v26.0/1000000000000001/subscriptions";
+    let saved = call(&app, "GET", path, Value::Null).await.1;
+    let subscriptions = snapshot(&app).await["data"]["subscriptions"].clone();
+    let requests = receiver.0.lock().unwrap().len();
+    for body in [
+        json!({"object":"whatsapp_business_account", "fields":"calls"}),
+        json!({"object":"whatsapp_business_account", "callback_url":"", "fields":"calls"}),
+        json!({"object":"whatsapp_business_account", "callback_url":null, "fields":"calls"}),
+        json!({"object":"whatsapp_business_account", "callback_url":false, "fields":"calls"}),
+        json!({"object":"whatsapp_business_account", "callback_url":"relative", "fields":"calls"}),
+        json!({"object":"whatsapp_business_account", "callback_url":"ftp://receiver.test/cb", "fields":"calls"}),
+    ] {
+        let refused = call(&app, "POST", path, body.clone()).await;
+        assert_eq!(refused.0, StatusCode::BAD_REQUEST, "{body}: {refused:?}");
+        assert!(refused.1["error"]["code"].is_number());
+        assert_eq!(call(&app, "GET", path, Value::Null).await.1, saved);
+        assert_eq!(snapshot(&app).await["data"]["subscriptions"], subscriptions);
+        assert_eq!(receiver.0.lock().unwrap().len(), requests);
+    }
+    // A saved-view comparison cannot prove private query bytes were preserved.
+    // Reverify the actual saved URL and inspect the isolated transport instead.
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            "/_palomar/webhook/verify",
+            json!({"scope":"app","verify_token":"fresh"})
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    let requests = receiver.0.lock().unwrap();
+    let url = &requests.last().unwrap().url;
+    assert!(
+        url.query_pairs()
+            .any(|(key, value)| key == "private" && value == "value")
+    );
+    assert!(
+        url.query_pairs()
+            .any(|(key, value)| key == "hub.verify_token" && value == "fresh")
+    );
+}
+
+#[tokio::test]
+async fn empty_callback_query_and_form_cannot_remove_a_graph_subscription() {
+    let (app, _, receiver) = app();
+    configure(&app).await;
+    let path = "/v26.0/1000000000000001/subscriptions";
+    let saved = call(&app, "GET", path, Value::Null).await.1;
+    let requests = receiver.0.lock().unwrap().len();
+    for (uri, body) in [
+        (
+            format!("{path}?object=whatsapp_business_account&callback_url=&fields=calls"),
+            "",
+        ),
+        (
+            path.to_owned(),
+            "object=whatsapp_business_account&callback_url=&fields=calls",
+        ),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(uri)
+                    .header("host", "localhost:4590")
+                    .header("authorization", "Bearer EMULATOR_TOKEN")
+                    .header("content-type", "application/x-www-form-urlencoded")
+                    .body(Body::from(body))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(call(&app, "GET", path, Value::Null).await.1, saved);
+        assert_eq!(receiver.0.lock().unwrap().len(), requests);
+    }
+    // The explicit Graph deletion operation still removes the subscription.
+    assert_eq!(
+        call(&app, "DELETE", path, Value::Null).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        call(&app, "GET", path, Value::Null).await.1,
+        json!({"data":[]})
+    );
+}
+
+#[tokio::test]
+async fn graph_empty_callback_cannot_create_a_callbackless_subscription() {
+    let (app, _, receiver) = app();
+    let path = "/v26.0/1000000000000001/subscriptions";
+    for body in [
+        json!({"object":"whatsapp_business_account", "fields":"messages"}),
+        json!({"object":"whatsapp_business_account", "callback_url":"", "fields":"messages"}),
+    ] {
+        assert_eq!(
+            call(&app, "POST", path, body).await.0,
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            call(&app, "GET", path, Value::Null).await.1,
+            json!({"data":[]})
+        );
+        assert!(receiver.0.lock().unwrap().is_empty());
+    }
+    // Local admin controls intentionally support clearing callbacks.
+    configure(&app).await;
+    assert_eq!(
+        call(
+            &app,
+            "PUT",
+            "/_palomar/webhook",
+            json!({"scope":"app","callback_url":"","preserve_fields":true})
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        call(&app, "GET", path, Value::Null).await.1,
+        json!({"data":[]})
+    );
+}
 async fn snapshot(app: &Router) -> Value {
     call(app, "GET", "/_palomar/state", Value::Null).await.1
 }
