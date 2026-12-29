@@ -39,6 +39,7 @@ pub(crate) struct Inner {
     pub media: crate::media::Store,
     pub uploads: crate::uploads::Sessions,
     pub flow_endpoint: crate::flows::endpoint::Runtime,
+    pub coexistence_fixtures: Mutex<crate::coexistence_fixture::Store>,
     requests: Mutex<VecDeque<RequestLog>>,
     sequence: AtomicU64,
     pub(crate) request_evictions: AtomicU64,
@@ -177,6 +178,7 @@ impl AppState {
                 media: crate::media::Store::new(),
                 uploads: crate::uploads::Sessions::default(),
                 flow_endpoint: crate::flows::endpoint::Runtime::new(),
+                coexistence_fixtures: Mutex::new(crate::coexistence_fixture::Store::default()),
                 requests: Mutex::new(VecDeque::with_capacity(REQUEST_LOG_CAPACITY)),
                 sequence: AtomicU64::new(1),
                 request_evictions: AtomicU64::new(0),
@@ -344,6 +346,7 @@ impl AppState {
             self.inner.uploads.clear();
             *db = Db::seeded();
             self.inner.credentials.lock().clear();
+            self.inner.coexistence_fixtures.lock().clear();
             self.inner.http_faults.clear();
             self.inner.scenarios.clear();
         }

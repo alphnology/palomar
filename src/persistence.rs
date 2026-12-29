@@ -986,6 +986,7 @@ impl AppState {
                 Ordering::Relaxed,
             );
             self.inner.credentials.lock().clear();
+            self.inner.coexistence_fixtures.lock().clear();
             self.inner.http_faults.clear();
             *db = checkpoint.data;
             self.inner

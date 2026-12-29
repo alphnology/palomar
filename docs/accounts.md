@@ -1,5 +1,7 @@
 # Accounts, numbers and profiles
 
+See [Local Coexistence fixtures](coexistence-fixtures.md) for related local controls.
+
 Businesses, WABAs, business phone numbers and their lifecycle, simulated users,
 business profiles, conversational automation, blocking and QR codes.
 
