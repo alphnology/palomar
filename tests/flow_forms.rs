@@ -64,6 +64,8 @@ enum Mode {
     InitConfirm,
     /// The first `data_exchange`, from a non-terminal screen, completes the Flow.
     EarlySuccess,
+    /// Capture arbitrary data keys independently of the endpoint's response fields.
+    FieldProbe,
 }
 #[derive(Debug)]
 struct Receiver {
@@ -149,6 +151,10 @@ impl WebhookTransport for Receiver {
                 Mode::EarlySuccess if input["screen"] == "DETAILS" => {
                     response = json!({"screen":"SUCCESS","data":{"extension_message_response":{"params":{"flow_token":input["flow_token"]}}}});
                 }
+                Mode::FieldProbe if input["action"] == "data_exchange" => {
+                    response =
+                        json!({"screen":"CONFIRM","data":{"name":"Captured","summary":"Captured"}});
+                }
                 Mode::WrongToken => {
                     response = json!({"screen":"SUCCESS","data":{"extension_message_response":{"params":{"flow_token":"forged"}}}});
                 }
@@ -188,6 +194,9 @@ fn definition() -> Value {
     serde_json::from_str(include_str!("fixtures/endpoint-flow.json")).unwrap()
 }
 async fn setup(app: &Router) -> (String, String) {
+    setup_definition(app, definition()).await
+}
+async fn setup_definition(app: &Router, definition: Value) -> (String, String) {
     assert_eq!(
         call(
             app,
@@ -199,7 +208,7 @@ async fn setup(app: &Router) -> (String, String) {
         .0,
         StatusCode::OK
     );
-    let (status,value)=call(app,Method::POST,"/v26.0/1000000000000101/flows",Some(json!({"name":"Dynamic","categories":["SURVEY"],"endpoint_uri":"https://example.test/flow?private=credential","flow_json":definition().to_string(),"publish":true}))).await;
+    let (status,value)=call(app,Method::POST,"/v26.0/1000000000000101/flows",Some(json!({"name":"Dynamic","categories":["SURVEY"],"endpoint_uri":"https://example.test/flow?private=credential","flow_json":definition.to_string(),"publish":true}))).await;
     assert_eq!(status, StatusCode::OK, "{value}");
     let id = value["id"].as_str().unwrap().to_owned();
     let message = send_flow(app, &id, "published").await;
@@ -246,6 +255,40 @@ async fn submit(app: &Router, id: &str, view: &Value, values: Value) -> Value {
     let (status, value) = form(app, id, "submit", Some(view), Some(values)).await;
     assert_eq!(status, StatusCode::OK, "{value}");
     value["data"].clone()
+}
+
+#[tokio::test(start_paused = true)]
+async fn isolated_field_name_controls_preserve_data_without_overwriting_the_exchange_envelope() {
+    let cases: Value =
+        serde_json::from_str(include_str!("fixtures/flow-field-name-cases.json")).unwrap();
+    for case in cases.as_array().unwrap() {
+        let (app, _, receiver) = application();
+        *receiver.mode.lock().unwrap() = Mode::FieldProbe;
+        let mut definition = definition();
+        let mut children = Vec::new();
+        let mut payload = serde_json::Map::new();
+        for key in case["input"].as_object().unwrap().keys() {
+            children.push(json!({"type":"TextInput","name":key,"label":"Value","required":true}));
+            payload.insert(key.clone(), json!(format!("${{form.{key}}}")));
+        }
+        children.push(json!({"type":"Footer","label":"Continue","on-click-action":{"name":"data_exchange","payload":payload}}));
+        definition["screens"][0]["layout"]["children"] = json!(children);
+        let (_, message) = setup_definition(&app, definition).await;
+        let initial = open(&app, &message).await;
+        let next = submit(&app, &message, &initial, case["input"].clone()).await;
+        assert_eq!(next["frame"]["screen"], "CONFIRM", "{}", case["case"]);
+        let calls = receiver.calls.lock().unwrap();
+        assert_eq!(calls.len(), 2);
+        assert_eq!(
+            calls[1],
+            json!({
+                "version":"3.0", "action":"data_exchange", "screen":"DETAILS",
+                "flow_token":"form-token", "data":case["expected_data"]
+            }),
+            "{}",
+            case["case"]
+        );
+    }
 }
 #[tokio::test(start_paused = true)]
 async fn encrypted_init_back_submit_and_success_emit_exactly_one_normal_nfm_reply() {

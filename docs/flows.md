@@ -315,3 +315,23 @@ Conditional visibility, component-level on-select exchange, arbitrary expression
 additional data API versions and full JSON Schema validation remain pending. Local
 preview uses example data; encrypted endpoint steps run from saved simulator
 invitations.
+
+## Field-name control cases
+
+The [Flow JSON action reference](https://developers.facebook.com/documentation/business-messaging/whatsapp/flows/guides/flowjson#data_exchange-action)
+describes a custom `data_exchange` payload. Palomar preserves its resolved keys
+inside the request's `data` object. A form field called `action` does not replace
+the envelope's `action`, and `comment` is not treated as a reserved field name.
+
+Shared synthetic controls exercise `action` alone, `comment` alone, a neutral name,
+the original `action`/`comment` pair and a neutral `next_step`/`note` pair. The browser
+runtime resolves these exact payloads; the backend test inspects the decrypted
+request received by an isolated endpoint fixture and checks the complete envelope.
+These are local regression controls, not captured native Meta results.
+
+A reported native empty-payload case remains unconfirmed: changing two field names
+at once cannot identify which name, definition or input caused the difference.
+Before adding any field-name restriction, compare the same five isolated controls
+on authorized test assets, retaining each definition, submitted values and endpoint
+payload with version/provenance. No field-name rejection or silent data removal is
+implemented from that observation.

@@ -1,5 +1,10 @@
 # Contract fixtures
 
+`flow-field-name-cases.json` contains synthetic isolated `action`, `comment` and
+neutral-name controls, shared by the encrypted endpoint test and browser runtime.
+Its inputs and expected payloads are explicit local regression cases, not captured
+Meta responses or proof of a native reserved-field-name rule.
+
 `protocol-events.json` is generated from typed Rust values covering every live
 `EventKind`. Regenerate it with `sh scripts/update-protocol-fixtures.sh`, then run
 `cargo test --workspace --locked` and `npm test --prefix ui`. Rust tests compare
