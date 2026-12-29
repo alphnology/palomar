@@ -594,5 +594,10 @@ Choose a business number belonging to the template's account.
 
 Booking details display static bold, italic, strikethrough, code, bullets and web
 links as safe text markup. Arbitrary HTML and non-web link schemes are not executed.
+Booking and management links are validated as absolute HTTP(S) URLs, including
+their hosts and ports. Invalid hosts or malformed/out-of-range ports fail before
+template creation. Validation preserves the original template URL text and its
+supported final `{{1}}` suffix; it does not canonicalize stored appointment links.
+
 Parameterized notes remain unsupported pending a consistent native contract; this
 form does not introduce new booking APIs.

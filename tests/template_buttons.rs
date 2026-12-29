@@ -881,6 +881,29 @@ async fn booking_definitions_reject_unsupported_combinations_and_parameterized_n
 }
 
 #[tokio::test(start_paused = true)]
+async fn malformed_booking_hosts_and_ports_cannot_create_a_template() {
+    let (app, _, _) = application();
+    for field in ["booking_url", "booking_management_url"] {
+        for invalid in [
+            "https://?booking=123",
+            "https://#details",
+            "http://:4590/booking",
+            "https://[not-an-ip]/booking",
+            "https://example.test:invalid/booking",
+            "https://example.test:65536/booking",
+        ] {
+            let mut definition = booking_definition("invalid_booking");
+            definition["components"][2]["buttons"][0][field] = json!({"url":invalid});
+            refused(&app, definition).await;
+        }
+    }
+    assert_eq!(
+        call(&app, Method::GET, WABA, None).await.1["data"],
+        json!([])
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn booking_send_requires_valid_dates_contact_and_matching_action_without_side_effects() {
     let (app, _, _) = application();
     approved(&app, booking_definition("appointment")).await;

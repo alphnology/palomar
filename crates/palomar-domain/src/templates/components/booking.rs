@@ -4,6 +4,7 @@
 use super::{Button, Component, HeaderFormat, ParameterFormat, checked_text, invalid, variables};
 use crate::validation::ValidationError;
 use serde::{Deserialize, Serialize};
+use url::Url as ParsedUrl;
 
 /// A booking link is fixed, or ends in the one positional suffix `{{1}}`.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -206,6 +207,10 @@ fn web_url(value: &str) -> Result<(), ValidationError> {
             .chars()
             .any(|ch| ch.is_whitespace() || ch.is_control())
         && rest.is_some_and(|v| !v.is_empty() && !v.starts_with('/'))
+        // Validate URL structure without rewriting the accepted template text.
+        // A final placeholder is a template expression, not a literal URL host.
+        && ParsedUrl::parse(&value.replace("{{1}}", "example"))
+            .is_ok_and(|url| url.host_str().is_some())
     {
         Ok(())
     } else {
@@ -290,7 +295,33 @@ fn datetime(value: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::datetime;
+    use super::{datetime, web_url};
+
+    #[test]
+    fn booking_links_require_a_real_http_url_without_normalizing_template_text() {
+        for value in [
+            "https://booking.example.test/appointments/{{1}}",
+            "https://booking.example.test/appointments?reference={{1}}",
+            "http://localhost:4590/booking",
+            "https://[::1]:4590/booking",
+            "https://booking.example.test/appointments#details",
+        ] {
+            assert!(web_url(value).is_ok(), "{value}");
+        }
+        for value in [
+            "https://?reference=123",
+            "https://#details",
+            "http://:4590/booking",
+            "https://[not-an-ip]/booking",
+            "https://booking.example.test:invalid/booking",
+            "https://booking.example.test:65536/booking",
+            "https:///booking",
+            "ftp://booking.example.test/booking",
+            "https://booking.example.test/bad path",
+        ] {
+            assert!(web_url(value).is_err(), "{value}");
+        }
+    }
     #[test]
     fn dates_require_a_real_calendar_date_and_explicit_zone() {
         for value in ["2026-03-15T09:00:00-07:00", "2024-02-29T09:00:00.123Z"] {
