@@ -76,7 +76,8 @@ pub struct Context {
 }
 
 /// Internal classification, not a Graph pricing object or amount.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Treatment {
     LegacyFree,
     FreeTier,
@@ -97,14 +98,55 @@ pub enum Error {
     UnknownBilling,
     #[error("The allowance is exhausted and a payment method is required.")]
     PaymentRequired,
+    #[error("Invalid service-pricing accounting snapshot.")]
+    InvalidSnapshot,
 }
 
 /// Constant-size accounting for one phone. The count saturates at the free
 /// allowance: a monetary or all-delivery counter is a different responsibility.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "AllowanceSnapshot", into = "AllowanceSnapshot")]
 pub struct Allowance {
     month: Month,
     used: u16,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AllowanceSnapshot {
+    month: Month,
+    used: u16,
+}
+
+impl TryFrom<AllowanceSnapshot> for Allowance {
+    type Error = Error;
+
+    fn try_from(value: AllowanceSnapshot) -> Result<Self, Error> {
+        if value.used > FREE_SERVICE_MESSAGES || (legacy(value.month) && value.used != 0) {
+            return Err(Error::InvalidSnapshot);
+        }
+        Ok(Self {
+            month: value.month,
+            used: value.used,
+        })
+    }
+}
+
+impl From<Allowance> for AllowanceSnapshot {
+    fn from(value: Allowance) -> Self {
+        Self {
+            month: value.month,
+            used: value.used,
+        }
+    }
+}
+
+fn legacy(month: Month) -> bool {
+    month
+        < (Month {
+            year: 2026,
+            month: 10,
+        })
 }
 impl Allowance {
     #[must_use]
@@ -127,12 +169,7 @@ impl Allowance {
         if context.policy != Policy::Standard {
             return Err(Error::UnsupportedPolicy);
         }
-        if context.month
-            < (Month {
-                year: 2026,
-                month: 10,
-            })
-        {
+        if legacy(context.month) {
             return Ok(Treatment::LegacyFree);
         }
         let used = if context.month == self.month {
@@ -153,10 +190,48 @@ impl Allowance {
 
 /// Per-message settlement guard. Adapters must retain this with the message and
 /// validate its phone ownership before using the allowance. It is not a WAL.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "ReceiptSnapshot", into = "ReceiptSnapshot")]
 pub struct Receipt {
-    treatment: Option<Treatment>,
+    settlement: Option<(Month, Treatment)>,
 }
+
+// An explicit pending state distinguishes a genuinely unsettled message from an
+// omitted or truncated record. No default settlement or allowance is inferred.
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
+enum ReceiptSnapshot {
+    Pending {},
+    Settled { month: Month, treatment: Treatment },
+}
+
+impl TryFrom<ReceiptSnapshot> for Receipt {
+    type Error = Error;
+
+    fn try_from(value: ReceiptSnapshot) -> Result<Self, Error> {
+        match value {
+            ReceiptSnapshot::Pending {} => Ok(Self::default()),
+            ReceiptSnapshot::Settled { month, treatment } => {
+                if legacy(month) != (treatment == Treatment::LegacyFree) {
+                    return Err(Error::InvalidSnapshot);
+                }
+                Ok(Self {
+                    settlement: Some((month, treatment)),
+                })
+            }
+        }
+    }
+}
+
+impl From<Receipt> for ReceiptSnapshot {
+    fn from(value: Receipt) -> Self {
+        match value.settlement {
+            None => Self::Pending {},
+            Some((month, treatment)) => Self::Settled { month, treatment },
+        }
+    }
+}
+
 impl Receipt {
     /// Settle only an actual delivery, atomically with the owning message's
     /// transition. Subsequent reads/replays return the frozen classification.
@@ -167,7 +242,7 @@ impl Receipt {
         allowance: &mut Allowance,
         context: Context,
     ) -> Result<Treatment, Error> {
-        if let Some(treatment) = self.treatment {
+        if let Some((_, treatment)) = self.settlement {
             return Ok(treatment);
         }
         let treatment = allowance.quote(context)?;
@@ -178,7 +253,7 @@ impl Receipt {
         if treatment == Treatment::FreeTier {
             allowance.used += 1;
         }
-        self.treatment = Some(treatment);
+        self.settlement = Some((context.month, treatment));
         Ok(treatment)
     }
 }

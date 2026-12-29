@@ -25,6 +25,22 @@ The placement ambiguity and required independent fixture matrix are recorded in
 
 ## Account-local delivery observations
 
+### Settlement snapshot foundation
+
+The domain allowance and per-message receipt support strict JSON round trips.
+An allowance snapshot requires its account-local month and consumed count (0–1,000);
+a receipt is explicitly pending or settled with its original month and treatment.
+Missing fields, unknown fields, invalid months, out-of-range counts and treatment/date
+combinations that the model cannot produce are rejected. A restored receipt retains
+its classification across a month rollover without consuming another free delivery.
+Legacy periods retain zero consumed free-tier messages.
+
+These are internal model snapshots, not Graph fields or a new server checkpoint
+section. An application adapter must validate phone/message ownership and restore
+the allowance and receipts atomically. Missing legacy accounting must remain unknown;
+it must not become a default unused allowance. The running server still persists
+observations only and retains the native pricing limitations described above.
+
 `GET /_palomar/service-usage` reports observed outbound non-template deliveries per
 phone and account-local month. It records only actual delivered transitions;
 acceptance, sent, failure, read and callback retries do not increment counts.
