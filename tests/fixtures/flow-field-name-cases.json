@@ -1,0 +1,27 @@
+[
+  {
+    "case": "action alone",
+    "input": { "action": "close" },
+    "expected_data": { "action": "close" }
+  },
+  {
+    "case": "comment alone",
+    "input": { "comment": "Please close this case" },
+    "expected_data": { "comment": "Please close this case" }
+  },
+  {
+    "case": "neutral name alone",
+    "input": { "next_step": "close" },
+    "expected_data": { "next_step": "close" }
+  },
+  {
+    "case": "original name pair",
+    "input": { "action": "close", "comment": "Please close this case" },
+    "expected_data": { "action": "close", "comment": "Please close this case" }
+  },
+  {
+    "case": "neutral name pair",
+    "input": { "next_step": "close", "note": "Please close this case" },
+    "expected_data": { "next_step": "close", "note": "Please close this case" }
+  }
+]

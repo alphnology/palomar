@@ -8,7 +8,54 @@ import { readDefinition, initialForm, advance, resolve } from "./runtime";
 import { createFlowDraftStore } from "./drafts";
 import { isSentFlow } from "../../lib/protocol/flows";
 import choiceFlow from "../../../../tests/fixtures/choice-flow.json";
+import fieldNameCases from "../../../../tests/fixtures/flow-field-name-cases.json";
 import { checkForm, examples, label, options, type Option } from "./runtime";
+
+describe("isolated endpoint field-name controls", () => {
+  for (const testCase of fieldNameCases) {
+    it(`preserves ${testCase.case} in the data payload`, () => {
+      const keys = Object.keys(testCase.input);
+      const payload = Object.fromEntries(
+        keys.map((key) => [key, `\${form.${key}}`]),
+      );
+      const definition = readDefinition(
+        JSON.stringify({
+          version: "7.3",
+          data_api_version: "3.0",
+          routing_model: { DETAILS: [] },
+          screens: [
+            {
+              id: "DETAILS",
+              terminal: true,
+              layout: {
+                type: "SingleColumnLayout",
+                children: [
+                  ...keys.map((name) => ({
+                    type: "TextInput",
+                    name,
+                    label: "Value",
+                    required: true,
+                  })),
+                  {
+                    type: "Footer",
+                    label: "Continue",
+                    "on-click-action": { name: "data_exchange", payload },
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+      );
+      const screen = definition.screens[0]!;
+      expect(Object.keys(initialForm(screen, {}))).toEqual(keys);
+      expect(checkForm(screen, {}, testCase.input)).toBeNull();
+      expect(resolve(payload, {}, testCase.input)).toEqual(
+        testCase.expected_data,
+      );
+    });
+  }
+});
 
 describe("rich Flow choices", () => {
   const screen = readDefinition(JSON.stringify(choiceFlow)).screens[0]!;
