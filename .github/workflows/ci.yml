@@ -42,6 +42,7 @@ jobs:
           python-version: '3.12'
       - run: python3 scripts/test-homebrew-formula.py
       - run: python3 scripts/test-ci-scope.py
+      - run: python3 scripts/test-pricing-status.py
       - run: python3 scripts/test-macos-rosetta.py
       - uses: actions/setup-go@v5
         with:

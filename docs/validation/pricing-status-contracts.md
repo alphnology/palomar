@@ -59,3 +59,39 @@ Missing timezone and ID 0 must not default to UTC; UTC is ID 474.
 Until primary sequences or a clarification resolve placement, preserve current
 wire output and keep this native parity item open. Calendar resolution and local
 observation counters can be implemented independently with explicit limitations.
+
+## Offline sequence inspection
+
+The primary status and pricing pages were rechecked on 2026-12-26. The placement
+conflict remains: the syntax permits sent plus a delivered/read status, while the
+v24.0 sent-example prose says pricing appears in sent or its associated delivered
+status. There is still no independent native sequence in this repository that
+settles the discrepancy. Isolated examples must not be combined into a claimed
+capture of the same real message.
+
+Use the offline inspector on a saved JSON envelope, or a JSON array of envelopes:
+
+```sh
+python3 scripts/inspect-pricing-status.py /path/to/capture.json \
+  --graph-version v26.0 --webhook-version v26.0 --source native
+python3 scripts/test-pricing-status.py -v
+```
+
+`--source` records caller-declared provenance (`native`, `reference` or
+`synthetic`), not authentication. The report always marks the source as
+unauthenticated and makes no placement conclusion. Record verified capture/HMAC
+provenance separately using the requirements above. No network request, signature
+verification or file modification is performed.
+
+The inspector groups statuses by account, phone and message, assigns anonymous
+message labels, preserves input order and marks repeated identical status records.
+It distinguishes an absent pricing member, explicit null and an object. Reports
+list recognized pricing field names and count unknown names, without printing
+identifiers, contacts, callback data, timestamps or pricing values. Treat these
+reports as metadata from private captures; keep source material private.
+
+Inputs are limited to 2 MiB and 10,000 statuses. Invalid ownership/status shapes,
+duplicate JSON members, non-finite numbers and captures without statuses fail
+without echoing private input. Inbound messages and other webhook fields are
+ignored. Mixed arrival order and duplicate records are observations only: neither
+determines charging, final delivery order or capture completeness.
