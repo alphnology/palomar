@@ -152,6 +152,11 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/_palomar/webhook-tests", post(webhook_console::send))
         .route("/_palomar/signup-events/preview", post(onboarding::preview))
+        .route("/_palomar/signup-codes", post(credentials::signup::issue))
+        .route(
+            "/_palomar/signup-codes/redeem",
+            post(credentials::signup::redeem),
+        )
         .route("/_palomar/webhooks", get(control::webhooks))
         .route(
             "/_palomar/media",

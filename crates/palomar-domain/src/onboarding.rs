@@ -200,6 +200,29 @@ pub enum Error {
     Clock,
 }
 impl Grants {
+    /// Inspect a live grant without consuming it so adapters can validate current
+    /// asset ownership and capacity before atomically issuing a credential.
+    /// # Errors
+    /// Rejects unavailable, used, foreign, expired or clock-regressed grants.
+    pub fn inspect(&mut self, digest: CodeDigest, app_id: &str, now: u64) -> Result<&Grant, Error> {
+        // Observing expiry must not make a code usable after a clock rewind.
+        self.observe(now)?;
+        let entry = self.entries.get(&digest).ok_or(Error::Unavailable)?;
+        if entry.consumed {
+            return Err(Error::Unavailable);
+        }
+        if entry.grant.app_id != app_id {
+            return Err(Error::WrongApp);
+        }
+        if now < entry.issued_at {
+            return Err(Error::Clock);
+        }
+        if now >= entry.expires_at {
+            return Err(Error::Expired);
+        }
+        Ok(&entry.grant)
+    }
+
     fn observe(&mut self, now: u64) -> Result<(), Error> {
         if self.last_time.is_some_and(|last| now < last) {
             return Err(Error::Clock);
@@ -396,5 +419,27 @@ mod tests {
         assert_eq!(store.issue(code(2), bad, 100), Err(Error::InvalidAssets));
         assert!(!format!("{store:?}").contains("1000000000000101"));
         assert_eq!(format!("{:?}", code(1)), "CodeDigest([redacted])");
+    }
+    #[test]
+    fn inspection_preserves_live_codes_and_observed_expiry_prevents_rewind() {
+        let mut store = Grants::default();
+        let grant = grant();
+        store.issue(code(1), grant.clone(), 100).unwrap();
+        assert_eq!(store.inspect(code(1), "wrong", 101), Err(Error::WrongApp));
+        assert_eq!(store.inspect(code(1), &grant.app_id, 101), Ok(&grant));
+        assert_eq!(store.redeem(code(1), &grant.app_id, 101), Ok(grant.clone()));
+        assert_eq!(
+            store.inspect(code(1), &grant.app_id, 101),
+            Err(Error::Unavailable)
+        );
+        store.issue(code(2), grant.clone(), 101).unwrap();
+        assert_eq!(
+            store.inspect(code(2), &grant.app_id, 401),
+            Err(Error::Expired)
+        );
+        assert_eq!(
+            store.inspect(code(2), &grant.app_id, 400),
+            Err(Error::Clock)
+        );
     }
 }
