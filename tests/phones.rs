@@ -727,6 +727,61 @@ async fn display_name_requests_are_reviewed_and_search_visibility_is_writable() 
     );
 }
 
+#[tokio::test]
+async fn search_visibility_form_and_query_writes_follow_the_documented_enum() {
+    let app = router(state());
+    for (value, query) in [("HIDDEN", false), ("VISIBLE", true)] {
+        let parameter = format!("search_visibility={value}");
+        let (uri, body) = if query {
+            (format!("{PHONE}?{parameter}"), String::new())
+        } else {
+            (PHONE.to_owned(), parameter)
+        };
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri(uri)
+                    .header("host", "localhost:4590")
+                    .header("authorization", "Bearer EMULATOR_TOKEN")
+                    .header("content-type", "application/x-www-form-urlencoded")
+                    .body(Body::from(body))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body: Value =
+            serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        assert_eq!(body, json!({"success":true}));
+        assert_eq!(settings(&app).await["search_visibility"], value);
+    }
+}
+
+#[tokio::test]
+async fn undocumented_visibility_spellings_do_not_partially_apply_other_phone_changes() {
+    let app = router(state());
+    let before = settings(&app).await;
+    for value in ["NON_VISIBLE", "PENDING_VISIBLE", "hidden", "", " HIDDEN "] {
+        let (status, error) = post(
+            &app,
+            "",
+            json!({
+                "search_visibility":value, "new_display_name":"Must Not Be Applied", "pin":PIN
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{value}: {error}");
+        assert_eq!(error["error"]["code"], 131_009);
+        assert_eq!(settings(&app).await, before);
+    }
+    let snapshot = call(&app, Method::GET, "/_palomar/state", None).await.1;
+    assert_eq!(snapshot["data"]["messages"], json!([]));
+    assert_eq!(snapshot["data"]["webhooks"], json!([]));
+}
+
 /// Signed envelopes of the `phone_number_name_update` webhooks captured so far.
 async fn name_update_webhooks(app: &Router) -> Vec<Value> {
     let (_, hooks) = call(app, Method::GET, "/_palomar/webhooks", None).await;

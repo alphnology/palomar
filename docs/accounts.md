@@ -188,6 +188,15 @@ and [webhook reference](https://developers.facebook.com/documentation/business-m
 local snapshot. Meta documents it as writable only, so it is not a readable phone
 field.
 
+The [phone-number request enum](https://developers.facebook.com/documentation/business-messaging/whatsapp/reference/whatsapp-business-phone-number/whatsapp-business-account-phone-number-api#waapibusinessglobalsearchstatestatus)
+defines the write values as `VISIBLE` and `HIDDEN` (reviewed 2026-12-28).
+`NON_VISIBLE` and `PENDING_VISIBLE` are not accepted aliases. An invalid value
+rejects the entire phone update, including any PIN or display-name change in the
+same request. JSON, form and query writes use the same enum. Local snapshot
+visibility is not a claim that Graph exposes this write-only property on reads.
+Clients that emit a different spelling need an independently recorded native
+contract before Palomar can treat it as supported.
+
 WABA reads keep `id` and `name` by default. Explicit `fields` also expose `timezone_id`
 (`"1"` until changed), a stable `message_template_namespace`, `account_review_status` (`APPROVED`),
 `business_verification_status` (`verified`), `whatsapp_business_manager_messaging_limit`,
