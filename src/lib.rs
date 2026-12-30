@@ -23,6 +23,7 @@ mod flows;
 mod graph;
 mod http_faults;
 mod identity;
+mod identity_migration;
 mod interactive;
 mod live;
 mod media;
@@ -88,6 +89,10 @@ pub fn router(state: AppState) -> Router {
         .route("/_palomar/health", get(control::health))
         .route("/_palomar/diagnostics", get(diagnostics::probe))
         .route("/_palomar/traffic", get(traffic::summary))
+        .route(
+            "/_palomar/identity-migration/preview",
+            post(identity_migration::inspect),
+        )
         .route("/_palomar/portfolio-usage", get(portfolio_usage::summary))
         .route("/_palomar/service-usage", get(service_usage::summary))
         .route("/_palomar/time", get(scheduler::get))

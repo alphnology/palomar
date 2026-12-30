@@ -478,3 +478,5 @@ not WhatsApp/Signal key generation or a real identity-verification mechanism.
 Hashes must be nonempty, contain no whitespace/control characters and fit the
 emulator's 1024-byte bound. Session deletion clears its override; instance reset
 clears overrides and enabled settings. Old checkpoints default to checking off.
+
+See [Identity migration impact preview](identity-migration-preview.md) for related local controls.
