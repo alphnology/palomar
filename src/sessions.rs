@@ -80,6 +80,7 @@ impl AppState {
             }
             crate::identity::forget(db, recipient);
             db.sessions.remove(recipient);
+            self.inner.preference_fixtures.lock().forget_recipient(recipient);
             db.windows.retain(|(_, user), _| user != recipient);
             events.publish(EventKind::SessionDeleted(recipient.into()));
             Ok(())

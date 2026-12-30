@@ -33,6 +33,7 @@ pub(crate) struct Inner {
     pub config: Config,
     pub http_faults: crate::http_faults::Runtime,
     pub scenarios: crate::scenarios::Runtime,
+    pub preference_fixtures: Mutex<crate::preference_fixtures::Store>,
     pub credentials: Mutex<crate::credentials::Store>,
     pub settings: RwLock<Settings>,
     pub db: RwLock<Db>,
@@ -173,6 +174,7 @@ impl AppState {
                 config,
                 http_faults: crate::http_faults::Runtime::default(),
                 scenarios: crate::scenarios::Runtime::default(),
+                preference_fixtures: Mutex::new(crate::preference_fixtures::Store::default()),
                 credentials: Mutex::new(crate::credentials::Store::default()),
                 db: RwLock::new(Db::seeded()),
                 media: crate::media::Store::new(),
@@ -349,6 +351,7 @@ impl AppState {
             self.inner.coexistence_fixtures.lock().clear();
             self.inner.http_faults.clear();
             self.inner.scenarios.clear();
+            self.inner.preference_fixtures.lock().clear();
         }
         self.inner.traffic_epoch.lock().replace(self.now(), "reset");
         events.publish(EventKind::StateReset(self.snapshot()));

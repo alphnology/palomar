@@ -34,3 +34,5 @@ Sources:
 - [Marketing template delivery policy](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/marketing-templates)
 - [Callback override allowlist](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/override)
 - [Error codes](https://developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes)
+
+See [Marketing preference fixtures](../preference-fixtures.md) for related local controls.

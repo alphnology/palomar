@@ -38,6 +38,7 @@ pub mod persistence;
 mod phone;
 mod portfolio_preview;
 mod portfolio_usage;
+mod preference_fixtures;
 mod qr;
 mod reactions;
 mod request_policy;
@@ -149,6 +150,20 @@ pub fn router(state: AppState) -> Router {
                 .delete(scenarios::clear),
         )
         .route("/_palomar/reset", post(control::reset))
+        .route(
+            "/_palomar/preference-fixtures",
+            post(preference_fixtures::create),
+        )
+        .route(
+            "/_palomar/preference-fixtures/{id}",
+            get(preference_fixtures::get)
+                .patch(preference_fixtures::change)
+                .delete(preference_fixtures::remove),
+        )
+        .route(
+            "/_palomar/preference-fixtures/{id}/preview",
+            post(preference_fixtures::preview),
+        )
         .route("/_palomar/bundles/export", post(persistence::export_http))
         .route("/_palomar/bundles/import", post(persistence::import_http))
         .route("/_palomar/requests", get(control::requests))
