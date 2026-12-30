@@ -988,6 +988,7 @@ impl AppState {
             self.inner.credentials.lock().clear();
             self.inner.coexistence_fixtures.lock().clear();
             self.inner.http_faults.clear();
+            self.inner.preference_fixtures.lock().clear();
             *db = checkpoint.data;
             self.inner
                 .traffic_epoch
