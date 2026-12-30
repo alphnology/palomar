@@ -28,3 +28,5 @@ The implementation follows the rolling delivered-recipient definition in
 [Meta's messaging limits documentation](https://developers.facebook.com/documentation/business-messaging/whatsapp/messaging-limits).
 Native tier enforcement still needs verified exhaustion timing and error
 fixtures. This report does not implement those missing contracts.
+
+See [Local portfolio allowance preview](../portfolio-admission-preview.md) for related local controls.
