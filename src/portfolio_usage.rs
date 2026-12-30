@@ -21,6 +21,11 @@ pub(crate) struct Snapshot {
     started_at: Option<u64>,
     gap_at: Option<u64>,
 }
+pub(crate) struct Preview {
+    pub usage: usize,
+    pub admission: palomar_domain::messaging_limits::Admission,
+    pub complete: bool,
+}
 impl Store {
     pub fn snapshot(&self) -> Snapshot {
         Snapshot {
@@ -58,6 +63,36 @@ impl Store {
     }
     pub fn remove(&mut self, owner: &str) {
         self.ledger.remove(owner);
+    }
+    pub(crate) fn preview(
+        &self,
+        business: &str,
+        recipient: &str,
+        allowance: Allowance,
+        outside: bool,
+        now: u64,
+    ) -> Result<Preview, crate::engine::EngineError> {
+        let mut ledger = self.ledger.clone();
+        ledger.configure(business, allowance).map_err(|_| {
+            crate::engine::EngineError::Capacity("Local portfolio preview capacity reached.")
+        })?;
+        let usage = ledger
+            .usage(business, now)
+            .map_err(|_| crate::engine::EngineError::Invalid("Preview clock moved backwards."))?;
+        let admission = ledger
+            .admission(business, recipient, outside, now)
+            .map_err(|_| crate::engine::EngineError::Invalid("Invalid local allowance preview."))?;
+        let complete = self
+            .started_at
+            .is_some_and(|at| now.checked_sub(at).is_some_and(|age| age >= WINDOW_SECONDS))
+            && self
+                .gap_at
+                .is_none_or(|at| now.checked_sub(at).is_some_and(|age| age >= WINDOW_SECONDS));
+        Ok(Preview {
+            usage,
+            admission,
+            complete,
+        })
     }
     fn record(&mut self, event: Observation<'_>, now: u64) {
         self.started_at.get_or_insert(now);
@@ -264,5 +299,42 @@ mod tests {
             99,
         );
         assert_eq!(store.gap_at, Some(100));
+    }
+    #[test]
+    fn preview_preserves_receipts_and_differentiates_exhausted_existing_and_exempt() {
+        use palomar_domain::messaging_limits::Admission;
+        let mut db = Db::seeded();
+        let business = db.wabas[WABA_ID].business_id.clone();
+        for n in 0..250 {
+            let recipient = format!("1555{n:07}");
+            let message = delivery(&db, &format!("delivery-{n}"), &recipient);
+            observe(&mut db, &message, 100);
+        }
+        let before = serde_json::to_value(db.portfolio_usage.snapshot()).unwrap();
+        let check = |recipient, outside, now| {
+            db.portfolio_usage
+                .preview(&business, recipient, Allowance::Default250, outside, now)
+                .unwrap()
+                .admission
+        };
+        assert_eq!(check("15559999999", true, 100), Admission::Exhausted);
+        assert_eq!(
+            check("15550000000", true, 100),
+            Admission::ExistingRecipient
+        );
+        assert_eq!(check("15559999999", false, 100), Admission::Exempt);
+        assert_eq!(
+            check("15559999999", true, 100 + WINDOW_SECONDS),
+            Admission::Available
+        );
+        assert_eq!(
+            serde_json::to_value(db.portfolio_usage.snapshot()).unwrap(),
+            before
+        );
+        assert!(
+            db.portfolio_usage
+                .preview(&business, "15559999999", Allowance::Default250, true, 99)
+                .is_err()
+        );
     }
 }

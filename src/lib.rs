@@ -35,6 +35,7 @@ mod origin;
 mod params;
 pub mod persistence;
 mod phone;
+mod portfolio_preview;
 mod portfolio_usage;
 mod qr;
 mod reactions;
@@ -89,6 +90,10 @@ pub fn router(state: AppState) -> Router {
         .route("/_palomar/diagnostics", get(diagnostics::probe))
         .route("/_palomar/traffic", get(traffic::summary))
         .route("/_palomar/portfolio-usage", get(portfolio_usage::summary))
+        .route(
+            "/_palomar/portfolio-usage/preview",
+            post(portfolio_preview::inspect),
+        )
         .route("/_palomar/service-usage", get(service_usage::summary))
         .route("/_palomar/time", get(scheduler::get))
         .route("/_palomar/time/advance", post(scheduler::advance))
