@@ -1,5 +1,7 @@
 //! Ephemeral Graph credentials are hashed at rest and never serialized into snapshots/checkpoints.
 
+pub(crate) mod signup;
+
 use crate::{
     accounts,
     engine::EngineError,
@@ -43,12 +45,13 @@ struct Credential {
 #[derive(Default)]
 pub(crate) struct Store {
     entries: BTreeMap<String, Credential>,
+    signup_codes: palomar_domain::onboarding::Grants,
 }
 impl std::fmt::Debug for Store {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Credentials")
             .field("count", &self.entries.len())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 impl Store {
@@ -64,9 +67,11 @@ impl Store {
     }
     pub(crate) fn revoke_waba(&mut self, id: &str) {
         self.entries.retain(|_, entry| entry.metadata.waba_id != id);
+        self.signup_codes.revoke_waba(id);
     }
     pub(crate) fn clear(&mut self) {
         self.entries.clear();
+        self.signup_codes.clear();
     }
 }
 impl AppState {

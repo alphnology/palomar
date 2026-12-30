@@ -47,3 +47,5 @@ errors. See the [integration plan](plans/embedded-signup.md).
 Sources: [Implementation](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/implementation),
 [abandoned screens](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/errors),
 [version 5](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/version-5).
+
+See [Local signup code fixtures](signup-codes.md) for related local controls.
