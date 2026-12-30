@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.4](https://github.com/alphnology/palomar/compare/v0.1.3...v0.1.4) - 2026-12-30
+
+### Added
+
+- *(messages)* add isolated marketing preference fixtures ([#87](https://github.com/alphnology/palomar/pull/87))
+- *(messages)* preview local portfolio recipient allowances ([#88](https://github.com/alphnology/palomar/pull/88))
+- *(accounts)* preview recipient identity migration impact ([#86](https://github.com/alphnology/palomar/pull/86))
+- *(templates)* summarize retained delivery observations ([#85](https://github.com/alphnology/palomar/pull/85))
+- *(onboarding)* exchange local signup codes for scoped tokens ([#84](https://github.com/alphnology/palomar/pull/84))
+- *(accounts)* add local coexistence lifecycle fixtures ([#83](https://github.com/alphnology/palomar/pull/83))
+- *(pricing)* add validated service accounting snapshots ([#77](https://github.com/alphnology/palomar/pull/77))
+- *(tooling)* inspect pricing status capture sequences ([#76](https://github.com/alphnology/palomar/pull/76))
+
+### Fixed
+
+- *(templates)* validate booking URL hosts and ports ([#81](https://github.com/alphnology/palomar/pull/81))
+- *(webhook)* reject empty app subscription callbacks ([#78](https://github.com/alphnology/palomar/pull/78))
+
+### Other
+
+- *(phone)* cover visibility write atomicity ([#80](https://github.com/alphnology/palomar/pull/80))
+- *(flows)* isolate endpoint field-name controls ([#82](https://github.com/alphnology/palomar/pull/82))
+
 ## [0.1.3](https://github.com/alphnology/palomar/compare/v0.1.2...v0.1.3) - 2026-12-24
 
 ### Added
