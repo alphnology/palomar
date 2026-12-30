@@ -7,6 +7,7 @@ mod call_permissions;
 mod call_webhooks;
 mod calls;
 pub mod clock;
+mod coexistence_fixture;
 pub mod config;
 mod contact_book;
 mod contacts;
@@ -142,6 +143,18 @@ pub fn router(state: AppState) -> Router {
         .route("/_palomar/requests", get(control::requests))
         .route("/_palomar/events", get(live::events))
         .route("/_palomar/conversations", get(control::conversations))
+        .route(
+            "/_palomar/coexistence-fixtures",
+            post(coexistence_fixture::create),
+        )
+        .route(
+            "/_palomar/coexistence-fixtures/{phone}",
+            get(coexistence_fixture::get).delete(coexistence_fixture::remove),
+        )
+        .route(
+            "/_palomar/coexistence-fixtures/{phone}/actions",
+            post(coexistence_fixture::action),
+        )
         .route(
             "/_palomar/webhook-fields",
             get(webhook_console::catalog).put(webhook_console::settings),
