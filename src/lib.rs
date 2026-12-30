@@ -51,6 +51,7 @@ mod subscriptions;
 mod template_components;
 mod template_groups;
 mod template_send;
+mod template_usage;
 mod templates;
 mod traffic;
 pub mod transport;
@@ -141,6 +142,7 @@ pub fn router(state: AppState) -> Router {
         .route("/_palomar/bundles/export", post(persistence::export_http))
         .route("/_palomar/bundles/import", post(persistence::import_http))
         .route("/_palomar/requests", get(control::requests))
+        .route("/_palomar/template-usage", get(template_usage::summary))
         .route("/_palomar/events", get(live::events))
         .route("/_palomar/conversations", get(control::conversations))
         .route(

@@ -601,3 +601,5 @@ supported final `{{1}}` suffix; it does not canonicalize stored appointment link
 
 Parameterized notes remain unsupported pending a consistent native contract; this
 form does not introduce new booking APIs.
+
+See [Retained local template usage](template-usage.md) for related local controls.
